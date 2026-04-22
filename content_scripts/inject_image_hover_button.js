@@ -495,9 +495,43 @@
 
         const COMPACT_THRESHOLD = 250;
         const MIN_IMAGE_SIZE = 120;
+        const COMPACT_TRIGGER_HIDE_DELAY_MS = 1800;
+        const COMPACT_DROPDOWN_HIDE_DELAY_MS = 1200;
+        const FULL_HOVER_HIDE_DELAY_MS = 1500;
 
-        // FIX #4: Track base URLs to deduplicate images (same photo at different sizes)
-        const processedBaseUrls = new Set();
+        // FIX #8: Shared debounce state across full-mode and compact-mode factories.
+        // Declared at initHoverButtons scope so both factories share the same reference.
+        let _wardrobeBtnLastClick = 0;
+        const WARDROBE_CLICK_DEBOUNCE_MS = 600;
+
+        // FIX #7: Per-container URL dedup using WeakMap.
+        // Maps scroll container → Set<baseUrl>. WeakMap value is GC'd when container is removed,
+        // preventing unbounded memory growth on long SPA sessions.
+        const containerProcessedUrls = new WeakMap();
+
+        /**
+         * Check if a base URL has already been processed for this container.
+         * Returns true (skip) if already seen; otherwise marks it as seen.
+         */
+        function markUrlProcessed(container, baseUrl) {
+            if (!container || !baseUrl) return false;
+            let urls = containerProcessedUrls.get(container);
+            if (!urls) {
+                urls = new Set();
+                containerProcessedUrls.set(container, urls);
+            }
+            if (urls.has(baseUrl)) return true;  // already processed
+            urls.add(baseUrl);
+            return false;
+        }
+
+        /**
+         * Get a stable reference container for dedup scoping.
+         * Falls back to document.body so URLs are scoped to the page.
+         */
+        function getDedupContainer() {
+            return document.body;
+        }
 
         /**
          * FIX #3: Block slider pointer events on button elements.
@@ -512,6 +546,153 @@
             });
         }
 
+        /**
+         * FIX #10: Extract real product URL from anchor element.
+         * On aggregator pages (Google Shopping, Google Images, Pinterest),
+         * the anchor href often contains a redirect URL to the actual merchant.
+         * This extracts the real destination URL for proper source attribution.
+         *
+         * @param {HTMLElement} anchorElement - The container/wrapper element
+         * @returns {string} The product URL, or '' if not found
+         */
+        function extractProductUrl(anchorElement) {
+            if (!anchorElement) return '';
+
+            const currentHost = window.location.hostname;
+            const isGooglePage = currentHost.includes('google.');
+
+            // ──────────────────────────────────────────────
+            // STEP 0 (Google-specific): Extract merchant URL from data attributes
+            // Google Shopping uses data-lpage, data-purl, data-merchant-url on product cards.
+            // These are the most reliable source for the actual merchant link.
+            // ──────────────────────────────────────────────
+            if (isGooglePage) {
+                const googleDataAttrs = ['data-lpage', 'data-purl', 'data-merchant-url', 'data-offer-url'];
+                // Walk up DOM to find product card with Google data attributes
+                let walker = anchorElement;
+                for (let depth = 0; walker && walker !== document.body && depth < 10; depth++) {
+                    for (const attr of googleDataAttrs) {
+                        const val = walker.getAttribute?.(attr);
+                        if (val && val.startsWith('http')) {
+                            try {
+                                const merchant = new URL(val);
+                                if (!merchant.hostname.includes('google.')) return val;
+                            } catch (_) { /* skip invalid */ }
+                        }
+                    }
+                    walker = walker.parentElement;
+                }
+
+                // Google Images: side panel source link (various selectors used by Google)
+                const googleImgSourceSelectors = [
+                    'a[data-navigation-url]',       // Google Images detail panel
+                    'a[jsname][data-url]',           // Google Images source link
+                    'a.Ia3Uof',                      // older Google Images pattern
+                    'cite',                           // merchant URL shown as text
+                ];
+                const nearbyContainer = anchorElement.closest?.('[data-id], [data-ri], [data-ci], [jscontroller]');
+                if (nearbyContainer) {
+                    for (const sel of googleImgSourceSelectors) {
+                        try {
+                            const el = nearbyContainer.querySelector(sel);
+                            if (el) {
+                                // For <cite>, extract text as URL
+                                if (el.tagName === 'CITE') {
+                                    const citeText = el.textContent?.trim();
+                                    if (citeText && /^[\w.-]+\.\w{2,}/.test(citeText)) {
+                                        return 'https://' + citeText.split(' ')[0].replace(/›.*$/, '').trim();
+                                    }
+                                }
+                                const dataUrl = el.getAttribute('data-navigation-url')
+                                    || el.getAttribute('data-url')
+                                    || el.href;
+                                if (dataUrl && dataUrl.startsWith('http')) {
+                                    try {
+                                        if (!new URL(dataUrl).hostname.includes('google.')) return dataUrl;
+                                    } catch (_) { /* skip */ }
+                                }
+                            }
+                        } catch (_) { /* skip */ }
+                    }
+                }
+
+                // Google Shopping: /aclk?... with adurl= or dest= parameter
+                const allAnchors = anchorElement.querySelectorAll?.('a[href]') || [];
+                for (const a of allAnchors) {
+                    try {
+                        const aUrl = new URL(a.href);
+                        if (aUrl.pathname.includes('/aclk') || aUrl.pathname.includes('/url')) {
+                            const dest = aUrl.searchParams.get('adurl')
+                                || aUrl.searchParams.get('dest')
+                                || aUrl.searchParams.get('q')
+                                || aUrl.searchParams.get('url');
+                            if (dest && dest.startsWith('http') && !new URL(dest).hostname.includes('google.')) {
+                                return dest;
+                            }
+                        }
+                    } catch (_) { /* skip */ }
+                }
+
+                // Google: extract merchant name from nearby text elements (e.g., "shopee.vn" label)
+                const merchantLabelSelectors = [
+                    '[data-merchant-name]',  // data attribute with merchant name
+                    '.aULzUe',               // Google Shopping merchant label
+                    '.LbUacb',               // alternative merchant label
+                ];
+                if (nearbyContainer) {
+                    for (const sel of merchantLabelSelectors) {
+                        try {
+                            const el = nearbyContainer.querySelector(sel);
+                            if (el) {
+                                const merchantName = el.getAttribute('data-merchant-name') || el.textContent?.trim();
+                                if (merchantName && /^[\w.-]+\.\w{2,}$/.test(merchantName)) {
+                                    return 'https://' + merchantName;
+                                }
+                            }
+                        } catch (_) { /* skip */ }
+                    }
+                }
+            }
+
+            // ──────────────────────────────────────────────
+            // STEP 1: Find closest <a> with href
+            // ──────────────────────────────────────────────
+            const linkEl = anchorElement.tagName === 'A'
+                ? anchorElement
+                : anchorElement.closest?.('a[href]') || anchorElement.querySelector?.('a[href]');
+            if (!linkEl?.href) return '';
+
+            const href = linkEl.href;
+
+            // STEP 2: Skip internal/javascript/anchor-only links
+            if (!href.startsWith('http')) return '';
+
+            try {
+                const linkUrl = new URL(href);
+
+                // STEP 3: Parse Google redirect URLs (/url?q=https://shopee.vn/...)
+                if (isGooglePage && linkUrl.hostname.includes('google.')) {
+                    const realUrl = linkUrl.searchParams.get('q')
+                        || linkUrl.searchParams.get('url')
+                        || linkUrl.searchParams.get('imgrefurl')
+                        || linkUrl.searchParams.get('adurl')
+                        || linkUrl.searchParams.get('dest');
+                    if (realUrl && realUrl.startsWith('http')) {
+                        try {
+                            if (!new URL(realUrl).hostname.includes('google.')) return realUrl;
+                        } catch (_) { /* skip */ }
+                    }
+                }
+
+                // STEP 4: If link points to a DIFFERENT domain than current page → it's a product link
+                if (linkUrl.hostname !== currentHost && !linkUrl.hostname.includes('google.')) {
+                    return href;
+                }
+            } catch (_) { /* invalid URL — skip */ }
+
+            return '';
+        }
+
         // ==========================================
         // SHADOW DOM BUTTON FACTORY — FULL MODE
         // ==========================================
@@ -523,6 +704,8 @@
         function createFullButtonShadow(imageUrl, pageUrl, sourceElement, anchorElement) {
             const host = document.createElement('div');
             host.setAttribute('data-fitly-shadow-host', '1');
+            // pointer-events:auto on host so mouse can traverse from anchor to shadow buttons
+            // without hitting a dead zone that triggers anchor's mouseleave
             host.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;z-index:2147483647;pointer-events:none;';
 
             const shadow = host.attachShadow({ mode: 'closed' });
@@ -553,8 +736,11 @@
                 tryOnBtn.style.opacity = '0.7';
 
                 try {
-                    const timeoutId = setTimeout(() => { }, 5000);
-                    try {
+                    // FIX #2: Real deadline — resolveImageForTransfer can hang on slow CDNs.
+                    // Promise.race ensures we always reset the button state within 12 seconds.
+                    const IMAGE_RESOLVE_TIMEOUT_MS = 12000;
+
+                    const work = (async () => {
                         const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
                         const meta = typeof window.__fitlyExtractProductMetadata === 'function'
                             ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
@@ -565,16 +751,37 @@
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
+                                productUrl: extractProductUrl(anchorElement),
                                 altText: meta.altText || '',
                                 productTitle: meta.productTitle || '',
                                 nearbyText: meta.nearbyText || '',
                             }
                         });
-                    } finally {
-                        clearTimeout(timeoutId);
-                    }
+                    })();
+
+                    await Promise.race([
+                        work,
+                        new Promise((_, reject) =>
+                            setTimeout(() => reject(new Error('Image resolve timeout')), IMAGE_RESOLVE_TIMEOUT_MS)
+                        ),
+                    ]);
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_TRYON_IMAGE:', err);
+                    if (err?.message?.includes('Image resolve timeout')) {
+                        // Timeout — CDN is slow; show informative error
+                        tryOnBtn.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        tryOnBtn.style.background = 'linear-gradient(180deg, #fff3f2, #ffe7e4)';
+                        tryOnBtn.style.color = '#b42318';
+                        tryOnBtn.style.borderColor = 'rgba(180, 35, 24, 0.18)';
+                        setTimeout(() => {
+                            tryOnBtn.innerHTML = renderActionContent('tryOn', tBtn('try_on'));
+                            tryOnBtn.style.background = '';
+                            tryOnBtn.style.color = '';
+                            tryOnBtn.style.borderColor = '';
+                            tryOnBtn.style.opacity = '1';
+                        }, 4000);
+                        return;
+                    }
                     if (err?.message?.includes('Extension context invalidated') ||
                         err?.message?.includes('Could not establish connection')) {
                         tryOnBtn.innerHTML = renderActionContent('error', tBtn('reload_page'));
@@ -603,16 +810,24 @@
             // FIX #3: Block slider from capturing pointer events on button
             blockSliderEvents(wardrobeBtn);
 
+            // FIX #3: Debounce rapid clicks — prevents race conditions during fast-fashion browsing.
+            // FIX #8: _wardrobeBtnLastClick declared at initHoverButtons scope (shared with compact mode).
             wardrobeBtn.addEventListener('click', async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation(); // FIX #1: Block slider + lightbox handlers
+                const now = Date.now();
+                if (now - _wardrobeBtnLastClick < WARDROBE_CLICK_DEBOUNCE_MS) return;
+                _wardrobeBtnLastClick = now;
+
                 wardrobeBtn.innerHTML = renderActionContent('loading', tBtn('adding'));
                 wardrobeBtn.style.opacity = '0.7';
 
                 try {
-                    const timeoutId = setTimeout(() => { }, 5000);
-                    try {
+                    // FIX #2: Real deadline — resolveImageForTransfer can hang on slow CDNs.
+                    const IMAGE_RESOLVE_TIMEOUT_MS = 12000;
+
+                    const work = (async () => {
                         const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
                         const meta = typeof window.__fitlyExtractProductMetadata === 'function'
                             ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
@@ -623,16 +838,36 @@
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
+                                productUrl: extractProductUrl(anchorElement),
                                 altText: meta.altText || '',
                                 productTitle: meta.productTitle || '',
                                 nearbyText: meta.nearbyText || '',
                             }
                         });
-                    } finally {
-                        clearTimeout(timeoutId);
-                    }
+                    })();
+
+                    await Promise.race([
+                        work,
+                        new Promise((_, reject) =>
+                            setTimeout(() => reject(new Error('Image resolve timeout')), IMAGE_RESOLVE_TIMEOUT_MS)
+                        ),
+                    ]);
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_ADD_WARDROBE:', err);
+                    if (err?.message?.includes('Image resolve timeout')) {
+                        wardrobeBtn.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        wardrobeBtn.style.background = 'linear-gradient(180deg, #fff3f2, #ffe7e4)';
+                        wardrobeBtn.style.color = '#b42318';
+                        wardrobeBtn.style.borderColor = 'rgba(180, 35, 24, 0.18)';
+                        setTimeout(() => {
+                            wardrobeBtn.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
+                            wardrobeBtn.style.background = '';
+                            wardrobeBtn.style.color = '';
+                            wardrobeBtn.style.borderColor = '';
+                            wardrobeBtn.style.opacity = '1';
+                        }, 4000);
+                        return;
+                    }
                     if (err?.message?.includes('Extension context invalidated') ||
                         err?.message?.includes('Could not establish connection')) {
                         wardrobeBtn.innerHTML = renderActionContent('error', tBtn('reload_page'));
@@ -643,10 +878,9 @@
                     }
                 }
 
-                setTimeout(() => {
-                    wardrobeBtn.innerHTML = renderActionContent('success', tBtn('added'));
-                    wardrobeBtn.style.opacity = '1';
-                }, 500);
+                wardrobeBtn.innerHTML = renderActionContent('success', tBtn('added'));
+                wardrobeBtn.style.opacity = '1';
+                // FIX #1 (BUG-MEDIUM): Remove duplicate — single reset timeout is sufficient.
                 setTimeout(() => {
                     wardrobeBtn.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
                     wardrobeBtn.style.background = '';
@@ -659,7 +893,7 @@
             container.appendChild(wardrobeBtn);
             shadow.appendChild(container);
 
-            return { host, shadow, container };
+            return { host, shadow, container, tryOnBtn, wardrobeBtn };
         }
 
         // ==========================================
@@ -669,6 +903,7 @@
         function createCompactButtonShadow(imageUrl, pageUrl, sourceElement, anchorElement) {
             const host = document.createElement('div');
             host.setAttribute('data-fitly-shadow-host', '1');
+            // pointer-events:none on host — compact mode uses wrapper.interactive for targeted pointer control
             host.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;z-index:2147483647;pointer-events:none;';
 
             const shadow = host.attachShadow({ mode: 'closed' });
@@ -692,6 +927,8 @@
             dropdown.className = 'fitly-compact-dropdown';
 
             let closeDropdownTimer = null;
+            // Flag-based hover tracking — wrapper.matches(':hover') unreliable in closed Shadow DOM
+            let _wrapperHovered = false;
 
             function setCompactInteractive(isInteractive) {
                 wrapper.classList.toggle('interactive', Boolean(isInteractive));
@@ -712,13 +949,13 @@
             function scheduleCloseDropdown() {
                 clearCloseDropdownTimer();
                 closeDropdownTimer = window.setTimeout(() => {
-                    if (wrapper.matches(':hover')) {
+                    if (_wrapperHovered) {
                         closeDropdownTimer = null;
                         return;
                     }
                     dropdown.classList.remove('open');
                     closeDropdownTimer = null;
-                }, 320);
+                }, COMPACT_DROPDOWN_HIDE_DELAY_MS);
             }
 
             function keepCompactMenuAlive() {
@@ -739,8 +976,9 @@
                 e.stopImmediatePropagation(); // FIX #1
                 tryOnItem.innerHTML = renderActionContent('loading', tBtn('loading'));
                 try {
-                    const timeoutId = setTimeout(() => { }, 5000);
-                    try {
+                    // FIX #2: Real deadline — replace dead setTimeout(()=>{}, 5000) + clearTimeout pattern.
+                    const IMAGE_RESOLVE_TIMEOUT_MS = 12000;
+                    const work = (async () => {
                         const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
                         const meta = typeof window.__fitlyExtractProductMetadata === 'function'
                             ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
@@ -751,16 +989,29 @@
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
+                                productUrl: extractProductUrl(anchorElement),
                                 altText: meta.altText || '',
                                 productTitle: meta.productTitle || '',
                                 nearbyText: meta.nearbyText || '',
                             }
                         });
-                    } finally {
-                        clearTimeout(timeoutId);
-                    }
+                    })();
+                    await Promise.race([
+                        work,
+                        new Promise((_, reject) =>
+                            setTimeout(() => reject(new Error('Image resolve timeout')), IMAGE_RESOLVE_TIMEOUT_MS)
+                        ),
+                    ]);
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_TRYON_IMAGE:', err);
+                    if (err?.message?.includes('Image resolve timeout')) {
+                        tryOnItem.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        setTimeout(() => {
+                            tryOnItem.innerHTML = renderActionContent('tryOn', tBtn('try_on'));
+                            closeDropdown();
+                        }, 4000);
+                        return;
+                    }
                     if (err?.message?.includes('Extension context invalidated') ||
                         err?.message?.includes('Could not establish connection')) {
                         tryOnItem.innerHTML = renderActionContent('error', tBtn('reload_page'));
@@ -783,10 +1034,16 @@
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation(); // FIX #1
+                // FIX #3: Debounce rapid wardrobe clicks (SHEIN marathon scenario).
+                const now = Date.now();
+                if (now - _wardrobeBtnLastClick < WARDROBE_CLICK_DEBOUNCE_MS) return;
+                _wardrobeBtnLastClick = now;
+
                 wardrobeItem.innerHTML = renderActionContent('loading', tBtn('adding'));
                 try {
-                    const timeoutId = setTimeout(() => { }, 5000);
-                    try {
+                    // FIX #2: Real deadline.
+                    const IMAGE_RESOLVE_TIMEOUT_MS = 12000;
+                    const work = (async () => {
                         const resolved = await resolveImageForTransfer(imageUrl, sourceElement, pageUrl, anchorElement);
                         const meta = typeof window.__fitlyExtractProductMetadata === 'function'
                             ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement)
@@ -797,16 +1054,28 @@
                                 srcUrl: resolved.transferUrl,
                                 originalUrl: resolved.originalUrl,
                                 pageUrl: pageUrl || window.location.href,
+                                productUrl: extractProductUrl(anchorElement),
                                 altText: meta.altText || '',
                                 productTitle: meta.productTitle || '',
                                 nearbyText: meta.nearbyText || '',
                             }
                         });
-                    } finally {
-                        clearTimeout(timeoutId);
-                    }
+                    })();
+                    await Promise.race([
+                        work,
+                        new Promise((_, reject) =>
+                            setTimeout(() => reject(new Error('Image resolve timeout')), IMAGE_RESOLVE_TIMEOUT_MS)
+                        ),
+                    ]);
                 } catch (err) {
                     console.warn('[Fitly] Failed to send CONTEXT_ADD_WARDROBE:', err);
+                    if (err?.message?.includes('Image resolve timeout')) {
+                        wardrobeItem.innerHTML = renderActionContent('error', tBtn('reload_page'));
+                        setTimeout(() => {
+                            wardrobeItem.innerHTML = renderActionContent('wardrobe', tBtn('add_wardrobe'));
+                        }, 4000);
+                        return;
+                    }
                     if (err?.message?.includes('Extension context invalidated') ||
                         err?.message?.includes('Could not establish connection')) {
                         wardrobeItem.innerHTML = renderActionContent('error', tBtn('reload_page'));
@@ -836,8 +1105,14 @@
                 dropdown.classList.toggle('open');
             });
 
-            wrapper.addEventListener('mouseenter', keepCompactMenuAlive);
-            wrapper.addEventListener('mouseleave', scheduleCloseDropdown);
+            wrapper.addEventListener('mouseenter', () => {
+                _wrapperHovered = true;
+                keepCompactMenuAlive();
+            });
+            wrapper.addEventListener('mouseleave', () => {
+                _wrapperHovered = false;
+                scheduleCloseDropdown();
+            });
 
             wrapper.appendChild(trigger);
             wrapper.appendChild(dropdown);
@@ -848,6 +1123,112 @@
 
         function isFitlyOwnedNode(node) {
             return !!node?.closest?.('[data-fitly-shadow-host]');
+        }
+
+        const PRODUCT_CARD_CONTEXT_SELECTOR = [
+            '.product-block',
+            '.image-cont',
+            '.product-grid',
+            '.collection-listing',
+            '[class*="product-card"]',
+            '[class*="product-item"]'
+        ].join(', ');
+
+        const PRODUCT_CARD_LINK_WRAPPER_SELECTOR = [
+            'a[href]',
+            '[role="link"]',
+            '[data-product-link]'
+        ].join(', ');
+
+        const BLOCKED_OVERLAY_SURFACE_SELECTOR = [
+            '.modal',
+            'dialog',
+            '[role="dialog"]',
+            '.gallery-viewer-modal',
+            '.quickbuy-container',
+            '[class*="lightbox"]',
+            '[class*="drawer"]'
+        ].join(', ');
+
+        function isDisplayHiddenElement(element) {
+            if (!element || element.nodeType !== Node.ELEMENT_NODE) return true;
+            if (element.hidden || element.hasAttribute?.('hidden')) return true;
+            if (element.inert || element.hasAttribute?.('inert')) return true;
+
+            try {
+                const style = window.getComputedStyle(element);
+                return style.display === 'none' || style.visibility === 'hidden';
+            } catch (_) {
+                return true;
+            }
+        }
+
+        function isCollapsedQuickbuyContainer(element) {
+            if (!element?.classList?.contains('quickbuy-container')) return false;
+
+            const rect = element.getBoundingClientRect?.();
+            if (!rect) return false;
+            return rect.width < 4 || rect.height < 4;
+        }
+
+        function shouldIgnoreAriaHiddenAncestor(ancestor) {
+            if (!ancestor || ancestor.nodeType !== Node.ELEMENT_NODE) return false;
+            if (ancestor.getAttribute?.('aria-hidden') !== 'true') return false;
+            if (!ancestor.matches?.(PRODUCT_CARD_LINK_WRAPPER_SELECTOR)) return false;
+            if (!ancestor.closest?.(PRODUCT_CARD_CONTEXT_SELECTOR)) return false;
+            if (ancestor.matches?.(BLOCKED_OVERLAY_SURFACE_SELECTOR)) return false;
+            if (isDisplayHiddenElement(ancestor)) return false;
+
+            return true;
+        }
+
+        function hasBlockingHiddenAncestor(element) {
+            let current = element;
+            let depth = 0;
+
+            while (current && current !== document.documentElement && depth < 20) {
+                if (current.nodeType !== Node.ELEMENT_NODE) {
+                    current = current.parentElement;
+                    depth += 1;
+                    continue;
+                }
+
+                if (isCollapsedQuickbuyContainer(current)) {
+                    return true;
+                }
+
+                if (current.hidden || current.hasAttribute?.('hidden')) return true;
+                if (current.inert || current.hasAttribute?.('inert')) return true;
+
+                try {
+                    const style = window.getComputedStyle(current);
+                    if (style.display === 'none' || style.visibility === 'hidden') {
+                        return true;
+                    }
+                } catch (_) {
+                    return true;
+                }
+
+                if (current.getAttribute?.('aria-hidden') === 'true' && !shouldIgnoreAriaHiddenAncestor(current)) {
+                    return true;
+                }
+
+                current = current.parentElement;
+                depth += 1;
+            }
+
+            return false;
+        }
+
+        function isInsideBlockedOverlaySurface(element) {
+            const surface = element?.closest?.(BLOCKED_OVERLAY_SURFACE_SELECTOR);
+            if (!surface) return false;
+
+            if (isCollapsedQuickbuyContainer(surface)) {
+                return true;
+            }
+
+            return hasBlockingHiddenAncestor(surface);
         }
 
         function isVisuallyAvailableElement(element) {
@@ -864,7 +1245,7 @@
                 return false;
             }
 
-            if (element.closest?.('[hidden], [inert], [aria-hidden="true"]')) {
+            if (hasBlockingHiddenAncestor(element)) {
                 return false;
             }
 
@@ -872,9 +1253,25 @@
         }
 
         function getClosestCarouselSlide(element) {
-            return element?.closest?.(
-                '.slider__item[data-media-id], .slider__item[role="group"], .swiper-slide, .splide__slide, [data-media-id][role="group"]'
-            ) || null;
+            return element?.closest?.([
+                // Shopify Dawn / generic
+                '.slider__item[data-media-id]', '.slider__item[role="group"]', '[data-media-id][role="group"]',
+                // Swiper.js
+                '.swiper-slide',
+                // Splide.js
+                '.splide__slide',
+                // Flickity
+                '.flickity-slider > .carousel-cell', '.carousel-cell', '.flickity-slider > *',
+                // Slick
+                '.slick-slide',
+                // Embla Carousel
+                '.embla__slide',
+                // Glide.js
+                '.glide__slide',
+                // Generic patterns
+                '[data-slide]', '[data-slide-index]', '[data-swiper-slide-index]',
+                '[role="group"][aria-roledescription="slide"]',
+            ].join(', ')) || null;
         }
 
         function isActiveCarouselSlide(slide) {
@@ -885,8 +1282,13 @@
                 classList?.contains('is-active') ||
                 classList?.contains('is-selected') ||
                 classList?.contains('is-current') ||
+                classList?.contains('is-initial-select') || // Flickity
                 classList?.contains('swiper-slide-active') ||
-                classList?.contains('splide__slide--active')
+                classList?.contains('splide__slide--active') ||
+                classList?.contains('slick-active') ||      // Slick
+                classList?.contains('slick-current') ||     // Slick
+                classList?.contains('glide__slide--active') || // Glide
+                classList?.contains('embla__slide--active')    // Embla (custom)
             ) {
                 return true;
             }
@@ -894,6 +1296,7 @@
             if (slide.getAttribute?.('aria-current') === 'true') return true;
             if (slide.getAttribute?.('aria-hidden') === 'false') return true;
             if (slide.getAttribute?.('data-active') === 'true') return true;
+            if (slide.getAttribute?.('data-slick-index') !== null && classList?.contains('slick-active')) return true;
 
             return false;
         }
@@ -908,7 +1311,9 @@
             if (!slide) return false;
 
             const mediaContext = slide.closest?.(
-                'media-gallery, .media-gallery, .main-image, carousel-slider, .product-gallery, .product-media-wrapper'
+                'media-gallery, .media-gallery, .main-image, carousel-slider, .product-gallery, .product-media-wrapper, ' +
+                '.flickity-enabled, .slick-slider, .slick-list, .swiper-container, .swiper, .splide, .embla, .glide, ' +
+                '[class*="carousel"], [class*="slider"], [class*="gallery"]'
             );
             if (!mediaContext) return false;
 
@@ -921,13 +1326,16 @@
             if (node.hasAttribute?.('data-fitly-shadow-host')) return false;
 
             if (node.matches?.(
-                '.slider__item, .product-media-wrapper, .product-media, media-gallery, .media-gallery, carousel-slider, .main-image'
+                '.slider__item, .product-media-wrapper, .product-media, media-gallery, .media-gallery, carousel-slider, .main-image, ' +
+                '.flickity-slider, .slick-track, .slick-list, .swiper-wrapper, .splide__track, .embla__container, .glide__track'
             )) {
                 return true;
             }
 
             return !!node.closest?.(
-                'media-gallery, .media-gallery, carousel-slider, .main-image, .slider__item[data-media-id], .product-media-wrapper[data-media-id]'
+                'media-gallery, .media-gallery, carousel-slider, .main-image, .slider__item[data-media-id], .product-media-wrapper[data-media-id], ' +
+                '.flickity-enabled, .slick-slider, .swiper-container, .swiper, .splide, .embla, .glide, ' +
+                '[class*="carousel"], [class*="product-gallery"]'
             );
         }
 
@@ -1068,6 +1476,20 @@
             };
         }
 
+        /**
+         * Cascading fallback chain to resolve an image URL for try-on transfer.
+         * Priority:
+         *   1. Canvas draw  — browser already has pixel data, no CORS needed
+         *   2. Blob URL     — blob: URLs are internal, always accessible
+         *   3. SW proxy     — chrome.runtime to background SW → base64 (CORS bypass)
+         *   4. Raw URL      — pass-through; edge case for known-broken images
+         *
+         * @param {string} imageUrl       - Resolved image URL from DOM
+         * @param {Element} sourceElement - DOM element (for canvas draw attempt)
+         * @param {string} sourcePageUrl - Referrer URL
+         * @param {Element} anchorElement - Container element
+         * @returns {Promise<{transferUrl: string, originalUrl: string}>}
+         */
         async function resolveImageForTransfer(imageUrl, sourceElement, sourcePageUrl = window.location.href, anchorElement = sourceElement) {
             const liveCandidate = findLiveImageCandidate(sourceElement, anchorElement, imageUrl);
             const resolvedElement = liveCandidate?.element || sourceElement;
@@ -1077,11 +1499,15 @@
             if (!resolvedImageUrl) return { transferUrl: resolvedImageUrl, originalUrl };
             if (resolvedImageUrl.startsWith('data:')) return { transferUrl: resolvedImageUrl, originalUrl };
 
+            // ── Step 1: Canvas draw ──────────────────────────────────────────
+            // Browser already has the decoded pixels; crossOrigin attribute is
+            // only needed for tainted-canvas prevention on cross-origin images.
             if (resolvedElement?.tagName === 'IMG') {
                 const fromCanvas = imageElementToDataUrl(resolvedElement);
                 if (fromCanvas) return { transferUrl: fromCanvas, originalUrl };
             }
 
+            // ── Step 2: Blob URL ─────────────────────────────────────────────
             if (resolvedImageUrl.startsWith('blob:')) {
                 try {
                     const response = await fetch(resolvedImageUrl);
@@ -1094,11 +1520,18 @@
                 return { transferUrl: resolvedImageUrl, originalUrl };
             }
 
+            // ── Step 3: Background SW proxy (CORS bypass) ───────────────────
+            // Service worker runs with extension host permissions.
+            // It ignores Access-Control-Allow-* and can fetch any HTTP image.
+            // This is the ONLY path that works for CDNs like:
+            //   static.zara.net, lsn.cloud (ASOS), lp2.hm.com, cdn.shopify.com
             if (resolvedImageUrl.startsWith('http')) {
-                const fetched = await fetchUrlToDataUrl(resolvedImageUrl, sourcePageUrl);
-                if (fetched) return { transferUrl: fetched, originalUrl };
+                const swResult = await fetchViaServiceWorker(resolvedImageUrl, sourcePageUrl);
+                if (swResult) return { transferUrl: swResult, originalUrl };
             }
 
+            // ── Step 4: Raw URL as last resort ───────────────────────────────
+            // Will likely fail downstream, but lets the UI give a clear error.
             return { transferUrl: resolvedImageUrl, originalUrl };
         }
 
@@ -1136,6 +1569,38 @@
                 return await blobToDataUrl(blob);
             } catch (_) {
                 return null;
+            }
+        }
+
+        /**
+         * Fetch an image URL through the background service worker.
+         * The SW has extension host permissions — it bypasses CORS entirely.
+         * Used for all HTTP/CDN images where canvas draw is unavailable.
+         *
+         * @param {string} imageUrl     - Image URL to fetch
+         * @param {string} referrerUrl  - Referrer URL for origin attribution
+         * @returns {Promise<string|null>} base64 data URL, or null on failure
+         */
+        async function fetchViaServiceWorker(imageUrl, referrerUrl) {
+            try {
+                const response = await chrome.runtime.sendMessage({
+                    type: 'FETCH_IMAGE_FOR_CACHE',
+                    imageUrl,
+                    referrer: referrerUrl || window.location.href,
+                });
+
+                if (response?.success && response.base64) {
+                    return response.base64;
+                }
+
+                // Fallback: if SW proxy failed, try direct fetch as last resort.
+                // Will fail for CORS-blocked CDNs but gives a clear null.
+                const direct = await fetchUrlToDataUrl(imageUrl, referrerUrl);
+                return direct;
+            } catch (err) {
+                console.warn('[Fitly] SW proxy failed, falling back to direct fetch:', err?.message);
+                const direct = await fetchUrlToDataUrl(imageUrl, referrerUrl);
+                return direct;
             }
         }
 
@@ -1212,42 +1677,52 @@
          */
         function getImageUrl(el) {
             if (el.tagName === 'IMG') {
-                const current = el.currentSrc || el.src || '';
-                if (current && (current.startsWith('http') || current.startsWith('//')) && !isPlaceholderUrl(current)) {
-                    return normalizeImageUrl(current);
+                // FIX #10: Check srcset BEFORE currentSrc to prefer highest-resolution variant.
+                // Browser's currentSrc may be a downscaled responsive variant; srcset contains
+                // higher-resolution alternatives the browser chose not to use.
+
+                // 1. Native srcset attribute (highest priority — contains the best available image)
+                const nativeSrcset = el.getAttribute('srcset');
+                if (nativeSrcset) {
+                    const srcsetUrl = extractLargestSrcFromSrcset(nativeSrcset);
+                    if (srcsetUrl && (srcsetUrl.startsWith('http') || srcsetUrl.startsWith('//')) && !isPlaceholderUrl(srcsetUrl)) {
+                        return normalizeImageUrl(srcsetUrl);
+                    }
                 }
 
-                const lazySrc = el.dataset.src || el.dataset.lazySrc
-                    || el.dataset.lazy || el.dataset.original
-                    || el.dataset.thumbSrc || '';
-                if (lazySrc && (lazySrc.startsWith('http') || lazySrc.startsWith('//'))) {
-                    return normalizeImageUrl(lazySrc);
-                }
-
+                // 2. Lazy srcset variants (data-srcset, data-lazy-srcset, etc.)
                 const lazySrcset = el.dataset.srcset || el.dataset.srcSet
                     || el.dataset.lazySrcset || el.dataset.lazySrcSet
                     || el.getAttribute('data-srcset') || el.getAttribute('data-srcSet')
                     || el.getAttribute('data-lazy-srcset') || el.getAttribute('data-lazy-srcSet');
                 if (lazySrcset) {
                     const srcsetUrl = extractLargestSrcFromSrcset(lazySrcset);
-                    if (srcsetUrl) {
+                    if (srcsetUrl && (srcsetUrl.startsWith('http') || srcsetUrl.startsWith('//')) && !isPlaceholderUrl(srcsetUrl)) {
                         return normalizeImageUrl(srcsetUrl);
                     }
                 }
 
-                const srcset = el.getAttribute('srcset');
-                if (srcset) {
-                    const srcsetUrl = extractLargestSrcFromSrcset(srcset);
-                    if (srcsetUrl) {
-                        return normalizeImageUrl(srcsetUrl);
-                    }
+                // 3. Lazy data-src (platforms like ZARA, ASOS that use dataset attributes)
+                const lazySrc = el.dataset.src || el.dataset.lazySrc
+                    || el.dataset.lazy || el.dataset.original
+                    || el.dataset.thumbSrc || '';
+                if (lazySrc && (lazySrc.startsWith('http') || lazySrc.startsWith('//')) && !isPlaceholderUrl(lazySrc)) {
+                    return normalizeImageUrl(lazySrc);
                 }
 
-                const src = el.currentSrc || el.src || '';
+                // 4. currentSrc — browser-resolved (may be downscaled WebP)
+                const current = el.currentSrc || el.src || '';
+                if (current && (current.startsWith('http') || current.startsWith('//')) && !isPlaceholderUrl(current)) {
+                    return normalizeImageUrl(current);
+                }
+
+                // 5. Final fallback to el.src
+                const src = el.src || '';
                 if (src && (src.startsWith('http') || src.startsWith('//')) && !isPlaceholderUrl(src)) {
                     return normalizeImageUrl(src);
                 }
             }
+            // Background-image fallback (unchanged)
             const bg = window.getComputedStyle(el).backgroundImage;
             if (bg && bg !== 'none') {
                 const match = bg.match(/url\(["']?([^"')]+)["']?\)/);
@@ -1332,6 +1807,68 @@
             return false;
         }
 
+        /**
+         * FIX #9: Detect hover-swap stacked images pattern.
+         * Many fashion sites stack 2 <img> elements (front/back) and swap on hover.
+         * When hovering, the secondary image covers the primary's Fitly buttons.
+         * Solution: detect this pattern and attach button to the CONTAINER instead.
+         *
+         * Pattern signature:
+         * - Parent container with 2+ <img> children
+         * - Images have similar rendered dimensions
+         * - Images have DIFFERENT src URLs
+         * - Parent has position: relative
+         * - Images are stacked (position: absolute, or both occupy same space)
+         *
+         * @param {HTMLElement} img - The image element to check
+         * @returns {HTMLElement|null} The container element, or null if not hover-swap
+         */
+        function detectHoverSwapContainer(img) {
+            const parent = img.parentElement;
+            if (!parent) return null;
+
+            // Get all direct img children (avoid :scope for max compatibility)
+            const siblingImgs = Array.from(parent.children).filter(c => c.tagName === 'IMG');
+            if (siblingImgs.length < 2) return null;
+
+            // Check: images must have different URLs and similar dimensions
+            const imgRect = img.getBoundingClientRect();
+            let hasStackedSibling = false;
+
+            for (const sibling of siblingImgs) {
+                if (sibling === img) continue;
+
+                const sibRect = sibling.getBoundingClientRect();
+                // Same approximate position and size → stacked
+                const sameArea = (
+                    Math.abs(sibRect.width - imgRect.width) < 40 &&
+                    Math.abs(sibRect.height - imgRect.height) < 40 &&
+                    Math.abs(sibRect.left - imgRect.left) < 40 &&
+                    Math.abs(sibRect.top - imgRect.top) < 40
+                );
+
+                if (sameArea) {
+                    const sibUrl = getImageUrl(sibling);
+                    const imgUrl = getImageUrl(img);
+                    // Different URLs = hover swap (not duplicate)
+                    if (sibUrl && imgUrl && sibUrl !== imgUrl) {
+                        hasStackedSibling = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasStackedSibling) return null;
+
+            // Confirmed hover-swap pattern: mark all sibling imgs to prevent
+            // individual processing, return container
+            for (const sibling of siblingImgs) {
+                sibling.dataset.fitlyAttached = '1';
+            }
+
+            return parent;
+        }
+
         function attachHoverButton(el) {
             if (el.dataset.fitlyAttached) return;
             el.dataset.fitlyAttached = '1';
@@ -1382,16 +1919,24 @@
             }
 
             // FIX #4: Skip images in hidden modals/lightboxes
-            if (el.closest('[aria-hidden="true"], .modal, [style*="display: none"], [style*="display:none"]')) {
+            if (hasBlockingHiddenAncestor(el) || isInsideBlockedOverlaySurface(el)) {
                 return;
             }
 
             // FIX #4: Deduplicate by base URL (same image at different sizes)
-            const baseUrl = getBaseImageUrl(imageUrl);
-            if (processedBaseUrls.has(baseUrl)) {
-                return;
+            // FIX #9: For hover-swap containers, use a container key instead of individual URLs
+            // FIX #6 (BUG-LOW): Use hoverSwapContainer as dedup key when present (not hardcoded document.body).
+            //   WeakMap values are GC'd automatically when the container is removed from the DOM,
+            //   preventing unbounded memory growth on long SPA sessions.
+            const hoverSwapContainer = detectHoverSwapContainer(el);
+            const dedupKey = hoverSwapContainer || document.body;
+            if (hoverSwapContainer) {
+                const containerKey = '__hoverswap__' + (hoverSwapContainer.className || '') + '_' + hoverSwapContainer.childElementCount;
+                if (markUrlProcessed(dedupKey, containerKey)) return;
+            } else {
+                const baseUrl = getBaseImageUrl(imageUrl);
+                if (markUrlProcessed(dedupKey, baseUrl)) return;
             }
-            processedBaseUrls.add(baseUrl);
 
             // FIX #4: Shopify-specific — skip if URL width param < 300 (thumbnail)
             const widthMatch = imageUrl.match(/width=(\d+)/);
@@ -1401,21 +1946,29 @@
 
             // STEP 1: Find best anchor element for button placement
             // FIX #2: Smarter container finding — climb DOM to escape overflow:hidden
+            // FIX #9: Use hover-swap container as anchor if detected
             let anchor = el;
 
-            const parent = el.parentElement;
-            if (parent) {
-                if (parent.tagName === 'A' || parent.tagName === 'PICTURE' || parent.tagName === 'FIGURE') {
-                    anchor = parent;
-                    if (anchor.dataset.fitlyAttached) return;
-                    anchor.dataset.fitlyAttached = '1';
-                } else {
-                    // FIX #2: Find safe container by climbing DOM tree
-                    let safeContainer = findSafeContainer(el);
-                    if (safeContainer && safeContainer !== el) {
-                        anchor = safeContainer;
+            if (hoverSwapContainer) {
+                // Hover-swap pattern detected: anchor to the container
+                anchor = hoverSwapContainer;
+                if (anchor.dataset.fitlyAttached && anchor.querySelector('[data-fitly-shadow-host]')) return;
+                anchor.dataset.fitlyAttached = '1';
+            } else {
+                const parent = el.parentElement;
+                if (parent) {
+                    if (parent.tagName === 'A' || parent.tagName === 'PICTURE' || parent.tagName === 'FIGURE') {
+                        anchor = parent;
                         if (anchor.dataset.fitlyAttached) return;
                         anchor.dataset.fitlyAttached = '1';
+                    } else {
+                        // FIX #2: Find safe container by climbing DOM tree
+                        let safeContainer = findSafeContainer(el);
+                        if (safeContainer && safeContainer !== el) {
+                            anchor = safeContainer;
+                            if (anchor.dataset.fitlyAttached) return;
+                            anchor.dataset.fitlyAttached = '1';
+                        }
                     }
                 }
             }
@@ -1447,6 +2000,13 @@
                 anchor.appendChild(host);
 
                 let hideTriggerTimer = null;
+                // Flag-based hover tracking — :hover on shadow DOM elements is unreliable
+                let isHoveringAnchor = false;
+                let isHoveringHost = false;
+
+                function isAnyHovered() {
+                    return isHoveringAnchor || isHoveringHost;
+                }
 
                 function clearHideTriggerTimer() {
                     if (hideTriggerTimer) {
@@ -1464,7 +2024,7 @@
                 function scheduleHideTrigger() {
                     clearHideTriggerTimer();
                     hideTriggerTimer = window.setTimeout(() => {
-                        if (anchor.matches(':hover') || wrapper.matches(':hover')) {
+                        if (isAnyHovered()) {
                             hideTriggerTimer = null;
                             return;
                         }
@@ -1472,31 +2032,100 @@
                         trigger.classList.remove('visible');
                         wrapper.classList.remove('interactive');
                         hideTriggerTimer = null;
-                    }, 320);
+                    }, COMPACT_TRIGGER_HIDE_DELAY_MS);
                 }
 
-                anchor.addEventListener('mouseenter', showTrigger);
+                anchor.addEventListener('mouseenter', () => {
+                    isHoveringAnchor = true;
+                    showTrigger();
+                });
                 anchor.addEventListener('mouseleave', () => {
+                    isHoveringAnchor = false;
                     scheduleHideTrigger();
                 });
+                // Host bridges the gap: when mouse enters host area, cancel hide
+                host.addEventListener('mouseenter', () => {
+                    isHoveringHost = true;
+                    showTrigger();
+                });
+                host.addEventListener('mouseleave', () => {
+                    isHoveringHost = false;
+                    scheduleHideTrigger();
+                });
+                wrapper.addEventListener('mouseleave', scheduleHideTrigger);
             } else {
                 // FULL MODE — Shadow DOM with 2 buttons
                 const { host, container } = createFullButtonShadow(imageUrl, window.location.href, el, anchor);
                 anchor.appendChild(host);
 
-                anchor.addEventListener('mouseenter', () => {
+                let hideContainerTimer = null;
+                // Flag-based hover tracking — :hover on shadow DOM elements is unreliable
+                let isHoveringAnchor = false;
+                let isHoveringHost = false;
+
+                function isAnyHovered() {
+                    return isHoveringAnchor || isHoveringHost;
+                }
+
+                function clearHideContainerTimer() {
+                    if (hideContainerTimer) {
+                        clearTimeout(hideContainerTimer);
+                        hideContainerTimer = null;
+                    }
+                }
+
+                function showContainer() {
+                    clearHideContainerTimer();
                     container.classList.add('visible');
-                });
-                anchor.addEventListener('mouseleave', (e) => {
-                    if (!host.contains(e.relatedTarget)) {
+                    // Enable pointer events on host when buttons are visible
+                    // so mouse can reach shadow buttons through host
+                    host.style.pointerEvents = 'auto';
+                }
+
+                function scheduleHideContainer() {
+                    clearHideContainerTimer();
+                    hideContainerTimer = window.setTimeout(() => {
+                        if (isAnyHovered()) {
+                            hideContainerTimer = null;
+                            return;
+                        }
                         container.classList.remove('visible');
-                    }
+                        // Restore pointer-events:none when buttons hidden
+                        // so host doesn't interfere with page interactions
+                        host.style.pointerEvents = 'none';
+                        hideContainerTimer = null;
+                    }, FULL_HOVER_HIDE_DELAY_MS);
+                }
+
+                anchor.addEventListener('mouseenter', () => {
+                    isHoveringAnchor = true;
+                    showContainer();
                 });
-                host.addEventListener('mouseleave', (e) => {
-                    if (!anchor.contains(e.relatedTarget)) {
-                        container.classList.remove('visible');
-                    }
+                anchor.addEventListener('mouseleave', () => {
+                    isHoveringAnchor = false;
+                    scheduleHideContainer();
                 });
+                // Host bridges the anchor↔shadow gap:
+                // When mouse leaves anchor but enters host (on way to buttons),
+                // cancel the hide timer and keep buttons visible.
+                host.addEventListener('mouseenter', () => {
+                    isHoveringHost = true;
+                    showContainer();
+                });
+                host.addEventListener('mouseleave', () => {
+                    isHoveringHost = false;
+                    scheduleHideContainer();
+                });
+                container.addEventListener('mouseenter', () => {
+                    isHoveringHost = true;
+                    showContainer();
+                });
+                container.addEventListener('mouseleave', () => {
+                    isHoveringHost = false;
+                    scheduleHideContainer();
+                });
+                container.addEventListener('focusin', showContainer);
+                container.addEventListener('focusout', scheduleHideContainer);
             }
         }
 
@@ -1584,7 +2213,8 @@
          * Called when variant changes or slide changes on product detail pages.
          */
         function reinjectButtons() {
-            processedBaseUrls.clear();
+            // FIX #7: Clear scoped dedup so buttons can be re-attached with fresh images (variant change)
+            containerProcessedUrls.delete(document.body);
             document.querySelectorAll('[data-fitly-shadow-host]').forEach(el => el.remove());
             document.querySelectorAll('[data-fitly-attached]').forEach(el => {
                 delete el.dataset.fitlyAttached;
@@ -1615,7 +2245,8 @@
                     if (mutation.type === 'attributes') {
                         if (mutation.target.tagName === 'IMG') {
                             const img = mutation.target;
-                            if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset') {
+                            if (mutation.attributeName === 'src' || mutation.attributeName === 'srcset'
+                                || mutation.attributeName === 'data-src' || mutation.attributeName === 'data-srcset') {
                                 delete img.dataset.fitlyAttached;
                                 attachHoverButton(img);
                             }
@@ -1674,7 +2305,7 @@
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['src', 'srcset', 'class', 'aria-hidden', 'hidden'],
+            attributeFilter: ['src', 'srcset', 'data-src', 'data-srcset', 'class', 'aria-hidden', 'hidden'],
         });
 
         // ==========================================
@@ -1738,6 +2369,50 @@
             }
         }, true);
 
+        function normalizeContextMenuText(value) {
+            if (typeof value !== 'string') return '';
+            return value.replace(/\s+/g, ' ').trim();
+        }
+
+        function getContextMenuAnchorElement(element) {
+            if (!element || element.nodeType !== Node.ELEMENT_NODE) return null;
+            if (element.tagName === 'A' && element.href) return element;
+            return element.closest?.('a[href]') || element.querySelector?.('a[href]') || null;
+        }
+
+        function buildContextMenuImageInfo(sourceElement, anchorElement, fallback = {}) {
+            if (!sourceElement) return null;
+
+            const resolvedImageUrl = getImageUrl(sourceElement)
+                || sourceElement.currentSrc
+                || sourceElement.src
+                || '';
+            if (!resolvedImageUrl) return null;
+
+            const meta = typeof window.__fitlyExtractProductMetadata === 'function'
+                ? window.__fitlyExtractProductMetadata(sourceElement, anchorElement || sourceElement)
+                : {};
+
+            return {
+                url: resolvedImageUrl,
+                altText: normalizeContextMenuText(
+                    meta?.altText
+                    || fallback.altText
+                    || sourceElement.alt
+                    || sourceElement.getAttribute?.('aria-label')
+                    || sourceElement.getAttribute?.('title')
+                    || ''
+                ),
+                nearbyText: normalizeContextMenuText(
+                    meta?.nearbyText
+                    || fallback.nearbyText
+                    || getNearbyText(sourceElement)
+                ),
+                productTitle: normalizeContextMenuText(meta?.productTitle || ''),
+                productUrl: normalizeContextMenuText(extractProductUrl(anchorElement || sourceElement) || ''),
+            };
+        }
+
         function detectImageFromContextMenu(element) {
             if (!element) return null;
 
@@ -1746,29 +2421,38 @@
             let level = 0;
             while (parentNode && level < 6) {
                 if (parentNode.tagName === 'IMG' && (parentNode.currentSrc || parentNode.src)) {
-                    return {
-                        url: parentNode.currentSrc || parentNode.src,
-                        altText: parentNode.alt || '',
-                        nearbyText: getNearbyText(parentNode)
-                    };
+                    return buildContextMenuImageInfo(
+                        parentNode,
+                        getContextMenuAnchorElement(parentNode),
+                        {
+                            altText: parentNode.alt || '',
+                            nearbyText: getNearbyText(parentNode)
+                        }
+                    );
                 }
                 if (parentNode.tagName === 'PICTURE') {
                     const picImg = parentNode.querySelector('img');
                     if (picImg && (picImg.currentSrc || picImg.src)) {
-                        return {
-                            url: picImg.currentSrc || picImg.src,
-                            altText: picImg.alt || '',
-                            nearbyText: getNearbyText(picImg)
-                        };
+                        return buildContextMenuImageInfo(
+                            picImg,
+                            getContextMenuAnchorElement(picImg) || getContextMenuAnchorElement(parentNode),
+                            {
+                                altText: picImg.alt || '',
+                                nearbyText: getNearbyText(picImg)
+                            }
+                        );
                     }
                 }
                 const parentBg = getImageUrl(parentNode);
                 if (parentBg) {
-                    return {
-                        url: parentBg,
-                        altText: parentNode.getAttribute('aria-label') || parentNode.getAttribute('title') || '',
-                        nearbyText: getNearbyText(parentNode)
-                    };
+                    return buildContextMenuImageInfo(
+                        parentNode,
+                        getContextMenuAnchorElement(parentNode),
+                        {
+                            altText: parentNode.getAttribute('aria-label') || parentNode.getAttribute('title') || '',
+                            nearbyText: getNearbyText(parentNode)
+                        }
+                    );
                 }
                 parentNode = parentNode.parentElement;
                 level++;
@@ -1777,22 +2461,28 @@
             // Fallback: Child has <img>
             const childImg = element.querySelector('img');
             if (childImg && childImg.src) {
-                return {
-                    url: childImg.currentSrc || childImg.src,
-                    altText: childImg.alt || '',
-                    nearbyText: getNearbyText(childImg)
-                };
+                return buildContextMenuImageInfo(
+                    childImg,
+                    getContextMenuAnchorElement(childImg) || getContextMenuAnchorElement(element),
+                    {
+                        altText: childImg.alt || '',
+                        nearbyText: getNearbyText(childImg)
+                    }
+                );
             }
 
             // Fallback: <picture> element
             if (element.tagName === 'PICTURE') {
                 const img = element.querySelector('img');
                 if (img && img.src) {
-                    return {
-                        url: img.currentSrc || img.src,
-                        altText: img.alt || '',
-                        nearbyText: getNearbyText(img)
-                    };
+                    return buildContextMenuImageInfo(
+                        img,
+                        getContextMenuAnchorElement(img) || getContextMenuAnchorElement(element),
+                        {
+                            altText: img.alt || '',
+                            nearbyText: getNearbyText(img)
+                        }
+                    );
                 }
             }
 

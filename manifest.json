@@ -1,8 +1,9 @@
 {
     "manifest_version": 3,
-    "name": "Fitly - Virtual Try-On",
-    "version": "1.1.1",
-    "description": "Fitly AI - Thử đồ ảo trực tiếp trên trình duyệt. Chuột phải vào ảnh quần áo để thử đồ ngay!",
+    "name": "__MSG_extension_name__",
+    "version": "1.1.2",
+    "description": "__MSG_extension_description__",
+    "default_locale": "en",
     "permissions": [
         "activeTab",
         "contextMenus",
@@ -64,7 +65,6 @@
         },
         {
             "matches": [
-                "http://localhost:3000/*",
                 "https://fitly.app/*"
             ],
             "js": [
