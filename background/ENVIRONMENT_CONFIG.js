@@ -7,7 +7,8 @@
  */
 
 
-// Set true để bypass auth check (chỉ dùng cho development/testing)
+// PRODUCTION: must always be false. Never set to true in committed code.
+// For local testing, change temporarily and revert before commit.
 export const DEMO_MODE_OVERRIDE = false;
 
 export const FEATURES = {
@@ -21,6 +22,9 @@ export const FEATURES = {
 import { supabase } from '../extension/config.js';
 
 export const SUPABASE_AUTH_URL = supabase.supabaseUrl;
+// NOTE: Despite the name, this is the PUBLIC anon key (safe for client-side use).
+// It is NOT a service_role key. Used as 'apikey' header in Supabase REST calls.
+// Renaming would require updating 50+ import sites \u2014 kept for backward compatibility.
 export const SUPABASE_AUTH_KEY = supabase.supabaseKey;
 
 export const MOCK_USER = {

@@ -18,25 +18,45 @@ export interface IdentityVerifyResult {
     phase: 'initial' | 'refined'
 }
 
-const IDENTITY_VERIFY_PROMPT = `Compare IMAGE A (original person) and IMAGE B (try-on result).
+function buildIdentityVerifyPrompt(allowHeadwearReplacement: boolean): string {
+    return `Compare IMAGE A (original person) and IMAGE B (try-on result).
 
 CRITICAL GOAL: IMAGE B must be the SAME PERSON as IMAGE A.
 If B looks like a different person (for example copied from clothing/model reference), return MISMATCH.
 
 Check strictly:
 1) Face identity (eyes, nose, lips, jawline, facial proportions)
-2) Skin tone consistency (face/neck/arms/hands)
-3) Head-neck-shoulder geometry and natural seam alignment
-4) Head-to-body ratio: head size relative to shoulders/torso must stay the same
-5) Body proportions: shoulder width, torso length, arm length, hand size, leg length, waist position
-6) Pose, camera angle, framing
-7) Background structure and perspective
-8) If IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally
+2) Eye region lock: eye shape, eyelid crease depth, iris color, pupil size, eyebrow position, eyebrow-to-eye spacing, inter-pupil distance, and under-eye texture must remain identical
+3) If IMAGE B makes the eyes larger, smaller, rounder, narrower, sharper, smoother, or more beautified than IMAGE A => MISMATCH
+4) Treat the eyebrow-to-cheekbone region as frozen identity geometry copied from IMAGE A
+5) ${allowHeadwearReplacement
+        ? 'If replacement headwear appears, its lower edge must stay above the eyebrows and must NEVER alter any feature below the eyebrows'
+        : 'Any headwear, glasses, or safety gear must sit naturally without changing any feature below the eyebrows'}
+6) Skin tone consistency (face/neck/arms/hands)
+7) Age consistency: same age group / developmental stage must stay the same
+8) If the original person is a child, IMAGE B must remain the same child and must NOT look older, taller, or more mature
+9) Head-neck-shoulder geometry and natural seam alignment
+10) Head-to-body ratio: head size relative to shoulders/torso must stay the same
+11) Body proportions: shoulder width, torso length, arm length, hand size, leg length, waist position
+12) Torso silhouette: chest / bust / pectoral size, projection, contour, spacing, underbust line, ribcage width, waist curve, hip width
+13) If IMAGE B borrows the clothing/model reference person's torso silhouette or changes feminine/masculine torso cues => MISMATCH
+14) If IMAGE B makes the same person look more athletic, more muscular, leaner, broader-chested, more toned, or more standardized than IMAGE A => MISMATCH
+15) If loose/baggy clothing hides the torso, compare shoulder line, clavicle zone, ribcage width, upper-arm spacing, and where fabric tension starts
+16) Do NOT assume a fitter torso in IMAGE B just because the styling looks cleaner or more fashionable
+17) Pose, camera angle, framing
+    - camera distance, crop tightness, headroom, footroom, and visible body coverage must stay the same
+    - if IMAGE A is full-body/head-to-toe and IMAGE B becomes waist-up, chest-up, or knee-up => MISMATCH
+    - if IMAGE B looks zoomed-in, auto-cropped, or reframed compared with IMAGE A => MISMATCH
+18) Background structure and perspective
+19) ${allowHeadwearReplacement
+        ? 'Intentional headwear replacement is allowed for this request. Do NOT treat a changed hardhat/helmet/hat as mismatch if the face below the eyebrows, eye shape, nose, jawline, head-to-body ratio, and neck/shoulder geometry still match IMAGE A.'
+        : 'If IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally'}
 
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:
 - MATCH
 - MISMATCH`
+}
 
 export class IdentityVerifier {
     private replicateApiKey: string
@@ -53,6 +73,7 @@ export class IdentityVerifier {
         originalPersonUrl: string,
         tryOnResultUrl: string,
         phase: 'initial' | 'refined' = 'initial',
+        allowHeadwearReplacement: boolean = false,
     ): Promise<IdentityVerifyResult> {
         console.log(`[IdentityVerifier] Running identity check (${phase})...`)
 
@@ -68,7 +89,7 @@ export class IdentityVerifier {
                     model: 'google/gemini-2.5-flash',
                     input: {
                         prompt: [
-                            IDENTITY_VERIFY_PROMPT,
+                            buildIdentityVerifyPrompt(allowHeadwearReplacement),
                             '\nIMAGE A (original person):',
                             '\nIMAGE B (try-on result):',
                         ].join('\n'),

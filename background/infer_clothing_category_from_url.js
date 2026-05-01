@@ -22,7 +22,7 @@ export function inferCategoryFromUrl(srcUrl = '', pageUrl = '', contextText = ''
     if (/full.?outfit|bộ đồ|trang phục|セットアップ|세트|套装/.test(combined)) return 'dress';
 
     // --- DRESS / ONE-PIECE (ưu tiên trước top/bottom để tránh match nhầm) ---
-    if (/dress|váy|đầm|jumpsuit|romper|overall|bodysuit|playsuit|gown|ワンピース|원피스|连衣裙|裙/.test(combined)) return 'dress';
+    if (/dress|váy|đầm|jumpsuit|romper|overall|bodysuit|playsuit|gown|mini.?dress|slip.?dress|wrap.?dress|maxi|ワンピース|원피스|连衣裙|裙/.test(combined)) return 'dress';
 
     // --- OUTERWEAR ---
     if (/jacket|coat|blazer|cardigan|hoodie|sweatshirt|windbreaker|puffer|vest|áo khoác|bomber|parka|anorak|trench|ジャケット|コート|ブレザー|자켓|코트|블레이저|夹克|外套|大衣/.test(combined)) return 'outerwear';
@@ -42,6 +42,7 @@ export function inferCategoryFromUrl(srcUrl = '', pageUrl = '', contextText = ''
     // --- Weak signal: generic "top" / "áo" (only if not matched above) ---
     if (/\btop\b|\báo\b|トップス|상의/.test(combined)) return 'top';
 
-    // --- Fallback: 'top' vì phổ biến nhất trong fashion ---
-    return 'top';
+    // --- Fallback: 'unknown' → triggers QuickCategoryPicker for user to classify ---
+    // Trước đây fallback 'top' gây nhận diện sai (dress→top) khi metadata extraction fail
+    return 'unknown';
 }

@@ -9,6 +9,7 @@ let _odBindingsInitialized = false;
 let _odSavePending = false;
 let _odLayerCounter = 0;
 let _odGesture = null;
+let _odShouldRestoreOutfitsContainer = false;
 
 const OD_STORAGE_KEY = 'fitly_outfit_editor_drafts';
 const OD_MAX_DRAFTS = 80;
@@ -154,6 +155,7 @@ const OD_BACKGROUND_PRESETS = {
         label: 'Street',
         css: 'linear-gradient(160deg,#2a1838,#1a1020)',
         emoji: '🌆',
+        recommendedFrameInset: 30,
         export: { kind: 'gradient', colors: ['#2a1838', '#1a1020'] }
     },
     'scene-cafe': {
@@ -161,6 +163,7 @@ const OD_BACKGROUND_PRESETS = {
         label: 'Cafe',
         css: 'linear-gradient(160deg,#3a2010,#1a0c06)',
         emoji: '☕',
+        recommendedFrameInset: 32,
         export: { kind: 'gradient', colors: ['#3a2010', '#1a0c06'] }
     },
     'scene-nature': {
@@ -168,6 +171,7 @@ const OD_BACKGROUND_PRESETS = {
         label: 'Nature',
         css: 'linear-gradient(160deg,#0a2010,#061008)',
         emoji: '🌿',
+        recommendedFrameInset: 30,
         export: { kind: 'gradient', colors: ['#0a2010', '#061008'] }
     },
     'scene-beach': {
@@ -175,6 +179,7 @@ const OD_BACKGROUND_PRESETS = {
         label: 'Beach',
         css: 'linear-gradient(160deg,#0a2848,#061428)',
         emoji: '🏖️',
+        recommendedFrameInset: 32,
         export: { kind: 'gradient', colors: ['#0a2848', '#061428'] }
     },
     'scene-neon': {
@@ -182,6 +187,7 @@ const OD_BACKGROUND_PRESETS = {
         label: 'Neon',
         css: 'linear-gradient(160deg,#0a0020,#100030)',
         emoji: '🌃',
+        recommendedFrameInset: 28,
         export: { kind: 'gradient', colors: ['#0a0020', '#100030'] }
     },
     'scene-city': {
@@ -189,6 +195,7 @@ const OD_BACKGROUND_PRESETS = {
         label: 'City',
         css: 'linear-gradient(160deg,#101828,#080e18)',
         emoji: '🏙️',
+        recommendedFrameInset: 30,
         export: { kind: 'gradient', colors: ['#101828', '#080e18'] }
     }
 };
@@ -216,7 +223,7 @@ const OD_FILTER_KEY_ALIASES = {
 
 const OD_FILTER_PRESETS = {
     none: {
-        label: 'Goc',
+        label: 'Gốc',
         css: () => 'none'
     },
     film: {
@@ -242,6 +249,34 @@ const OD_FILTER_PRESETS = {
     muted: {
         label: 'Muted',
         css: (strength) => `saturate(${(1 - 0.45 * strength).toFixed(3)}) brightness(${(1.04 + 0.08 * strength).toFixed(3)})`
+    },
+    paris: {
+        label: 'Paris',
+        css: (strength) => `contrast(${(1 + 0.1 * strength).toFixed(3)}) saturate(${(1 + 0.15 * strength).toFixed(3)}) sepia(${(0.1 * strength).toFixed(3)}) hue-rotate(-5deg) brightness(${(1 + 0.05 * strength).toFixed(3)})`
+    },
+    vintage: {
+        label: 'Vintage',
+        css: (strength) => `sepia(${(0.35 * strength).toFixed(3)}) contrast(${(1 - 0.1 * strength).toFixed(3)}) saturate(${(0.8 + 0.2 * (1 - strength)).toFixed(3)}) brightness(${(1 + 0.05 * strength).toFixed(3)}) hue-rotate(-5deg)`
+    },
+    fade: {
+        label: 'Fade',
+        css: (strength) => `contrast(${(1 - 0.2 * strength).toFixed(3)}) brightness(${(1 + 0.1 * strength).toFixed(3)}) saturate(${(1 - 0.15 * strength).toFixed(3)})`
+    },
+    chrome: {
+        label: 'Chrome',
+        css: (strength) => `contrast(${(1 + 0.15 * strength).toFixed(3)}) saturate(${(1 + 0.25 * strength).toFixed(3)}) hue-rotate(5deg)`
+    },
+    noir: {
+        label: 'Noir',
+        css: (strength) => `grayscale(${strength.toFixed(3)}) contrast(${(1 + 0.15 * strength).toFixed(3)}) brightness(${(1 + 0.05 * strength).toFixed(3)})`
+    },
+    warm: {
+        label: 'Warm',
+        css: (strength) => `sepia(${(0.25 * strength).toFixed(3)}) saturate(${(1 + 0.15 * strength).toFixed(3)}) hue-rotate(-10deg) brightness(${(1 + 0.05 * strength).toFixed(3)})`
+    },
+    cool: {
+        label: 'Cool',
+        css: (strength) => `saturate(${(1 + 0.1 * strength).toFixed(3)}) hue-rotate(15deg) contrast(${(1 + 0.05 * strength).toFixed(3)}) brightness(${(1 + 0.05 * strength).toFixed(3)})`
     }
 };
 
@@ -283,7 +318,7 @@ const OD_STYLE_PRESETS = {
         bgKey: 'scene-street',
         filterKey: 'film',
         filterStrength: 58,
-        frameInset: 16,
+        frameInset: 30,
         frameRadius: 28,
         imageScale: 108,
         imageFocusY: 44,
@@ -343,7 +378,7 @@ const OD_STYLE_PRESETS = {
         bgKey: 'night',
         filterKey: 'moody',
         filterStrength: 72,
-        frameInset: 18,
+        frameInset: 24,
         frameRadius: 28,
         imageScale: 112,
         imageFocusY: 42,
@@ -373,7 +408,7 @@ const OD_STYLE_PRESETS = {
         bgKey: 'scene-beach',
         filterKey: 'vivid',
         filterStrength: 64,
-        frameInset: 20,
+        frameInset: 32,
         frameRadius: 30,
         imageScale: 106,
         imageFocusY: 47,
@@ -435,6 +470,8 @@ const OD_OVERLAY_TONES = {
         vignette: '#231007'
     }
 };
+
+const OD_SCENE_ART_CACHE = new Map();
 
 const OD_EDITOR_STATE = {
     ratio: '4:5',
@@ -601,11 +638,298 @@ function _colorWithAlpha(color, alpha) {
     return color;
 }
 
+function _svgToDataUrl(svg) {
+    const compactSvg = String(svg || '')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/>\s+</g, '><')
+        .trim();
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(compactSvg)}`;
+}
+
+function _buildSceneArtworkSvg(bgKey) {
+    const normalized = _normalizeBgKey(bgKey);
+    const preset = OD_BACKGROUND_PRESETS[normalized];
+    if (!preset || preset.group !== 'scene') return '';
+
+    const [startColor, endColor] = Array.isArray(preset.export?.colors)
+        ? preset.export.colors
+        : ['#1a1a1a', '#111111'];
+
+    switch (normalized) {
+        case 'scene-street':
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" fill="none">
+                    <defs>
+                        <linearGradient id="bg" x1="140" y1="80" x2="860" y2="1280">
+                            <stop offset="0" stop-color="${startColor}" />
+                            <stop offset="1" stop-color="${endColor}" />
+                        </linearGradient>
+                        <linearGradient id="road" x1="500" y1="930" x2="500" y2="1400">
+                            <stop offset="0" stop-color="#130d1f" />
+                            <stop offset="1" stop-color="#05060c" />
+                        </linearGradient>
+                        <filter id="blur80" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="80" />
+                        </filter>
+                    </defs>
+                    <rect width="1000" height="1400" fill="url(#bg)" />
+                    <circle cx="172" cy="210" r="170" fill="#ff9a62" fill-opacity="0.24" filter="url(#blur80)" />
+                    <circle cx="812" cy="188" r="160" fill="#8a63ff" fill-opacity="0.22" filter="url(#blur80)" />
+                    <circle cx="536" cy="1010" r="180" fill="#ffd17d" fill-opacity="0.16" filter="url(#blur80)" />
+                    <g fill="#0b0c16" fill-opacity="0.82">
+                        <rect x="64" y="360" width="124" height="560" rx="18" />
+                        <rect x="196" y="280" width="112" height="642" rx="18" />
+                        <rect x="324" y="408" width="92" height="516" rx="18" />
+                        <rect x="436" y="234" width="146" height="690" rx="18" />
+                        <rect x="596" y="328" width="108" height="600" rx="18" />
+                        <rect x="716" y="266" width="92" height="662" rx="18" />
+                        <rect x="824" y="392" width="102" height="530" rx="18" />
+                    </g>
+                    <g fill="#ffd8a6" fill-opacity="0.64">
+                        <rect x="92" y="430" width="20" height="34" rx="4" />
+                        <rect x="124" y="430" width="20" height="34" rx="4" />
+                        <rect x="92" y="478" width="20" height="34" rx="4" />
+                        <rect x="124" y="478" width="20" height="34" rx="4" />
+                        <rect x="228" y="354" width="22" height="36" rx="4" />
+                        <rect x="262" y="354" width="22" height="36" rx="4" />
+                        <rect x="228" y="404" width="22" height="36" rx="4" />
+                        <rect x="262" y="404" width="22" height="36" rx="4" />
+                        <rect x="470" y="324" width="24" height="40" rx="4" />
+                        <rect x="508" y="324" width="24" height="40" rx="4" />
+                        <rect x="470" y="380" width="24" height="40" rx="4" />
+                        <rect x="508" y="380" width="24" height="40" rx="4" />
+                        <rect x="746" y="344" width="18" height="30" rx="4" />
+                        <rect x="774" y="344" width="18" height="30" rx="4" />
+                        <rect x="746" y="388" width="18" height="30" rx="4" />
+                        <rect x="774" y="388" width="18" height="30" rx="4" />
+                    </g>
+                    <path d="M0 1032 L414 934 H586 L1000 1032 V1400 H0 Z" fill="url(#road)" />
+                    <path d="M438 944 H562 L640 1400 H360 Z" fill="#f8d78c" fill-opacity="0.10" />
+                    <path d="M470 936 H530 L568 1400 H432 Z" fill="#ffffff" fill-opacity="0.08" />
+                    <path d="M162 1008 C294 938 706 938 838 1008" stroke="#f7c081" stroke-opacity="0.18" stroke-width="20" stroke-linecap="round" />
+                </svg>
+            `;
+        case 'scene-cafe':
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" fill="none">
+                    <defs>
+                        <linearGradient id="bg" x1="200" y1="120" x2="820" y2="1300">
+                            <stop offset="0" stop-color="#5a341d" />
+                            <stop offset="1" stop-color="#1b0d07" />
+                        </linearGradient>
+                        <linearGradient id="window" x1="500" y1="120" x2="500" y2="820">
+                            <stop offset="0" stop-color="#f8d1a2" stop-opacity="0.44" />
+                            <stop offset="1" stop-color="#ffd18e" stop-opacity="0.06" />
+                        </linearGradient>
+                        <filter id="blur64" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="64" />
+                        </filter>
+                    </defs>
+                    <rect width="1000" height="1400" fill="url(#bg)" />
+                    <circle cx="192" cy="182" r="120" fill="#f6c07a" fill-opacity="0.22" filter="url(#blur64)" />
+                    <circle cx="776" cy="214" r="156" fill="#ffddb6" fill-opacity="0.16" filter="url(#blur64)" />
+                    <rect x="144" y="120" width="712" height="612" rx="48" fill="url(#window)" />
+                    <path d="M500 120 V732" stroke="#f6d2ab" stroke-opacity="0.18" stroke-width="16" />
+                    <path d="M144 426 H856" stroke="#f6d2ab" stroke-opacity="0.18" stroke-width="16" />
+                    <ellipse cx="500" cy="1180" rx="390" ry="132" fill="#1a0905" fill-opacity="0.72" />
+                    <ellipse cx="500" cy="1142" rx="350" ry="86" fill="#5a2c15" fill-opacity="0.44" />
+                    <ellipse cx="500" cy="972" rx="146" ry="44" fill="#f7ede5" fill-opacity="0.96" />
+                    <path d="M392 820 H608 C630 820 648 838 648 860 V946 C648 1008 598 1056 536 1056 H464 C402 1056 352 1008 352 946 V860 C352 838 370 820 392 820Z" fill="#f3e5d6" />
+                    <path d="M648 860 H700 C752 860 780 900 780 942 C780 988 748 1020 708 1020 H668" stroke="#f3e5d6" stroke-width="28" stroke-linecap="round" />
+                    <path d="M420 842 H580" stroke="#ffffff" stroke-opacity="0.62" stroke-width="18" stroke-linecap="round" />
+                    <path d="M454 750 C430 712 432 676 468 640" stroke="#f9e6d0" stroke-opacity="0.58" stroke-width="18" stroke-linecap="round" />
+                    <path d="M534 742 C512 700 516 668 548 628" stroke="#f9e6d0" stroke-opacity="0.48" stroke-width="18" stroke-linecap="round" />
+                </svg>
+            `;
+        case 'scene-nature':
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" fill="none">
+                    <defs>
+                        <linearGradient id="bg" x1="160" y1="60" x2="820" y2="1320">
+                            <stop offset="0" stop-color="#1d5032" />
+                            <stop offset="1" stop-color="#07120a" />
+                        </linearGradient>
+                        <filter id="blur72" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="72" />
+                        </filter>
+                    </defs>
+                    <rect width="1000" height="1400" fill="url(#bg)" />
+                    <circle cx="788" cy="204" r="156" fill="#b9ff7f" fill-opacity="0.22" filter="url(#blur72)" />
+                    <circle cx="286" cy="260" r="126" fill="#8ef1c2" fill-opacity="0.16" filter="url(#blur72)" />
+                    <path d="M0 1064 C178 980 314 966 494 1038 C654 1100 790 1104 1000 1018 V1400 H0 Z" fill="#0b2213" />
+                    <path d="M0 1164 C164 1104 298 1094 458 1148 C640 1208 794 1202 1000 1126 V1400 H0 Z" fill="#12331d" />
+                    <g fill="#9fe36d" fill-opacity="0.30">
+                        <ellipse cx="132" cy="468" rx="40" ry="128" transform="rotate(-14 132 468)" />
+                        <ellipse cx="194" cy="554" rx="36" ry="108" transform="rotate(-24 194 554)" />
+                        <ellipse cx="864" cy="482" rx="44" ry="140" transform="rotate(18 864 482)" />
+                        <ellipse cx="796" cy="566" rx="36" ry="112" transform="rotate(28 796 566)" />
+                    </g>
+                    <g stroke="#d9f7b2" stroke-opacity="0.34" stroke-width="10" stroke-linecap="round">
+                        <path d="M112 794 C160 736 184 672 188 596" />
+                        <path d="M846 810 C804 748 786 686 784 602" />
+                    </g>
+                    <circle cx="500" cy="990" r="182" fill="#d8ff98" fill-opacity="0.08" filter="url(#blur72)" />
+                </svg>
+            `;
+        case 'scene-beach':
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" fill="none">
+                    <defs>
+                        <linearGradient id="sky" x1="500" y1="0" x2="500" y2="640">
+                            <stop offset="0" stop-color="#58b9ff" />
+                            <stop offset="1" stop-color="#ffcc95" />
+                        </linearGradient>
+                        <linearGradient id="sea" x1="500" y1="640" x2="500" y2="1040">
+                            <stop offset="0" stop-color="#14a7c9" />
+                            <stop offset="1" stop-color="#0a4760" />
+                        </linearGradient>
+                        <linearGradient id="sand" x1="500" y1="1040" x2="500" y2="1400">
+                            <stop offset="0" stop-color="#f6d5a1" />
+                            <stop offset="1" stop-color="#d49663" />
+                        </linearGradient>
+                        <filter id="blur56" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="56" />
+                        </filter>
+                    </defs>
+                    <rect width="1000" height="640" fill="url(#sky)" />
+                    <rect y="640" width="1000" height="400" fill="url(#sea)" />
+                    <rect y="1040" width="1000" height="360" fill="url(#sand)" />
+                    <circle cx="724" cy="236" r="118" fill="#fff1bd" fill-opacity="0.88" />
+                    <ellipse cx="724" cy="638" rx="118" ry="34" fill="#fff5da" fill-opacity="0.32" filter="url(#blur56)" />
+                    <path d="M0 850 C164 808 312 804 496 846 C684 888 820 892 1000 846" stroke="#ffffff" stroke-opacity="0.28" stroke-width="18" stroke-linecap="round" />
+                    <path d="M0 906 C162 874 316 872 500 914 C678 954 830 956 1000 918" stroke="#dff8ff" stroke-opacity="0.24" stroke-width="12" stroke-linecap="round" />
+                    <path d="M122 1108 C154 962 180 854 224 712" stroke="#3a2619" stroke-width="16" stroke-linecap="round" />
+                    <path d="M222 718 C168 700 130 676 104 642" stroke="#3a2619" stroke-width="14" stroke-linecap="round" />
+                    <path d="M222 716 C202 656 198 600 208 538" stroke="#3a2619" stroke-width="14" stroke-linecap="round" />
+                    <path d="M226 718 C268 666 318 632 382 618" stroke="#3a2619" stroke-width="14" stroke-linecap="round" />
+                    <path d="M0 1048 C232 1000 414 1002 604 1054 C776 1100 902 1102 1000 1074 V1400 H0 Z" fill="#ebc184" fill-opacity="0.32" />
+                </svg>
+            `;
+        case 'scene-neon':
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" fill="none">
+                    <defs>
+                        <linearGradient id="bg" x1="160" y1="40" x2="820" y2="1320">
+                            <stop offset="0" stop-color="#14033a" />
+                            <stop offset="1" stop-color="#03030d" />
+                        </linearGradient>
+                        <filter id="blur70" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="70" />
+                        </filter>
+                    </defs>
+                    <rect width="1000" height="1400" fill="url(#bg)" />
+                    <circle cx="256" cy="260" r="156" fill="#ff4bd8" fill-opacity="0.24" filter="url(#blur70)" />
+                    <circle cx="760" cy="238" r="148" fill="#36c8ff" fill-opacity="0.28" filter="url(#blur70)" />
+                    <circle cx="500" cy="514" r="214" stroke="#54e2ff" stroke-opacity="0.82" stroke-width="16" />
+                    <circle cx="500" cy="514" r="254" stroke="#ff47d7" stroke-opacity="0.42" stroke-width="10" />
+                    <g stroke="#34d2ff" stroke-opacity="0.28" stroke-width="4">
+                        <path d="M0 1400 L500 900 L1000 1400" />
+                        <path d="M72 1400 L500 970 L928 1400" />
+                        <path d="M156 1400 L500 1034 L844 1400" />
+                        <path d="M244 1400 L500 1088 L756 1400" />
+                        <path d="M0 1106 H1000" />
+                        <path d="M0 1188 H1000" />
+                        <path d="M0 1272 H1000" />
+                        <path d="M0 1354 H1000" />
+                    </g>
+                    <g fill="#090d1d" fill-opacity="0.72">
+                        <rect x="92" y="332" width="116" height="492" rx="18" />
+                        <rect x="236" y="254" width="88" height="570" rx="18" />
+                        <rect x="352" y="394" width="92" height="432" rx="18" />
+                        <rect x="570" y="286" width="104" height="542" rx="18" />
+                        <rect x="704" y="228" width="84" height="598" rx="18" />
+                    </g>
+                </svg>
+            `;
+        case 'scene-city':
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" fill="none">
+                    <defs>
+                        <linearGradient id="bg" x1="120" y1="40" x2="820" y2="1300">
+                            <stop offset="0" stop-color="#304661" />
+                            <stop offset="1" stop-color="#0a1420" />
+                        </linearGradient>
+                        <filter id="blur60" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="60" />
+                        </filter>
+                    </defs>
+                    <rect width="1000" height="1400" fill="url(#bg)" />
+                    <circle cx="214" cy="214" r="160" fill="#8cc6ff" fill-opacity="0.24" filter="url(#blur60)" />
+                    <circle cx="770" cy="170" r="136" fill="#fbe2aa" fill-opacity="0.16" filter="url(#blur60)" />
+                    <path d="M0 1080 C174 1024 342 1006 514 1038 C706 1076 846 1080 1000 1038 V1400 H0 Z" fill="#0b1824" />
+                    <g fill="#101d2d" fill-opacity="0.86">
+                        <rect x="74" y="382" width="110" height="546" rx="18" />
+                        <rect x="204" y="266" width="92" height="662" rx="18" />
+                        <rect x="324" y="336" width="112" height="596" rx="18" />
+                        <rect x="456" y="224" width="154" height="706" rx="18" />
+                        <rect x="634" y="314" width="110" height="618" rx="18" />
+                        <rect x="764" y="250" width="96" height="680" rx="18" />
+                    </g>
+                    <g fill="#d5e9ff" fill-opacity="0.46">
+                        <rect x="96" y="442" width="18" height="30" rx="4" />
+                        <rect x="126" y="442" width="18" height="30" rx="4" />
+                        <rect x="96" y="484" width="18" height="30" rx="4" />
+                        <rect x="126" y="484" width="18" height="30" rx="4" />
+                        <rect x="236" y="336" width="20" height="32" rx="4" />
+                        <rect x="268" y="336" width="20" height="32" rx="4" />
+                        <rect x="494" y="300" width="24" height="36" rx="4" />
+                        <rect x="532" y="300" width="24" height="36" rx="4" />
+                        <rect x="494" y="352" width="24" height="36" rx="4" />
+                        <rect x="532" y="352" width="24" height="36" rx="4" />
+                        <rect x="792" y="320" width="18" height="30" rx="4" />
+                        <rect x="820" y="320" width="18" height="30" rx="4" />
+                    </g>
+                    <path d="M194 1116 H806" stroke="#d2e8ff" stroke-opacity="0.16" stroke-width="18" stroke-linecap="round" />
+                </svg>
+            `;
+        default:
+            return '';
+    }
+}
+
+function _getSceneArtworkDataUrl(bgKey) {
+    const normalized = _normalizeBgKey(bgKey);
+    if (OD_SCENE_ART_CACHE.has(normalized)) {
+        return OD_SCENE_ART_CACHE.get(normalized);
+    }
+
+    const svg = _buildSceneArtworkSvg(normalized);
+    if (!svg) return '';
+
+    const dataUrl = _svgToDataUrl(svg);
+    OD_SCENE_ART_CACHE.set(normalized, dataUrl);
+    return dataUrl;
+}
+
+function _applyBackgroundSurface(node, bgKey) {
+    if (!node) return;
+
+    const normalized = _normalizeBgKey(bgKey);
+    const preset = OD_BACKGROUND_PRESETS[normalized] || OD_BACKGROUND_PRESETS.night;
+
+    node.style.background = preset.css || '#111111';
+    node.style.backgroundImage = 'none';
+    node.style.backgroundSize = '';
+    node.style.backgroundPosition = '';
+    node.style.backgroundRepeat = '';
+
+    if (preset.group === 'scene') {
+        const artworkUrl = _getSceneArtworkDataUrl(normalized);
+        if (artworkUrl) {
+            node.style.background = 'transparent';
+            node.style.backgroundImage = `url("${artworkUrl}")`;
+            node.style.backgroundSize = 'cover';
+            node.style.backgroundPosition = 'center';
+            node.style.backgroundRepeat = 'no-repeat';
+        }
+    }
+}
+
 function _formatFocusLabel(value) {
     const normalized = _normalizeImageFocusY(value);
-    if (normalized < 38) return 'Cao';
-    if (normalized > 62) return 'Thấp';
-    return 'Giữa';
+    if (normalized < 38) return t('outfit_detail.focus.high', { default: 'High' });
+    if (normalized > 62) return t('outfit_detail.focus.low', { default: 'Low' });
+    return t('outfit_detail.focus.middle', { default: 'Center' });
 }
 
 function _nextLayerId() {
@@ -619,8 +943,20 @@ function _getDefaultOutfitName(outfit) {
         return explicitName;
     }
 
-    const localeDate = new Date(outfit?.timestamp || Date.now()).toLocaleDateString('vi-VN');
-    return `Outfit ${localeDate}`;
+    const localeMap = {
+        en: 'en-US',
+        vi: 'vi-VN',
+        ja: 'ja-JP',
+        ko: 'ko-KR',
+        zh: 'zh-CN',
+        th: 'th-TH',
+        id: 'id-ID',
+        es: 'es-ES',
+        fr: 'fr-FR',
+    };
+    const localeTag = localeMap[state?.locale] || 'en-US';
+    const localeDate = new Intl.DateTimeFormat(localeTag).format(new Date(outfit?.timestamp || Date.now()));
+    return `${t('outfit_detail.default_name', { default: 'Outfit' })} ${localeDate}`;
 }
 
 function _getDefaultCanvasTitle(outfit) {
@@ -628,7 +964,7 @@ function _getDefaultCanvasTitle(outfit) {
     if (explicitName && explicitName.toLowerCase() !== 'outfit') {
         return explicitName;
     }
-    return 'OOTD Today';
+    return t('outfit_detail.defaults.canvas_title', { default: 'OOTD Today' });
 }
 
 function _buildTextLayer(text, overrides = {}) {
@@ -1035,9 +1371,17 @@ function _setActiveTab(targetId) {
     });
 }
 
-function _setActiveBg(bgKey) {
+function _setActiveBg(bgKey, options = {}) {
     const normalized = _normalizeBgKey(bgKey);
     OD_EDITOR_STATE.bgKey = normalized;
+
+    const preset = OD_BACKGROUND_PRESETS[normalized];
+    if (options.applyHint && preset?.recommendedFrameInset) {
+        OD_EDITOR_STATE.frameInset = Math.max(
+            _normalizeFrameInset(OD_EDITOR_STATE.frameInset),
+            _normalizeFrameInset(preset.recommendedFrameInset)
+        );
+    }
 
     document.querySelectorAll('#outfit-detail-panel .od-bg-chip').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.bgKey === normalized);
@@ -1061,6 +1405,10 @@ function _setActiveStylePreset(styleKey) {
         btn.classList.toggle('active', btn.dataset.styleKey === normalized);
     });
 
+    document.querySelectorAll('#outfit-detail-panel .od-bg-look-card').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.styleKey === normalized);
+    });
+
     const caption = _odEl('od-style-caption');
     if (caption) {
         caption.textContent = _getStylePreset(normalized).caption || _getStylePreset(normalized).label;
@@ -1077,6 +1425,52 @@ function _setActiveStickerSelection(stickerValue) {
 
 function _getBackgroundPreset() {
     return OD_BACKGROUND_PRESETS[_normalizeBgKey(OD_EDITOR_STATE.bgKey)] || OD_BACKGROUND_PRESETS.night;
+}
+
+function _syncDerivedStyleState() {
+    const nextStyleKey = _inferStyleKey({
+        ratio: OD_EDITOR_STATE.ratio,
+        bgKey: OD_EDITOR_STATE.bgKey,
+        filterKey: OD_EDITOR_STATE.filterKey
+    });
+    _setActiveStylePreset(nextStyleKey);
+}
+
+function _syncBackgroundFocusControls() {
+    const chips = Array.from(document.querySelectorAll('#outfit-detail-panel .od-bg-depth-chip'));
+    if (chips.length === 0) return;
+
+    const frameInset = _normalizeFrameInset(OD_EDITOR_STATE.frameInset);
+    let closestInset = Number(chips[0].dataset.frameInset || frameInset);
+    let closestDistance = Math.abs(closestInset - frameInset);
+
+    chips.forEach((btn) => {
+        const targetInset = Number(btn.dataset.frameInset || frameInset);
+        const distance = Math.abs(targetInset - frameInset);
+        if (distance < closestDistance) {
+            closestInset = targetInset;
+            closestDistance = distance;
+        }
+    });
+
+    chips.forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.frameInset || frameInset) === closestInset);
+    });
+}
+
+function _syncBackgroundPreviewAssets() {
+    document.querySelectorAll('#outfit-detail-panel .od-bg-thumb[data-bg-key]').forEach((node) => {
+        _applyBackgroundSurface(node, node.dataset.bgKey);
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-scene-thumb[data-bg-key]').forEach((node) => {
+        _applyBackgroundSurface(node, node.dataset.bgKey);
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-bg-look-visual[data-style-key]').forEach((node) => {
+        const stylePreset = _getStylePreset(node.dataset.styleKey);
+        _applyBackgroundSurface(node, stylePreset.bgKey);
+    });
 }
 
 function _getOverlayTone() {
@@ -1121,18 +1515,12 @@ function _syncStageControls() {
 
     const imageScale = _normalizeImageScale(OD_EDITOR_STATE.imageScale);
     const imageFocusY = _normalizeImageFocusY(OD_EDITOR_STATE.imageFocusY);
-    const frameInset = _normalizeFrameInset(OD_EDITOR_STATE.frameInset);
-    const overlayStrength = _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength);
     const filterStrength = _clampStrength(OD_EDITOR_STATE.filterStrength);
 
     const imageScaleSlider = _odEl('od-image-scale-slider');
     const imageScaleValue = _odEl('od-image-scale-value');
     const imageFocusSlider = _odEl('od-image-focus-slider');
     const imageFocusValue = _odEl('od-image-focus-value');
-    const frameInsetSlider = _odEl('od-frame-inset-slider');
-    const frameInsetValue = _odEl('od-frame-inset-value');
-    const overlaySlider = _odEl('od-overlay-strength-slider');
-    const overlayValue = _odEl('od-overlay-strength-value');
     const filterSlider = _odEl('od-filter-strength');
     const filterValue = _odEl('od-filter-strength-value');
 
@@ -1142,14 +1530,10 @@ function _syncStageControls() {
     if (imageFocusSlider) imageFocusSlider.value = String(imageFocusY);
     if (imageFocusValue) imageFocusValue.textContent = _formatFocusLabel(imageFocusY);
 
-    if (frameInsetSlider) frameInsetSlider.value = String(frameInset);
-    if (frameInsetValue) frameInsetValue.textContent = `${frameInset}px`;
-
-    if (overlaySlider) overlaySlider.value = String(overlayStrength);
-    if (overlayValue) overlayValue.textContent = `${overlayStrength}%`;
-
     if (filterSlider) filterSlider.value = String(filterStrength);
     if (filterValue) filterValue.textContent = `${filterStrength}%`;
+
+    _syncBackgroundFocusControls();
 }
 
 function _applyStylePreset(styleKey) {
@@ -1180,6 +1564,151 @@ function _getOutfitSourceLabel(outfit) {
     if (source === 'local') return 'Lưu cục bộ';
     if (source === 'tryon' || source === 'ai') return 'AI try-on';
     return 'Fitly';
+}
+
+function _normalizeOutfitImageUrl(url) {
+    if (!url) return '';
+    try {
+        const parsed = new URL(url);
+        return `${parsed.origin}${parsed.pathname}`;
+    } catch (_error) {
+        return url;
+    }
+}
+
+function _isReferenceOnlyOutfit(outfit) {
+    if (!outfit) return false;
+    if (outfit.isReferenceOnly === true) return true;
+    const source = String(outfit.source || outfit.sourceType || outfit.source_type || '').toLowerCase();
+    return source === 'external';
+}
+
+function _revealTryOnWorkspaceFromOutfitDetail() {
+    closeOutfitDetail();
+
+    const wardrobeSection = _odEl('wardrobe-section');
+    if (wardrobeSection) wardrobeSection.classList.add('hidden');
+
+    const mainContent = _odEl('main-content');
+    if (mainContent) mainContent.classList.remove('hidden');
+
+    if (typeof hideResultInline === 'function') {
+        hideResultInline();
+    } else {
+        _odEl('inline-result-section')?.classList.add('hidden');
+    }
+}
+
+function _ensureUserModelSelectionForReferenceOutfit(referenceImageUrl) {
+    const userModels = Array.isArray(state.userModels) ? state.userModels : [];
+    if (userModels.length === 0) return false;
+
+    const normalizedReferenceUrl = _normalizeOutfitImageUrl(referenceImageUrl);
+    const seenCandidateKeys = new Set();
+    const currentModelFromUrl = userModels.find((model) =>
+        _normalizeOutfitImageUrl(model?.url || model?.imageUrl) === _normalizeOutfitImageUrl(state.modelImage)
+    ) || null;
+    const orderedCandidates = [
+        state.selectedModelId
+            ? userModels.find((model) => String(model?.id) === String(state.selectedModelId))
+            : null,
+        currentModelFromUrl,
+        state.defaultModelId
+            ? userModels.find((model) => String(model?.id) === String(state.defaultModelId))
+            : null,
+        ...userModels,
+    ].filter((candidate) => {
+        if (!candidate) return false;
+        const key = String(candidate.id || candidate.url || candidate.imageUrl || '');
+        if (!key || seenCandidateKeys.has(key)) return false;
+        seenCandidateKeys.add(key);
+        return true;
+    });
+
+    const nextUserModel = orderedCandidates.find((candidate) => {
+        const candidateUrl = candidate?.url || candidate?.imageUrl || '';
+        return candidateUrl && _normalizeOutfitImageUrl(candidateUrl) !== normalizedReferenceUrl;
+    });
+
+    if (!nextUserModel) return false;
+
+    const nextModelUrl = nextUserModel.url || nextUserModel.imageUrl;
+    state.selectedModelId = nextUserModel.id || null;
+    state.modelImage = nextModelUrl;
+    chrome.storage.local.set({ model_image: nextModelUrl }).catch(() => { });
+    return true;
+}
+
+function _setMixMatchToggleState(isActive) {
+    const mixMatchToggle = _odEl('mix-match-toggle');
+    if (!mixMatchToggle) return;
+    mixMatchToggle.classList.toggle('active', Boolean(isActive));
+}
+
+async function _applyReferenceOutfitToCurrentModel(outfit) {
+    if (!outfit?.imageUrl) {
+        _odToast('Không tìm thấy ảnh outfit tham chiếu.', 'warning');
+        return false;
+    }
+
+    _revealTryOnWorkspaceFromOutfitDetail();
+
+    const hasUserModel = _ensureUserModelSelectionForReferenceOutfit(outfit.imageUrl);
+
+    state.currentResultId = null;
+    state.selectedResultIds = [];
+    state.clothingImage = outfit.imageUrl;
+    state.clothingSourceUrl = outfit.sourceUrl || null;
+    state.selectedItems = [{
+        id: `reference_outfit_${outfit.id || Date.now()}`,
+        imageUrl: outfit.imageUrl,
+        originalUrl: outfit.imageUrl,
+        _originalUrl: outfit.imageUrl,
+        category: 'outfit',
+        name: outfit.name || 'Outfit reference',
+        sourceUrl: outfit.sourceUrl || null,
+        transferMode: 'full_outfit',
+        imageType: 'on_model',
+        isPrimary: true,
+        isReferenceOnly: true,
+    }];
+    state.mixMatchMode = false;
+    state.continueStylingMode = false;
+
+    _setMixMatchToggleState(false);
+    _odEl('clothing-image-container')?.classList.remove('hidden');
+
+    try {
+        await chrome.storage.local.set({ fitly_mix_match_mode: false });
+    } catch (_error) {
+        // Best-effort persistence only.
+    }
+
+    if (window.saveSelectedItems) {
+        try {
+            await saveSelectedItems();
+        } catch (_error) {
+            // Keep UI responsive even if persistence fails.
+        }
+    }
+
+    if (window.updateUI) updateUI();
+    if (window.renderClothingHistory) renderClothingHistory();
+    if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
+
+    _odToast(
+        hasUserModel
+            ? _odT('all_outfits.reference_outfit_ready', 'Đã nạp outfit tham chiếu. Bấm "Thử đồ" để chuyển outfit này sang mẫu của bạn.')
+            : _odT('all_outfits.reference_outfit_need_model', 'Đã nạp outfit tham chiếu. Hãy chọn ảnh mẫu toàn thân của bạn rồi bấm "Thử đồ".'),
+        hasUserModel ? 'success' : 'warning'
+    );
+
+    const focusTarget = hasUserModel ? _odEl('try-on-btn') || _odEl('clothing-image-container') : _odEl('model-image-container');
+    if (focusTarget && typeof focusTarget.scrollIntoView === 'function') {
+        focusTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    return true;
 }
 
 function _syncOverviewMeta() {
@@ -1419,29 +1948,24 @@ function _applyEditorVisuals() {
     if (!canvas || !bgLayer || !sceneLayer || !image || !frame || !overlay) return;
 
     const ratioPreset = OD_RATIO_PRESETS[OD_EDITOR_STATE.ratio] || OD_RATIO_PRESETS['1:1'];
-    const bgPreset = _getBackgroundPreset();
-    const frameInset = _normalizeFrameInset(OD_EDITOR_STATE.frameInset);
-    const frameRadius = _normalizeFrameRadius(OD_EDITOR_STATE.frameRadius);
     const imageScale = _normalizeImageScale(OD_EDITOR_STATE.imageScale) / 100;
     const imageFocusY = _normalizeImageFocusY(OD_EDITOR_STATE.imageFocusY);
-    const overlayStrength = _normalizeOverlayStrength(OD_EDITOR_STATE.overlayStrength);
 
     canvas.style.aspectRatio = ratioPreset.aspect;
-    canvas.style.setProperty('--od-frame-inset', `${frameInset}px`);
-    canvas.style.setProperty('--od-frame-radius', `${frameRadius}px`);
-    bgLayer.style.background = bgPreset.css;
-    frame.style.background = `rgba(255,255,255,${(0.18 + frameInset / 120).toFixed(3)})`;
-    frame.style.boxShadow = `0 ${Math.round(18 + overlayStrength * 0.08)}px ${Math.round(30 + overlayStrength * 0.18)}px rgba(82, 66, 51, ${(0.16 + overlayStrength / 520).toFixed(3)})`;
+    canvas.style.setProperty('--od-frame-inset', `24px`);
+    canvas.style.setProperty('--od-frame-radius', `16px`);
+    bgLayer.style.background = '#fcfcfc'; // Minimalist clean background
+    frame.style.background = `rgba(255,255,255,0.4)`;
+    frame.style.boxShadow = `0 18px 40px rgba(82, 66, 51, 0.12)`;
+    frame.style.borderRadius = `16px`; // Bo góc tinh tế
+    frame.style.overflow = `hidden`;
 
-    sceneLayer.textContent = bgPreset.group === 'scene' ? (bgPreset.emoji || '') : '';
-    sceneLayer.style.opacity = bgPreset.group === 'scene' ? (0.1 + overlayStrength / 500).toFixed(3) : '0';
-    sceneLayer.style.transform = bgPreset.group === 'scene' ? 'scale(1)' : 'scale(0.96)';
-    sceneLayer.style.textShadow = bgPreset.group === 'scene'
-        ? `0 18px 42px ${_colorWithAlpha(bgPreset.export?.colors?.[0] || '#ffffff', 0.22)}`
-        : 'none';
-    sceneLayer.style.background = bgPreset.group === 'scene'
-        ? `radial-gradient(circle at 18% 82%, ${_colorWithAlpha(bgPreset.export?.colors?.[0] || '#ffffff', 0.22)} 0%, rgba(255,255,255,0) 38%), radial-gradient(circle at 82% 20%, ${_colorWithAlpha(bgPreset.export?.colors?.[1] || bgPreset.export?.colors?.[0] || '#ffffff', 0.16)} 0%, rgba(255,255,255,0) 28%)`
-        : 'transparent';
+    sceneLayer.textContent = '';
+    sceneLayer.style.background = 'transparent';
+    sceneLayer.style.backgroundImage = 'none';
+    sceneLayer.style.opacity = '0';
+    sceneLayer.style.transform = 'scale(0.96)';
+    sceneLayer.style.textShadow = 'none';
 
     const filterCss = _computeFilterCss();
     image.style.setProperty('--od-filter', filterCss);
@@ -1450,6 +1974,7 @@ function _applyEditorVisuals() {
     image.style.filter = filterCss;
     overlay.style.background = _buildOverlayCss();
 
+    _syncBackgroundPreviewAssets();
     _renderCanvasLayers();
     _syncLegacyInputs();
     _syncTextControls();
@@ -1738,30 +2263,21 @@ function _drawBackground(ctx, width, height) {
     ctx.fillRect(0, 0, width, height);
 }
 
-function _drawSceneDecoration(ctx, width, height) {
+async function _drawSceneDecoration(ctx, width, height) {
     const preset = _getBackgroundPreset();
-    if (preset.group !== 'scene' || !preset.emoji) return;
+    if (preset.group !== 'scene') return;
 
-    ctx.save();
-    const colors = Array.isArray(preset.export?.colors) ? preset.export.colors : ['#ffffff', '#ffffff'];
-    const leftGlow = ctx.createRadialGradient(width * 0.18, height * 0.82, 0, width * 0.18, height * 0.82, width * 0.34);
-    leftGlow.addColorStop(0, _colorWithAlpha(colors[0], 0.18));
-    leftGlow.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = leftGlow;
-    ctx.fillRect(0, 0, width, height);
+    const artworkUrl = _getSceneArtworkDataUrl(OD_EDITOR_STATE.bgKey);
+    if (!artworkUrl) return;
 
-    const rightGlow = ctx.createRadialGradient(width * 0.82, height * 0.2, 0, width * 0.82, height * 0.2, width * 0.26);
-    rightGlow.addColorStop(0, _colorWithAlpha(colors[1] || colors[0], 0.12));
-    rightGlow.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = rightGlow;
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.globalAlpha = 0.1;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(Math.min(width, height) * 0.22)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-    ctx.fillText(preset.emoji, width / 2, height / 2);
-    ctx.restore();
+    try {
+        const artwork = await _loadImage(artworkUrl);
+        ctx.save();
+        ctx.drawImage(artwork, 0, 0, width, height);
+        ctx.restore();
+    } catch (error) {
+        console.warn('[OutfitDetail] Failed loading scene artwork:', error);
+    }
 }
 
 function _drawCanvasOverlay(ctx, width, height) {
@@ -1896,7 +2412,7 @@ async function _renderEditedOutfitBlob() {
     if (!ctx) return null;
 
     _drawBackground(ctx, width, height);
-    _drawSceneDecoration(ctx, width, height);
+    await _drawSceneDecoration(ctx, width, height);
 
     const frameInset = Math.round(width * (_normalizeFrameInset(OD_EDITOR_STATE.frameInset) / OD_PREVIEW_CANVAS_WIDTH));
     const frameRadius = Math.round(width * (_normalizeFrameRadius(OD_EDITOR_STATE.frameRadius) / OD_PREVIEW_CANVAS_WIDTH));
@@ -2025,21 +2541,83 @@ async function odSaveChanges() {
 }
 
 async function _confirmDeleteCurrentOutfit() {
-    if (typeof showConfirmDialog === 'function') {
-        return showConfirmDialog({
-            type: 'delete',
-            title: 'Xóa outfit này?',
-            message: 'Outfit sẽ bị xóa vĩnh viễn và không thể khôi phục.',
-            confirmText: 'Xóa',
-            cancelText: 'Hủy'
-        });
+    return showConfirmDialog({
+        type: 'delete',
+        title: 'Xóa outfit này?',
+        message: 'Outfit sẽ bị xóa vĩnh viễn và không thể khôi phục.',
+        confirmText: 'Xóa',
+        cancelText: 'Hủy'
+    });
+}
+
+async function continueStylingFromOutfit(outfit) {
+    if (!outfit?.imageUrl) {
+        _odToast('Không tìm thấy ảnh outfit để phối tiếp.', 'warning');
+        return false;
     }
 
-    return window.confirm('Xóa outfit này? Outfit sẽ bị xóa vĩnh viễn.');
+    if (_isReferenceOnlyOutfit(outfit)) {
+        return _applyReferenceOutfitToCurrentModel(outfit);
+    }
+
+    _revealTryOnWorkspaceFromOutfitDetail();
+
+    state.selectedModelId = null;
+    state.currentResultId = null;
+    state.selectedResultIds = [];
+    state.modelImage = outfit.imageUrl;
+    state.clothingImage = null;
+    state.clothingSourceUrl = null;
+    state.selectedItems = [];
+    state.mixMatchMode = true;
+    state.continueStylingMode = true;
+
+    _setMixMatchToggleState(true);
+
+    // Ẩn vùng upload clothing (placeholder "CHƯA CHỌN ĐỒ") — chỉ hiện outfit slots grid
+    const clothingContainer = _odEl('clothing-image-container');
+    if (clothingContainer) clothingContainer.classList.add('hidden');
+
+    ['clothing-history-section', 'selected-items-bubbles'].forEach((id) => {
+        _odEl(id)?.classList.remove('mix-match-hidden');
+    });
+
+    try {
+        await chrome.storage.local.set({ fitly_mix_match_mode: true });
+    } catch (_error) {
+        // Best-effort persistence; the UI state still updates immediately.
+    }
+
+    if (window.saveSelectedItems) {
+        try {
+            await saveSelectedItems();
+        } catch (_error) {
+            // Ignore persistence failures and still move the user into styling mode.
+        }
+    }
+
+    if (window.updateUI) updateUI();
+    if (window.renderClothingHistory) renderClothingHistory();
+    if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
+
+    _odToast(
+        _odT('all_outfits.continue_styling_ready', 'Đã dùng outfit này làm ảnh mẫu. Chọn món mới để phối tiếp.'),
+        'success'
+    );
+
+    const modelContainer = _odEl('model-image-container');
+    if (modelContainer && typeof modelContainer.scrollIntoView === 'function') {
+        modelContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return true;
 }
 
 async function retryOutfit(outfit) {
     if (!outfit) return false;
+
+    if (_isReferenceOnlyOutfit(outfit)) {
+        return _applyReferenceOutfitToCurrentModel(outfit);
+    }
 
     if (outfit.modelUrl) {
         state.modelImage = outfit.modelUrl;
@@ -2051,6 +2629,8 @@ async function retryOutfit(outfit) {
         state.selectedItems = [{
             id: `retry_${Date.now()}`,
             imageUrl: outfit.clothingUrl,
+            originalUrl: outfit.clothingUrl,
+            _originalUrl: outfit.clothingUrl,
             category: 'top',
             name: outfit.name || 'Retry',
             sourceUrl: outfit.sourceUrl || null
@@ -2139,6 +2719,7 @@ function _initOutfitDetailEditorBindings() {
     document.querySelectorAll('#outfit-detail-panel .od-ratio-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             _setActiveRatio(btn.dataset.ratio);
+            _syncDerivedStyleState();
             _applyEditorVisuals();
         });
     });
@@ -2157,7 +2738,8 @@ function _initOutfitDetailEditorBindings() {
 
     document.querySelectorAll('#outfit-detail-panel .od-bg-chip').forEach((btn) => {
         btn.addEventListener('click', () => {
-            _setActiveBg(btn.dataset.bgKey);
+            _setActiveBg(btn.dataset.bgKey, { applyHint: true });
+            _syncDerivedStyleState();
             _applyEditorVisuals();
         });
     });
@@ -2170,6 +2752,21 @@ function _initOutfitDetailEditorBindings() {
             } else if (_clampStrength(OD_EDITOR_STATE.filterStrength) < 12) {
                 OD_EDITOR_STATE.filterStrength = 62;
             }
+            _syncDerivedStyleState();
+            _applyEditorVisuals();
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-bg-look-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            _applyStylePreset(btn.dataset.styleKey);
+            _setActiveTab('od-tool-bg');
+        });
+    });
+
+    document.querySelectorAll('#outfit-detail-panel .od-bg-depth-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            OD_EDITOR_STATE.frameInset = _normalizeFrameInset(btn.dataset.frameInset);
             _applyEditorVisuals();
         });
     });
@@ -2226,16 +2823,6 @@ function _initOutfitDetailEditorBindings() {
 
     _odEl('od-image-focus-slider')?.addEventListener('input', (event) => {
         OD_EDITOR_STATE.imageFocusY = _normalizeImageFocusY(event.target.value);
-        _applyEditorVisuals();
-    });
-
-    _odEl('od-frame-inset-slider')?.addEventListener('input', (event) => {
-        OD_EDITOR_STATE.frameInset = _normalizeFrameInset(event.target.value);
-        _applyEditorVisuals();
-    });
-
-    _odEl('od-overlay-strength-slider')?.addEventListener('input', (event) => {
-        OD_EDITOR_STATE.overlayStrength = _normalizeOverlayStrength(event.target.value);
         _applyEditorVisuals();
     });
 
@@ -2365,15 +2952,19 @@ async function openOutfitDetail(outfit) {
     if (!outfit || !outfit.imageUrl) return;
     _initOutfitDetailEditorBindings();
 
-    _currentDetailOutfit = { ...outfit };
+    _currentDetailOutfit = {
+        ...outfit,
+        source: outfit.source || outfit.sourceType || outfit.source_type || 'ai',
+        isReferenceOnly: outfit.isReferenceOnly === true || _isReferenceOnlyOutfit(outfit),
+    };
     const panel = _odEl('outfit-detail-panel');
     if (!panel) return;
 
     const resultImg = _odEl('od-result-img-preview');
     if (resultImg) {
         resultImg.style.color = 'transparent';
-        resultImg.src = outfit.imageUrl;
-        resultImg.alt = outfit.name || 'Outfit result';
+        resultImg.src = _currentDetailOutfit.imageUrl;
+        resultImg.alt = _currentDetailOutfit.name || 'Outfit result';
         resultImg.onload = function onImageLoad() {
             this.style.color = '';
         };
@@ -2385,6 +2976,7 @@ async function openOutfitDetail(outfit) {
     panel.classList.remove('hidden');
 
     const outfitsContainer = _odEl('wardrobe-outfits-container');
+    _odShouldRestoreOutfitsContainer = Boolean(outfitsContainer && !outfitsContainer.classList.contains('hidden'));
     if (outfitsContainer) outfitsContainer.classList.add('hidden');
 
     try {
@@ -2409,10 +3001,17 @@ function closeOutfitDetail() {
     if (panel) panel.classList.add('hidden');
 
     const outfitsContainer = _odEl('wardrobe-outfits-container');
-    if (outfitsContainer) outfitsContainer.classList.remove('hidden');
+    const wardrobeSection = _odEl('wardrobe-section');
+    const isWardrobeVisible = Boolean(wardrobeSection && !wardrobeSection.classList.contains('hidden'));
+    const isOutfitsTabActive = Boolean(document.querySelector('.wardrobe-seg-btn.active[data-wtab="outfits"]'));
+    const shouldRestoreOutfitsContainer = _odShouldRestoreOutfitsContainer && isWardrobeVisible && isOutfitsTabActive;
+    if (outfitsContainer) {
+        outfitsContainer.classList.toggle('hidden', !shouldRestoreOutfitsContainer);
+    }
 
     _currentDetailOutfit = null;
     _odGesture = null;
+    _odShouldRestoreOutfitsContainer = false;
     _deselectAll();
     _closeInlineEditor();
     _setSaveButtonState(false);
@@ -2512,4 +3111,5 @@ window.odShare = odShare;
 window.odRetry = odRetry;
 window.odDelete = odDelete;
 window.odSaveChanges = odSaveChanges;
+window.continueStylingFromOutfit = continueStylingFromOutfit;
 window.retryOutfit = retryOutfit;

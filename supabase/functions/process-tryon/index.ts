@@ -14,7 +14,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 // @ts-ignore: Deno runtime import — not resolvable by IDE TypeScript
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // Pipeline 4 tầng removed — using direct prompt approach (reference: remix-of-style-try-on)
-import { buildIsolatedEditPrompt, buildIsolatedEditPromptWithReference } from '../lib/edit_prompt_builder.ts'
+import { buildIsolatedEditPrompt, buildIsolatedEditPromptWithReference, type EditScope } from '../lib/edit_prompt_builder.ts'
 // extractOutfitDescription no longer used — switched to direct 2-image approach
 // import { extractOutfitDescription } from '../lib/outfit_description_extractor.ts'
 
@@ -40,11 +40,23 @@ import {
   verifyIdentityLock,
 } from '../lib/identity_lock_guard.ts'
 import {
+  checkGarmentFidelity,
+  type GarmentFidelityGuardResult,
+} from '../lib/garment_fidelity_guard.ts'
+import { detectErrorImage } from '../lib/error_image_detector.ts'
+import {
   sanitizeInput,
   generateCacheKey,
   uploadBase64ToStorage,
   uploadUrlToStorage,
 } from '../lib/input_processor.ts'
+import {
+  inferClothingMetadata,
+  mergeClothingMetadata,
+  normalizeFitIntent,
+  normalizeMetadataText,
+  shouldInferClothingMetadata,
+} from '../lib/clothing_metadata_inference.ts'
 
 // Prompt builders — direct approach (no Pipeline intermediary)
 import type { ClothingItem } from '../lib/legacy_prompt_builder.ts'
@@ -115,6 +127,208 @@ async function ensureGuardUsableImageUrl(
   )
 }
 
+type GuardResultStatus = 'pass' | 'refined' | 'failed'
+
+type TryOnGuardResults = {
+  error_image: GuardResultStatus   // Guard 1 — catches placeholder/error images
+  body_lock: GuardResultStatus     // Guard 3 — identity verification
+  garment_fidelity: GuardResultStatus // Guard 4 — garment color fidelity
+}
+
+type ExtendedClothingItem = ClothingItem & {
+  pattern?: string
+  fit_intent?: 'fitted' | 'regular' | 'relaxed' | 'oversized'
+  silhouette_notes?: string
+}
+
+function normalizeHeadwearMode(value: unknown): ClothingItem['headwear_mode'] | undefined {
+  return value === 'replace_reference' || value === 'preserve_original'
+    ? value
+    : undefined
+}
+
+function sanitizeClothingItem(item: ExtendedClothingItem): ExtendedClothingItem {
+  return {
+    ...item,
+    name: normalizeMetadataText(item.name),
+    sub_category: normalizeMetadataText(item.sub_category),
+    color: normalizeMetadataText(item.color),
+    material: normalizeMetadataText(item.material),
+    pattern: normalizeMetadataText(item.pattern),
+    fit_intent: normalizeFitIntent(item.fit_intent),
+    silhouette_notes: normalizeMetadataText(item.silhouette_notes),
+    headwear_mode: normalizeHeadwearMode(item.headwear_mode),
+  }
+}
+
+function describeClothingForLogs(item: ExtendedClothingItem, idx: number): string {
+  return `[process-tryon] Item[${idx}]: name="${item.name || 'N/A'}" category="${item.category}" sub="${item.sub_category || 'N/A'}" color="${item.color || 'N/A'}" material="${item.material || 'N/A'}" pattern="${item.pattern || 'N/A'}" fit="${item.fit_intent || 'N/A'}" transfer_mode="${item.transfer_mode || 'N/A'}" headwear_mode="${item.headwear_mode || 'preserve_original'}"`
+}
+
+async function maybeInferMetadataForItem(
+  item: ExtendedClothingItem,
+  imageUrl: string,
+  openrouterApiKey: string | null,
+): Promise<ExtendedClothingItem> {
+  const normalizedItem = sanitizeClothingItem(item)
+
+  if (!openrouterApiKey || !shouldInferClothingMetadata(normalizedItem)) {
+    return mergeClothingMetadata(normalizedItem, {})
+  }
+
+  try {
+    const inferred = await inferClothingMetadata(
+      openrouterApiKey,
+      imageUrl,
+      normalizedItem.category || 'unknown',
+    )
+    console.log('[process-tryon] Inferred clothing metadata:', JSON.stringify({
+      category: normalizedItem.category,
+      name: normalizedItem.name || normalizedItem.sub_category || 'Item',
+      color: inferred.color || null,
+      material: inferred.material || null,
+      pattern: inferred.pattern || null,
+      fit_intent: inferred.fit_intent || null,
+      confidence: inferred.confidence,
+    }))
+    return mergeClothingMetadata(normalizedItem, inferred)
+  } catch (error) {
+    console.warn('[process-tryon] Metadata inference skipped:', error instanceof Error ? error.message : error)
+    return mergeClothingMetadata(normalizedItem, {})
+  }
+}
+
+function getGarmentFidelityTargets(
+  items: ExtendedClothingItem[],
+  clothingImageUrls: string[],
+  resolvedTryOnMode: TryOnMode,
+): Array<{
+  category: string
+  label: string
+  referenceImageUrl: string
+  expectedColor?: string
+  expectedMaterial?: string
+  expectedPattern?: string
+}> {
+  if (resolvedTryOnMode === 'copy_outfit' && items[0] && clothingImageUrls[0]) {
+    const source = items[0]
+    return [{
+      category: 'full_outfit',
+      label: source.name || source.sub_category || 'Outfit reference',
+      referenceImageUrl: clothingImageUrls[0],
+      expectedColor: source.color,
+      expectedMaterial: source.material,
+      expectedPattern: source.pattern,
+    }]
+  }
+
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item, index }) => {
+      if (!clothingImageUrls[index]) return false
+      const category = String(item.category || '').toLowerCase()
+      return category === 'bottom' || category === 'dress' || category === 'top'
+    })
+    .map(({ item, index }) => ({
+      category: item.category,
+      label: item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`,
+      referenceImageUrl: clothingImageUrls[index],
+      expectedColor: item.color,
+      expectedMaterial: item.material,
+      expectedPattern: item.pattern,
+    }))
+}
+
+function isUserCancelledMessage(message: unknown): boolean {
+  return typeof message === 'string' && message.startsWith('USER_CANCELLED')
+}
+
+async function fetchCurrentBalance(
+  client: any,
+  userId: string,
+): Promise<number> {
+  const { data: profile } = await client
+    .from('profiles')
+    .select('gems_balance')
+    .eq('id', userId)
+    .single()
+
+  return profile?.gems_balance || 0
+}
+
+async function markTryOnFailedIfProcessing(
+  serviceClient: any,
+  userId: string,
+  tryonId: string,
+  errorMessage: string,
+): Promise<boolean> {
+  const completedAt = new Date().toISOString()
+  const { data, error } = await serviceClient
+    .from('tryon_history')
+    .update({
+      status: 'failed',
+      error_message: errorMessage,
+      completed_at: completedAt,
+    })
+    .eq('id', tryonId)
+    .eq('user_id', userId)
+    .eq('status', 'processing')
+    .select('id')
+    .maybeSingle()
+
+  if (error && error.code !== 'PGRST116') {
+    console.error('[process-tryon] Failed to mark try-on as failed:', error)
+  }
+
+  return !!data?.id
+}
+
+async function refundTryOnIfProcessing(
+  serviceClient: any,
+  userId: string,
+  tryonId: string,
+  gemsRequired: number,
+  errorMessage: string,
+): Promise<{ refunded: boolean; newBalance?: number }> {
+  const transitioned = await markTryOnFailedIfProcessing(serviceClient, userId, tryonId, errorMessage)
+  if (!transitioned) {
+    return { refunded: false }
+  }
+
+  const { data: newBalance, error } = await serviceClient.rpc('refund_gems_atomic', {
+    p_user_id: userId,
+    p_amount: gemsRequired,
+    p_tryon_id: tryonId,
+  })
+
+  if (error) {
+    console.error('[process-tryon] Failed to refund cancelled/failed try-on:', error)
+    return { refunded: false }
+  }
+
+  return {
+    refunded: true,
+    newBalance: typeof newBalance === 'number' ? newBalance : undefined,
+  }
+}
+
+async function getTryOnStatusSnapshot(
+  serviceClient: any,
+  tryonId: string,
+): Promise<{ status?: string; error_message?: string | null }> {
+  const { data, error } = await serviceClient
+    .from('tryon_history')
+    .select('status, error_message')
+    .eq('id', tryonId)
+    .maybeSingle()
+
+  if (error && error.code !== 'PGRST116') {
+    console.error('[process-tryon] Failed to read try-on status snapshot:', error)
+  }
+
+  return data || {}
+}
+
 serve(async (req: Request) => {
   const origin = req.headers.get('Origin');
   const corsHeaders = createCorsHeaders(origin);
@@ -124,6 +338,12 @@ serve(async (req: Request) => {
   }
 
   const startTime = Date.now()
+  let userId = ''
+  let tryonId = ''
+  let gemsRequired = 0
+  let gemsDeducted = false
+  let userClient: any = null
+  let serviceClient: any = null
 
   try {
     // 1. Validate JWT
@@ -186,10 +406,10 @@ serve(async (req: Request) => {
 
     // Use user token for auth, regardless of which header it came from
     const userAuthHeader = `Bearer ${tokenPart}`
-    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+    userClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: userAuthHeader } },
     })
-    const serviceClient = createClient(supabaseUrl, serviceRoleKey)
+    serviceClient = createClient(supabaseUrl, serviceRoleKey)
 
     const { data: { user }, error: authError } = await userClient.auth.getUser(tokenPart)
     if (authError || !user) {
@@ -198,7 +418,7 @@ serve(async (req: Request) => {
         status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
-    const userId = user.id
+    userId = user.id
     console.log('[process-tryon] ✅ Auth success, userId:', userId)
 
     // 2. Rate limit
@@ -225,16 +445,24 @@ serve(async (req: Request) => {
       quality = 'standard',
       bypass_cache = false,
       provider_preference = 'auto',
+      disable_provider_fallback = false,
       edit_mode = false,
       edit_prompt,
+      edit_request_raw,
+      edit_scope = 'auto',
       reference_image,
       tryon_mode,
+      tryon_id,
     } = body
     const client_hints = body.client_hints || {} // Optional: metadata từ extension client
     const shouldBypassCache = bypass_cache === true || bypass_cache === 'true'
+    const disableProviderFallback = disable_provider_fallback === true || disable_provider_fallback === 'true'
     const providerPreference = typeof provider_preference === 'string'
       ? provider_preference.toLowerCase()
       : 'auto'
+    tryonId = typeof tryon_id === 'string' && tryon_id.trim().length > 0
+      ? tryon_id.trim()
+      : crypto.randomUUID()
 
     if (!['replicate', 'openrouter', 'auto'].includes(providerPreference)) {
       return new Response(JSON.stringify({
@@ -263,6 +491,13 @@ serve(async (req: Request) => {
         })
       }
 
+      if (typeof edit_scope !== 'string' || !['auto', 'general', 'color', 'accessory', 'style', 'scene'].includes(edit_scope)) {
+        return new Response(JSON.stringify({
+          error: 'INVALID_INPUT',
+          message: 'edit_scope không hợp lệ'
+        }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
       // Preset-only: no heavy sanitization needed (presets are hardcoded)
       // Basic length guard as defense-in-depth
       if (edit_prompt.length > 500) {
@@ -272,6 +507,9 @@ serve(async (req: Request) => {
         }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
       edit_prompt = edit_prompt.trim()
+      if (typeof edit_request_raw === 'string') {
+        edit_request_raw = edit_request_raw.trim()
+      }
 
     } else {
       if (!clothing_images?.length) {
@@ -288,7 +526,7 @@ serve(async (req: Request) => {
       // Basic metadata sanitization (length limit + trim)
       for (let i = 0; i < clothing_images.length; i++) {
         const item = clothing_images[i];
-        for (const key of ['name', 'sub_category', 'color', 'material']) {
+        for (const key of ['name', 'sub_category', 'color', 'material', 'pattern', 'fit_intent', 'silhouette_notes']) {
           if (item[key]) {
             if (typeof item[key] === 'string' && item[key].length > 100) {
               return new Response(JSON.stringify({
@@ -299,6 +537,8 @@ serve(async (req: Request) => {
             item[key] = String(item[key]).replace(/["'\\]/g, '').trim();
           }
         }
+
+        clothing_images[i] = sanitizeClothingItem(item as ExtendedClothingItem)
       }
     }
 
@@ -318,7 +558,7 @@ serve(async (req: Request) => {
       .single()
 
     const systemPrompt = aiConfig?.system_prompt || ''
-    const gemsRequired = edit_mode
+    gemsRequired = edit_mode
       ? (aiConfig?.cost_standard || 1)
       : (quality === 'hd' ? (aiConfig?.cost_hd || 2) : (aiConfig?.cost_standard || 1))
 
@@ -344,11 +584,20 @@ serve(async (req: Request) => {
       }), { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
+    gemsDeducted = false
+
     // 6. Check cache
     let cacheKey = ''
     if (!edit_mode && !shouldBypassCache) {
       const clothingDataList = clothing_images.map((c: { image: string }) => c.image)
-      cacheKey = await generateCacheKey(model_image, clothingDataList, `${quality}:${resolvedTryOnMode}`)
+      const headwearModeSignature = clothing_images
+        .map((item: ExtendedClothingItem) => item.headwear_mode === 'replace_reference' ? 'replace_reference' : 'preserve_original')
+        .join('|')
+      cacheKey = await generateCacheKey(
+        model_image,
+        clothingDataList,
+        `${quality}:${resolvedTryOnMode}:headwear=${headwearModeSignature}`,
+      )
       const { data: cachedResult } = await userClient
         .from('tryon_history')
         .select('id, result_image_url')
@@ -412,20 +661,61 @@ serve(async (req: Request) => {
 
     // 7. Deduct gems
     const { data: newBalance, error: deductError } = await userClient.rpc('deduct_gems_atomic', {
-      p_user_id: userId, p_amount: gemsRequired, p_tryon_id: null,
+      p_user_id: userId, p_amount: gemsRequired, p_tryon_id: tryonId,
     })
     if (deductError) {
       return new Response(JSON.stringify({ error: 'GEM_DEDUCTION_FAILED', message: 'Lỗi trừ gems.' }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
+    gemsDeducted = true
+
+    const { error: initTryonError } = await serviceClient
+      .from('tryon_history')
+      .insert({
+        id: tryonId,
+        user_id: userId,
+        model_image_url: typeof model_image === 'string' ? model_image : 'pending://model-image',
+        clothing_image_urls: edit_mode
+          ? []
+          : (Array.isArray(clothing_images)
+            ? clothing_images.map((item: { image?: string }) => item?.image).filter(Boolean)
+            : []),
+        gems_used: gemsRequired,
+        quality: edit_mode ? 'edit' : quality,
+        status: 'processing',
+        cache_key: cacheKey || null,
+      })
+
+    if (initTryonError) {
+      await userClient.rpc('refund_gems_atomic', {
+        p_user_id: userId,
+        p_amount: gemsRequired,
+        p_tryon_id: tryonId,
+      })
+
+      console.error('[process-tryon] Failed to initialize try-on record:', initTryonError)
+      return new Response(JSON.stringify({
+        error: 'TRYON_INIT_FAILED',
+        message: 'Không thể khởi tạo phiên thử đồ. Gems đã được hoàn lại.',
+      }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     // 8. Prepare images + prompt
     let modelImageUrl: string
     let clothingImageUrls: string[] = []
-    let sortedClothing: typeof clothing_images = []
+    let sortedClothing: ExtendedClothingItem[] = []
     let finalPrompt: string
     let warning: string | null = null
+    const warningCodes: string[] = []
+    const guardResults: TryOnGuardResults = {
+      error_image: 'pass',
+      body_lock: 'pass',
+      garment_fidelity: 'pass',
+    }
 
     try {
       modelImageUrl = model_image.startsWith('http')
@@ -433,65 +723,102 @@ serve(async (req: Request) => {
         : await uploadBase64ToStorage(userClient, userId, model_image, 'temp-inputs', 'image/jpeg')
 
       if (edit_mode) {
+        const editRequestText = typeof edit_request_raw === 'string' && edit_request_raw.length > 0
+          ? edit_request_raw
+          : edit_prompt.trim()
+        const resolvedEditScope = edit_scope as EditScope
         // Choose prompt based on whether reference image is available
         if (reference_image) {
           // Reference image available → use face-locked prompt with 2 images
-          finalPrompt = buildIsolatedEditPromptWithReference(edit_prompt.trim())
-          console.log('[process-tryon] EDIT MODE + FACE REFERENCE - prompt (identity-locked):', edit_prompt.trim().substring(0, 100))
+          finalPrompt = buildIsolatedEditPromptWithReference(editRequestText, resolvedEditScope)
+          console.log('[process-tryon] EDIT MODE + FACE REFERENCE - prompt (identity-locked):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope)
         } else {
           // No reference → fallback to standard edit prompt (1 image only)
-          finalPrompt = buildIsolatedEditPrompt(edit_prompt.trim())
-          console.log('[process-tryon] EDIT MODE - prompt (isolated, no reference):', edit_prompt.trim().substring(0, 100))
+          finalPrompt = buildIsolatedEditPrompt(editRequestText, resolvedEditScope)
+          console.log('[process-tryon] EDIT MODE - prompt (isolated, no reference):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope)
         }
       } else {
         if (resolvedTryOnMode === 'copy_outfit') {
           console.log('[process-tryon] COPY OUTFIT MODE (reference repo sandwich flow)')
-          const outfitSource = pickPrimaryReferenceItem(clothing_images as ClothingItem[])
+          const outfitSource = sanitizeClothingItem(
+            pickPrimaryReferenceItem(clothing_images as ExtendedClothingItem[]) as ExtendedClothingItem,
+          )
           sortedClothing = [outfitSource]
 
           if (clothing_images.length > 1) {
             warning = 'copy_outfit mode chỉ dùng item chính làm ảnh tham chiếu outfit.'
+            warningCodes.push('COPY_OUTFIT_IGNORED_EXTRA_ITEMS')
             console.warn('[process-tryon] Copy outfit mode ignoring extra items:', clothing_images.length - 1)
           }
 
-          const outfitImageUrl = outfitSource.image.startsWith('http')
-            ? outfitSource.image
-            : await uploadBase64ToStorage(userClient, userId, outfitSource.image, 'temp-inputs', 'image/jpeg')
+          const outfitImageSource = outfitSource.image || ''
+          if (!outfitImageSource) {
+            throw new Error('COPY_OUTFIT reference image is missing')
+          }
+
+          const outfitImageUrl = outfitImageSource.startsWith('http')
+            ? outfitImageSource
+            : await uploadBase64ToStorage(userClient, userId, outfitImageSource, 'temp-inputs', 'image/jpeg')
 
           clothingImageUrls = [outfitImageUrl]
-          finalPrompt = buildDirectOutfitTransferPrompt(quality, systemPrompt)
+          sortedClothing = [
+            await maybeInferMetadataForItem(outfitSource, outfitImageUrl, openrouterApiKey),
+          ]
+          console.log(describeClothingForLogs(sortedClothing[0], 0))
+          finalPrompt = buildDirectOutfitTransferPrompt(quality, systemPrompt, sortedClothing[0])
           console.log('[process-tryon] Prompt length (copy_outfit):', finalPrompt.length)
         } else {
           console.log('[process-tryon] STYLE ITEMS MODE (reference repo item flow)')
           sortedClothing = sortClothingItemsForStyling(
-            clothing_images.map((item: ClothingItem, idx: number) => ({
+            clothing_images.map((item: ExtendedClothingItem, idx: number) => ({
               ...item,
               is_primary: item.is_primary ?? (idx === 0),
             }))
-          )
+          ) as ExtendedClothingItem[]
           clothingImageUrls = await Promise.all(
-            sortedClothing.map(async (item: { image: string }) => {
-              return item.image.startsWith('http')
-                ? item.image
-                : await uploadBase64ToStorage(userClient, userId, item.image, 'temp-inputs', 'image/jpeg')
+            sortedClothing.map(async (item) => {
+              const itemImage = item.image || ''
+              if (!itemImage) {
+                throw new Error(`Missing clothing image for category ${item.category || 'unknown'}`)
+              }
+
+              return itemImage.startsWith('http')
+                ? itemImage
+                : await uploadBase64ToStorage(userClient, userId, itemImage, 'temp-inputs', 'image/jpeg')
             })
+          )
+          sortedClothing = await Promise.all(
+            sortedClothing.map((item, idx) =>
+              maybeInferMetadataForItem(item, clothingImageUrls[idx], openrouterApiKey)
+            )
           )
 
           finalPrompt = buildTryOnPrompt({
             systemPrompt,
             quality,
-            clothingItems: sortedClothing as ClothingItem[],
+            clothingItems: sortedClothing as ExtendedClothingItem[],
           })
           console.log('[process-tryon] Prompt length (style_items):', finalPrompt.length)
           sortedClothing.forEach((item, idx) => {
-            console.log(`[process-tryon] Item[${idx}]: name="${item.name || 'N/A'}" category="${item.category}" sub="${item.sub_category || 'N/A'}" color="${item.color || 'N/A'}" material="${item.material || 'N/A'}" transfer_mode="${item.transfer_mode || 'N/A'}"`)
+            console.log(describeClothingForLogs(item, idx))
           })
         }
       }
     } catch (uploadError) {
-      await userClient.rpc('refund_gems_atomic', { p_user_id: userId, p_amount: gemsRequired, p_tryon_id: null })
+      const refundResult = await refundTryOnIfProcessing(
+        serviceClient,
+        userId,
+        tryonId,
+        gemsRequired,
+        'UPLOAD_FAILED: Failed to prepare input images',
+      )
       console.error('[process-tryon] Upload error:', uploadError)
-      return new Response(JSON.stringify({ error: 'UPLOAD_FAILED', message: 'Lỗi upload ảnh. Gems đã hoàn lại.' }), {
+      return new Response(JSON.stringify({
+        error: 'UPLOAD_FAILED',
+        message: 'Lỗi upload ảnh. Gems đã hoàn lại.',
+        tryon_id: tryonId,
+        gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+      }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
@@ -508,9 +835,7 @@ serve(async (req: Request) => {
     }
     const allImageUrls = edit_mode
       ? (referenceImageUrl ? [modelImageUrl, referenceImageUrl] : [modelImageUrl])
-      : resolvedTryOnMode === 'copy_outfit'
-        ? [modelImageUrl, ...clothingImageUrls, modelImageUrl]
-        : [modelImageUrl, ...clothingImageUrls]
+      : [modelImageUrl, ...clothingImageUrls, modelImageUrl]
 
     const openRouterContentParts = edit_mode
       ? buildEditContentParts(finalPrompt, modelImageUrl, referenceImageUrl)
@@ -524,9 +849,31 @@ serve(async (req: Request) => {
             bodyImageUrl: modelImageUrl,
             clothingItems: sortedClothing as ClothingItem[],
             clothingImageUrls,
-            prompt: finalPrompt,
-          })
+          prompt: finalPrompt,
+        })
     allImageUrls.forEach((url, i) => console.log(`[process-tryon] Image[${i}]: ${url.substring(0, 80)}...`))
+
+    await serviceClient
+      .from('tryon_history')
+      .update({
+        model_image_url: modelImageUrl,
+        clothing_image_urls: edit_mode ? [] : clothingImageUrls,
+      })
+      .eq('id', tryonId)
+      .eq('status', 'processing')
+
+    const snapshotAfterPreparation = await getTryOnStatusSnapshot(serviceClient, tryonId)
+    if (snapshotAfterPreparation.status !== 'processing' && isUserCancelledMessage(snapshotAfterPreparation.error_message)) {
+      return new Response(JSON.stringify({
+        error: 'USER_CANCELLED',
+        message: 'Đã dừng thử đồ.',
+        tryon_id: tryonId,
+        gems_remaining: await fetchCurrentBalance(userClient, userId),
+      }), {
+        status: 409,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     // Result will be either a base64 data URL (OpenRouter) or HTTP URL (Replicate)
     let aiResultImageUrl: string | undefined
@@ -534,11 +881,13 @@ serve(async (req: Request) => {
     let usedProvider: 'openrouter' | 'replicate' = 'replicate'
     let usedModel: string = REPLICATE_MODEL
 
-    const providerOrder = providerPreference === 'openrouter'
-      ? ['openrouter', 'replicate']
-      : providerPreference === 'auto'
+    const providerOrder = disableProviderFallback
+      ? [providerPreference === 'auto' ? 'replicate' : providerPreference]
+      : providerPreference === 'openrouter'
         ? ['openrouter', 'replicate']
-        : ['replicate', 'openrouter']
+        : providerPreference === 'auto'
+          ? ['openrouter', 'replicate']
+          : ['replicate', 'openrouter']
 
     console.log(`[process-tryon] Provider preference=${providerPreference}, order=${providerOrder.join(' -> ')}`)
 
@@ -569,6 +918,13 @@ serve(async (req: Request) => {
               prompt: finalPrompt,
               image_input: allImageUrls,
             })
+            if (prediction?.id) {
+              await serviceClient
+                .from('tryon_history')
+                .update({ replicate_prediction_id: prediction.id })
+                .eq('id', tryonId)
+                .eq('status', 'processing')
+            }
             if (prediction.status !== 'succeeded') {
               prediction = await pollReplicatePrediction(replicateApiKey, prediction.id, 180000, 3000)
             }
@@ -612,104 +968,274 @@ serve(async (req: Request) => {
       }
     }
 
+    // ── GUARD 1 — Error Image Detection (runs immediately after AI result) ──
+    // Catches silent API failures: placeholder images, solid colors, error pages returned as 200 OK
+    if (aiResultImageUrl) {
+      const errorDetection = await detectErrorImage(aiResultImageUrl, openrouterApiKey)
+      if (errorDetection.isError) {
+        console.error(`[process-tryon] 🛑 GUARD 1 — Error image detected (signal=${errorDetection.signal}): ${errorDetection.reason}`)
+        guardResults.error_image = 'failed'
+        const refundResult = await refundTryOnIfProcessing(
+          serviceClient,
+          userId,
+          tryonId,
+          gemsRequired,
+          `ERROR_IMAGE: ${errorDetection.reason}`,
+        )
+        return new Response(JSON.stringify({
+          error: 'ERROR_IMAGE',
+          message: 'Kết quả trả về không hợp lệ (ảnh lỗi). Gems đã được hoàn lại.',
+          tryon_id: tryonId,
+          gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+          detail: errorDetection.reason,
+          guard_debug: errorDetection.debug,
+        }), {
+          status: 422,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        })
+      }
+      console.log(`[process-tryon] ✅ Guard 1 passed (error image detection)`)
+    }
+
     // ── ALL PROVIDERS FAILED ──
     if (!aiResultImageUrl) {
-      await serviceClient.rpc('refund_gems_atomic', { p_user_id: userId, p_amount: gemsRequired, p_tryon_id: null })
+      const failedSnapshot = await getTryOnStatusSnapshot(serviceClient, tryonId)
+      if (failedSnapshot.status !== 'processing' && isUserCancelledMessage(failedSnapshot.error_message)) {
+        return new Response(JSON.stringify({
+          error: 'USER_CANCELLED',
+          message: 'Đã dừng thử đồ.',
+          tryon_id: tryonId,
+          gems_remaining: await fetchCurrentBalance(userClient, userId),
+        }), {
+          status: 409,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const refundResult = await refundTryOnIfProcessing(
+        serviceClient,
+        userId,
+        tryonId,
+        gemsRequired,
+        'AI_PROCESSING_FAILED: All AI providers failed',
+      )
       console.error('[process-tryon] 🔴 All AI providers failed.')
       return new Response(JSON.stringify({
         error: 'AI_PROCESSING_FAILED',
         message: 'AI gặp sự cố tạm thời. Gems đã được hoàn lại, thử lại sau nha~ ✨',
+        tryon_id: tryonId,
+        gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
       }), {
         status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
 
     if (!edit_mode) {
-      const guardCandidateUrl = await ensureGuardUsableImageUrl(aiResultImageUrl, serviceClient, userId)
-      const clothingReferenceLabels = (sortedClothing as ClothingItem[]).map((item, index) =>
+      const clothingReferenceLabels = sortedClothing.map((item, index) =>
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
+      const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
+      const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference')
+      let refinementAttempted = false
+      const replicateVerifier = replicateApiKey ? new IdentityVerifier(replicateApiKey) : null
+      const replicateRefiner = replicateApiKey ? new IdentityRefiner(replicateApiKey, REPLICATE_MODEL) : null
 
-      let identityMatch = true
+      const verifyBodyLock = async (phase: 'initial' | 'refined') => {
+        const candidateUrl = await ensureGuardUsableImageUrl(aiResultImageUrl!, serviceClient, userId)
 
-      if (openrouterApiKey) {
-        const verifyResult = await verifyIdentityLock(openrouterApiKey, {
-          originalPersonImageUrl: modelImageUrl,
-          candidateResultImageUrl: guardCandidateUrl,
-        })
-        identityMatch = verifyResult.match
-        console.log('[process-tryon] Identity lock verification (openrouter):', verifyResult.verdict)
+        if (openrouterApiKey) {
+          const verifyResult = await verifyIdentityLock(openrouterApiKey, {
+            originalPersonImageUrl: modelImageUrl,
+            candidateResultImageUrl: candidateUrl,
+            allowHeadwearReplacement,
+          })
+          console.log('[process-tryon] Identity lock verification (openrouter):', verifyResult.verdict)
+          return verifyResult
+        }
 
-        if (!identityMatch) {
+        if (replicateVerifier) {
+          const verifyResult = await replicateVerifier.verify(
+            modelImageUrl,
+            candidateUrl,
+            phase,
+            allowHeadwearReplacement,
+          )
+          console.log('[process-tryon] Identity lock verification (replicate):', verifyResult.verdict)
+          return verifyResult
+        }
+
+        return { match: true, verdict: 'NO_VERIFIER_AVAILABLE' }
+      }
+
+      const applySingleRefinement = async (reasonCode: 'BODY_LOCK_REFINED' | 'GARMENT_FIDELITY_REFINED') => {
+        if (refinementAttempted) {
+          return false
+        }
+
+        refinementAttempted = true
+        console.log('[process-tryon] Starting single refinement pass. reason=', reasonCode)
+        const draftResultUrl = await ensureGuardUsableImageUrl(aiResultImageUrl!, serviceClient, userId)
+
+        if (openrouterApiKey) {
           const refineResult = await refineIdentityLock(openrouterApiKey, {
-            draftResultImageUrl: guardCandidateUrl,
+            draftResultImageUrl: draftResultUrl,
             originalPersonImageUrl: modelImageUrl,
             clothingReferenceImageUrls: clothingImageUrls,
             clothingReferenceLabels,
+            allowHeadwearReplacement,
           })
 
           if (refineResult.success && refineResult.imageUrl) {
             aiResultImageUrl = refineResult.imageUrl
-            const refinedGuardUrl = await ensureGuardUsableImageUrl(aiResultImageUrl, serviceClient, userId)
-            const refinedVerifyResult = await verifyIdentityLock(openrouterApiKey, {
-              originalPersonImageUrl: modelImageUrl,
-              candidateResultImageUrl: refinedGuardUrl,
-            })
-            identityMatch = refinedVerifyResult.match
-            console.log('[process-tryon] Identity lock re-check (openrouter):', refinedVerifyResult.verdict)
-
-            if (identityMatch) {
-              usedProvider = 'openrouter'
-              usedModel = refineResult.model || usedModel
-              warning = appendWarning(
-                warning,
-                'Identity-lock refinement applied to restore original head/body proportions.'
-              )
-            }
+            usedProvider = 'openrouter'
+            usedModel = refineResult.model || usedModel
+            warningCodes.push(reasonCode)
+            return true
           }
-        }
-      } else if (replicateApiKey) {
-        const verifier = new IdentityVerifier(replicateApiKey)
-        const verifyResult = await verifier.verify(modelImageUrl, guardCandidateUrl, 'initial')
-        identityMatch = verifyResult.match
-        console.log('[process-tryon] Identity lock verification (replicate):', verifyResult.verdict)
-
-        if (!identityMatch) {
-          const refiner = new IdentityRefiner(replicateApiKey, REPLICATE_MODEL)
-          const refineResult = await refiner.refine(
-            guardCandidateUrl,
+        } else if (replicateRefiner) {
+          const refineResult = await replicateRefiner.refine(
+            draftResultUrl,
             modelImageUrl,
             clothingImageUrls,
             resolvedTryOnMode === 'copy_outfit',
+            allowHeadwearReplacement,
           )
 
           if (refineResult.success && refineResult.refinedImageUrl) {
             aiResultImageUrl = refineResult.refinedImageUrl
-            const refinedVerifyResult = await verifier.verify(modelImageUrl, refineResult.refinedImageUrl, 'refined')
-            identityMatch = refinedVerifyResult.match
-            console.log('[process-tryon] Identity lock re-check (replicate):', refinedVerifyResult.verdict)
-
-            if (identityMatch) {
-              usedProvider = 'replicate'
-              usedModel = REPLICATE_MODEL
-              warning = appendWarning(
-                warning,
-                'Identity-lock refinement applied to restore original head/body proportions.'
-              )
-            }
+            usedProvider = 'replicate'
+            usedModel = REPLICATE_MODEL
+            warningCodes.push(reasonCode)
+            return true
           }
+        }
+
+        return false
+      }
+
+      let bodyCheck = await verifyBodyLock('initial')
+      if (!bodyCheck.match) {
+        const refined = await applySingleRefinement('BODY_LOCK_REFINED')
+        if (refined) {
+          guardResults.body_lock = 'refined'
+          warning = appendWarning(
+            warning,
+            'Identity-lock refinement applied to restore original torso and body proportions.'
+          )
+          bodyCheck = await verifyBodyLock('refined')
         }
       }
 
-      if (!identityMatch) {
-        await serviceClient.rpc('refund_gems_atomic', { p_user_id: userId, p_amount: gemsRequired, p_tryon_id: null })
+      if (!bodyCheck.match) {
+        guardResults.body_lock = 'failed'
+        const refundResult = await refundTryOnIfProcessing(
+          serviceClient,
+          userId,
+          tryonId,
+          gemsRequired,
+          'BODY_SILHOUETTE_DRIFT: Identity/body lock guard failed',
+        )
         return new Response(JSON.stringify({
-          error: 'IDENTITY_PRESERVATION_FAILED',
-          message: 'Kết quả làm thay đổi tỷ lệ đầu-thân hoặc dáng người. Gems đã được hoàn lại, hãy thử lại với ảnh đứng thẳng và rõ mặt hơn.',
+          error: 'BODY_SILHOUETTE_DRIFT',
+          message: 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.',
+          tryon_id: tryonId,
+          gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+          warning_codes: warningCodes,
+          guard_results: guardResults,
         }), {
           status: 422,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         })
+      }
+
+      if (openrouterApiKey && fidelityTargets.length > 0) {
+        const runGarmentFidelityChecks = async (): Promise<GarmentFidelityGuardResult[]> => {
+          const candidateUrl = await ensureGuardUsableImageUrl(aiResultImageUrl!, serviceClient, userId)
+          return Promise.all(
+            fidelityTargets.map(target =>
+              checkGarmentFidelity(openrouterApiKey, {
+                candidateResultImageUrl: candidateUrl,
+                referenceImageUrl: target.referenceImageUrl,
+                category: target.category,
+                label: target.label,
+                originalPersonImageUrl: modelImageUrl,
+                expectedColor: target.expectedColor,
+                expectedMaterial: target.expectedMaterial,
+                expectedPattern: target.expectedPattern,
+              })
+            )
+          )
+        }
+
+        let fidelityResults = await runGarmentFidelityChecks()
+        let hardMismatch = fidelityResults.find(result => !result.match && result.severity === 'hard') || null
+
+        fidelityResults
+          .filter(result => !result.match && result.severity === 'soft')
+          .forEach(result => {
+            warningCodes.push('GARMENT_FIDELITY_SOFT_MISMATCH')
+            warning = appendWarning(warning, `Minor garment fidelity warning: ${result.reason}`)
+          })
+
+        if (hardMismatch) {
+          const refined = await applySingleRefinement('GARMENT_FIDELITY_REFINED')
+          if (refined) {
+            guardResults.garment_fidelity = 'refined'
+            warning = appendWarning(
+              warning,
+              'Garment-fidelity refinement applied to restore garment color/material accuracy.'
+            )
+
+            bodyCheck = await verifyBodyLock('refined')
+            if (!bodyCheck.match) {
+              guardResults.body_lock = 'failed'
+              const refundResult = await refundTryOnIfProcessing(
+                serviceClient,
+                userId,
+                tryonId,
+                gemsRequired,
+                'BODY_SILHOUETTE_DRIFT: Identity/body lock guard failed after refinement',
+              )
+              return new Response(JSON.stringify({
+                error: 'BODY_SILHOUETTE_DRIFT',
+                message: 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.',
+                tryon_id: tryonId,
+                gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+                warning_codes: warningCodes,
+                guard_results: guardResults,
+              }), {
+                status: 422,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+              })
+            }
+
+            fidelityResults = await runGarmentFidelityChecks()
+            hardMismatch = fidelityResults.find(result => !result.match && result.severity === 'hard') || null
+          }
+        }
+
+        if (hardMismatch) {
+          guardResults.garment_fidelity = 'failed'
+          const refundResult = await refundTryOnIfProcessing(
+            serviceClient,
+            userId,
+            tryonId,
+            gemsRequired,
+            'GARMENT_COLOR_MISMATCH: Garment fidelity guard failed',
+          )
+          return new Response(JSON.stringify({
+            error: 'GARMENT_COLOR_MISMATCH',
+            message: 'Kết quả không giữ đúng màu quần/váy tham chiếu. Gems đã được hoàn lại.',
+            tryon_id: tryonId,
+            gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+            detail: hardMismatch.reason,
+            warning_codes: warningCodes,
+            guard_results: guardResults,
+          }), {
+            status: 422,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          })
+        }
       }
     }
 
@@ -744,27 +1270,49 @@ serve(async (req: Request) => {
 
     // 12. Save history
     const processingTime = Date.now() - startTime
-    const { data: tryonRecord } = await serviceClient
+    const completedAt = new Date().toISOString()
+    const { data: tryonRecord, error: completeError } = await serviceClient
       .from('tryon_history')
-      .insert({
-        user_id: userId,
+      .update({
         model_image_url: modelImageUrl,
         clothing_image_urls: edit_mode ? [] : clothingImageUrls,
-        gems_used: gemsRequired,
         quality: edit_mode ? 'edit' : quality,
         status: 'completed',
         result_image_url: resultImageUrl,
         replicate_prediction_id: prediction?.id || null,
         cache_key: cacheKey || null,
         processing_time_ms: processingTime,
-        completed_at: new Date().toISOString(),
+        completed_at: completedAt,
+        error_message: null,
       })
+      .eq('id', tryonId)
+      .eq('user_id', userId)
+      .eq('status', 'processing')
       .select('id')
-      .single()
+      .maybeSingle()
 
-    console.log(`[process-tryon] Done in ${processingTime}ms, tryon_id: ${tryonRecord?.id}`)
+    if (completeError && completeError.code !== 'PGRST116') {
+      console.error('[process-tryon] Failed to complete try-on record:', completeError)
+    }
+
+    if (!tryonRecord?.id) {
+      const latestSnapshot = await getTryOnStatusSnapshot(serviceClient, tryonId)
+      if (latestSnapshot.status !== 'processing' && isUserCancelledMessage(latestSnapshot.error_message)) {
+        return new Response(JSON.stringify({
+          error: 'USER_CANCELLED',
+          message: 'Đã dừng thử đồ.',
+          tryon_id: tryonId,
+          gems_remaining: await fetchCurrentBalance(userClient, userId),
+        }), {
+          status: 409,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+    }
+
+    console.log(`[process-tryon] Done in ${processingTime}ms, tryon_id: ${tryonRecord?.id || tryonId}`)
     return new Response(JSON.stringify({
-      tryon_id: tryonRecord?.id || crypto.randomUUID(),
+      tryon_id: tryonRecord?.id || tryonId,
       result_image_url: resultImageUrl,
       gems_remaining: typeof newBalance === 'number' ? newBalance : profile.gems_balance - gemsRequired,
       gems_used: gemsRequired,
@@ -775,11 +1323,44 @@ serve(async (req: Request) => {
       prompt_used: finalPrompt || null,
       mode_used: edit_mode ? 'edit' : resolvedTryOnMode,
       warning,
+      warning_codes: warningCodes,
+      guard_results: guardResults,
     }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
   } catch (error) {
     console.error('[process-tryon] Unexpected error:', error)
-    return new Response(JSON.stringify({ error: 'INTERNAL_ERROR', message: 'Lỗi hệ thống.' }), {
+    let balanceAfterFailure: number | undefined
+    if (gemsDeducted && serviceClient && userClient && userId && tryonId) {
+      const snapshot = await getTryOnStatusSnapshot(serviceClient, tryonId)
+      if (snapshot.status !== 'processing' && isUserCancelledMessage(snapshot.error_message)) {
+        balanceAfterFailure = await fetchCurrentBalance(userClient, userId)
+        return new Response(JSON.stringify({
+          error: 'USER_CANCELLED',
+          message: 'Đã dừng thử đồ.',
+          tryon_id: tryonId,
+          gems_remaining: balanceAfterFailure,
+        }), {
+          status: 409,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const refundResult = await refundTryOnIfProcessing(
+        serviceClient,
+        userId,
+        tryonId,
+        gemsRequired,
+        `INTERNAL_ERROR: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      balanceAfterFailure = refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId)
+    }
+
+    return new Response(JSON.stringify({
+      error: 'INTERNAL_ERROR',
+      message: 'Lỗi hệ thống.',
+      tryon_id: tryonId,
+      gems_remaining: balanceAfterFailure,
+    }), {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     })
   }

@@ -1,6 +1,8 @@
 import { SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { log } from './debug_logger.js';
 import { fetchProfileFromSupabase } from './auth_handlers.js';
+import { updateCachedAuthState } from './auth_state_manager.js';
+import { startAutoSync, syncFromCloud } from './cloud_sync.js';
 import { supabase } from '../extension/config.js';
 
 // ============================================================================
@@ -55,6 +57,42 @@ function extractSessionParams(params) {
     };
 }
 
+function getOAuthRedirectUrl() {
+    if (typeof chrome?.identity?.getRedirectURL === 'function') {
+        return chrome.identity.getRedirectURL();
+    }
+
+    const extensionId = chrome?.runtime?.id || '<extension-id>';
+    return `https://${extensionId}.chromiumapp.org/`;
+}
+
+function parseOAuthErrorFromUrl(url) {
+    try {
+        const parsedUrl = new URL(url);
+        const candidates = [];
+
+        if (parsedUrl.search) {
+            candidates.push(new URLSearchParams(parsedUrl.search.substring(1)));
+        }
+        if (parsedUrl.hash) {
+            candidates.push(new URLSearchParams(parsedUrl.hash.substring(1)));
+        }
+
+        for (const params of candidates) {
+            const errorCode = params.get('error');
+            const errorDescription = params.get('error_description');
+            if (!errorCode && !errorDescription) continue;
+
+            const message = errorDescription || errorCode;
+            return decodeURIComponent(String(message).replace(/\+/g, ' '));
+        }
+    } catch (err) {
+        console.warn('[Fitly] parseOAuthErrorFromUrl failed:', err);
+    }
+
+    return null;
+}
+
 // ============================================================================
 // FINALIZE SESSION
 // ============================================================================
@@ -85,10 +123,22 @@ async function finalizeSocialLoginSession(session) {
         // Clear guest mode nếu có
         await chrome.storage.local.remove(['guest_mode', 'guest_gems_balance']);
 
+        // Keep cached auth flags in sync with the persisted Supabase session.
+        await updateCachedAuthState();
+
         // STEP 3: Fetch profile từ Supabase
         const profileData = await fetchProfileFromSupabase(session.access_token);
 
-        // STEP 4: Notify tất cả tabs để sidebar refresh
+        // STEP 4: Resume cloud sync now that the session is available.
+        startAutoSync();
+        setTimeout(() => syncFromCloud(), 1000);
+
+        chrome.runtime.sendMessage({
+            type: 'AUTH_STATE_CHANGED',
+            authenticated: true,
+        }).catch(() => { });
+
+        // STEP 5: Notify tất cả tabs để sidebar refresh
         chrome.tabs.query({}, (tabs) => {
             tabs.forEach(tab => {
                 chrome.tabs.sendMessage(tab.id, { type: 'AUTH_STATE_CHANGED' }).catch(() => { });
@@ -140,13 +190,14 @@ export async function handleSocialLogin({ provider } = {}) {
 
     try {
         // STEP 2: Build OAuth URL cho Supabase authorize endpoint
-        const extensionId = chrome.runtime.id;
-        const redirectTo = `https://${extensionId}.chromiumapp.org/`;
+        const redirectTo = getOAuthRedirectUrl();
+        const authUrl = new URL(`${SUPABASE_URL}/auth/v1/authorize`);
+        authUrl.searchParams.set('provider', provider);
+        authUrl.searchParams.set('redirect_to', redirectTo);
+        authUrl.searchParams.set('access_type', 'offline');
+        authUrl.searchParams.set('prompt', 'consent');
 
-        // URL trực tiếp đến Supabase authorize - launchWebAuthFlow sẽ tự follow redirects
-        const authUrl = `${SUPABASE_URL}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(redirectTo)}&access_type=offline&prompt=consent`;
-
-        log(`[Fitly] OAuth URL: ${authUrl}`);
+        log(`[Fitly] OAuth URL: ${authUrl.toString()}`);
         log(`[Fitly] Redirect to: ${redirectTo}`);
 
         // STEP 3: Sử dụng chrome.identity.launchWebAuthFlow()
@@ -154,7 +205,7 @@ export async function handleSocialLogin({ provider } = {}) {
         const resultUrl = await new Promise((resolve, reject) => {
             chrome.identity.launchWebAuthFlow(
                 {
-                    url: authUrl,
+                    url: authUrl.toString(),
                     interactive: true
                 },
                 (callbackUrl) => {
@@ -172,6 +223,14 @@ export async function handleSocialLogin({ provider } = {}) {
         }
 
         log('[Fitly] OAuth callback URL received:', resultUrl.substring(0, 100) + '...');
+
+        const oauthError = parseOAuthErrorFromUrl(resultUrl);
+        if (oauthError) {
+            return {
+                success: false,
+                error: `Google đăng nhập thất bại: ${oauthError}`,
+            };
+        }
 
         // STEP 4: Parse tokens từ URL hash fragment
         // Supabase redirect URL format: https://<ext>.chromiumapp.org/#access_token=...&refresh_token=...&...
@@ -223,7 +282,12 @@ export async function handleSocialLogin({ provider } = {}) {
             return { success: false, error: 'Bạn đã hủy đăng nhập.' };
         }
         if (error.message?.includes('Authorization page could not be loaded')) {
-            return { success: false, error: 'Không thể tải trang đăng nhập. Vui lòng kiểm tra internet.' };
+            const redirectUrl = getOAuthRedirectUrl();
+
+            return {
+                success: false,
+                error: `Không thể mở trang đăng nhập Google. Hãy thêm redirect URL này vào Supabase Dashboard > Authentication > URL Configuration > Redirect URLs: ${redirectUrl}. Nếu đang chạy bản unpacked, hãy cố định manifest.key để extension ID không đổi.`,
+            };
         }
 
         return { success: false, error: `Không thể kết nối đến ${provider}. Vui lòng thử lại.` };

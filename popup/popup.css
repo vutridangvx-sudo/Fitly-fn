@@ -78,23 +78,24 @@
   /* Border Radius */
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
-  --radius-2xl: 24px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-2xl: 32px;
   --radius-full: 9999px;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-primary: 0 4px 16px rgba(141, 110, 99, 0.2);
-  --shadow-primary-lg: 0 8px 24px rgba(141, 110, 99, 0.3);
+  /* Shadows - Premium Diffusion */
+  --shadow-sm: 0 8px 16px -4px rgba(141, 110, 99, 0.04);
+  --shadow-md: 0 12px 24px -6px rgba(141, 110, 99, 0.08);
+  --shadow-primary: 0 16px 32px -8px rgba(141, 110, 99, 0.15);
+  --shadow-primary-lg: 0 24px 48px -12px rgba(141, 110, 99, 0.25);
 
   /* Transitions */
   --transition-base: 0.15s ease-out;
+  --transition-spring: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Layout */
-  --popup-width: 360px;
-  /* Slightly wider for better layout */
+  --popup-width: 380px;
+  /* Slightly wider for a more spacious premium layout */
 }
 
 /* ===========================================
@@ -336,7 +337,7 @@ body {
   border: none;
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: var(--transition-base);
+  transition: var(--transition-spring);
 }
 
 .btn svg,
@@ -356,6 +357,10 @@ body {
 .btn-primary:hover {
   transform: translateY(-1px);
   box-shadow: var(--shadow-primary-lg);
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
 }
 
 .btn-secondary {
@@ -735,4 +740,158 @@ body {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* ===========================================
+   INLINE LOGIN VIEW
+   =========================================== */
+.login-view-section {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.login-view-content {
+  width: 100%;
+  position: relative;
+}
+
+/* Back button */
+.login-back-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  margin-bottom: var(--space-4);
+}
+
+.login-back-btn:hover {
+  background: var(--color-background-secondary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-dark);
+}
+
+.login-back-btn .material-icons-round {
+  font-size: 18px;
+}
+
+/* Branding block */
+.login-view-brand {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.login-view-logo {
+  width: 56px;
+  height: 56px;
+  background: var(--gradient-primary);
+  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 14px;
+  box-shadow: var(--shadow-primary);
+}
+
+.login-view-logo svg {
+  width: 40px;
+  height: 40px;
+}
+
+.login-view-title {
+  font-family: var(--font-family-heading);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-foreground);
+  margin-bottom: 6px;
+}
+
+.login-view-subtitle {
+  font-size: var(--font-size-sm);
+  color: var(--color-foreground-secondary);
+  line-height: 1.5;
+}
+
+/* Error message */
+.login-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  color: #dc2626;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  margin-bottom: var(--space-3);
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Google Sign-In Button */
+.btn-google-signin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 20px;
+  background: #ffffff;
+  border: 1.5px solid #dadce0;
+  border-radius: var(--radius-full);
+  font-family: var(--font-family);
+  font-size: 14px;
+  font-weight: 600;
+  color: #3c4043;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  position: relative;
+}
+
+.btn-google-signin:hover:not(:disabled) {
+  background: #f8f9fa;
+  border-color: #c5c8cb;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  transform: translateY(-1px);
+}
+
+.btn-google-signin:active:not(:disabled) {
+  transform: scale(0.98);
+  box-shadow: none;
+}
+
+.btn-google-signin:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.google-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+/* Inline spinner for button loading state */
+.btn-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(60, 64, 67, 0.2);
+  border-top-color: #4285F4;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
 }

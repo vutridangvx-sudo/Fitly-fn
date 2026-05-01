@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - Probador Virtual",
+        "description": "Nombre de la extensión en Chrome Web Store"
+    },
+    "extension_description": {
+        "message": "Probador virtual con IA. Haz clic derecho en cualquier imagen de ropa para ver cómo te queda al instante.",
+        "description": "Descripción de la extensión para Chrome Web Store"
+    }
+}

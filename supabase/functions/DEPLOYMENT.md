@@ -37,6 +37,10 @@ Edge Functions cần các environment variables sau (configure trong Supabase Da
 - `SUPABASE_URL`: Project URL (auto-injected)
 - `SUPABASE_SERVICE_ROLE_KEY`: Service role key (auto-injected)
 
+### Required for `register-email-user`:
+- `ALLOW_INSTANT_EMAIL_SIGNUP`: `true|false`, mặc định nên để `false`
+- `INSTANT_EMAIL_SIGNUP_ALLOWED_DOMAINS`: danh sách domain phân tách bằng dấu phẩy, ví dụ `company.com,partner.io`
+
 ### Required for process-tryon:
 - `REPLICATE_API_KEY`: Replicate API key cho Gemini Flash
 
@@ -45,6 +49,8 @@ Edge Functions cần các environment variables sau (configure trong Supabase Da
 ```bash
 # Via CLI
 supabase secrets set REPLICATE_API_KEY=your_api_key_here
+supabase secrets set ALLOW_INSTANT_EMAIL_SIGNUP=false
+supabase secrets set INSTANT_EMAIL_SIGNUP_ALLOWED_DOMAINS=
 
 # Via Dashboard
 # Navigate to: Project Settings > Edge Functions > Secrets
@@ -96,6 +102,23 @@ curl -X POST https://YOUR_PROJECT_REF.supabase.co/functions/v1/upload-image \
   -H "Content-Type: application/json" \
   -d @test_payload.json
 ```
+
+### Test register-email-user
+```bash
+curl -X POST https://YOUR_PROJECT_REF.supabase.co/functions/v1/register-email-user \
+  -H "Content-Type: application/json" \
+  -H "apikey: YOUR_ANON_KEY" \
+  -H "Authorization: Bearer YOUR_ANON_KEY" \
+  -d '{
+    "email":"new-user@example.com",
+    "password":"abc12345",
+    "fullName":"New User"
+  }'
+```
+
+Expected behavior:
+- `403` với `instant_signup_disabled` khi chưa bật secret
+- `200` và trả về `user` khi function được bật và request hợp lệ
 
 ## Troubleshooting
 

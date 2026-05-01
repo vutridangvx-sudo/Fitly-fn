@@ -20,6 +20,17 @@ const I18N_FALLBACK_PLACEHOLDER_ATTR = 'data-i18n-fallback-placeholder';
 const I18N_FALLBACK_TITLE_ATTR = 'data-i18n-fallback-title';
 const I18N_FALLBACK_ARIA_LABEL_ATTR = 'data-i18n-fallback-aria-label';
 
+function applyDocumentLocale(locale = state.locale) {
+    const { SUPPORTED_LOCALES, DEFAULT_LOCALE } = window.i18nHelpers || {};
+    const validLocales = SUPPORTED_LOCALES || ['en', 'vi', 'ja', 'ko', 'zh', 'th', 'id', 'es', 'fr'];
+    const fallbackLocale = DEFAULT_LOCALE || 'en';
+    const resolvedLocale = validLocales.includes(locale) ? locale : fallbackLocale;
+
+    if (document?.documentElement) {
+        document.documentElement.lang = resolvedLocale;
+    }
+}
+
 function getFloatingPanelBackdrop() {
     return document.getElementById('floating-panel-backdrop');
 }
@@ -87,6 +98,10 @@ function hideGemsPanel() {
 }
 
 async function purchaseGems(packageId) {
+    if (typeof window.openPolarCheckoutForPackageId === 'function') {
+        return window.openPolarCheckoutForPackageId(packageId);
+    }
+
     // FIX: Sidebar không dùng state.session — lấy token từ chrome.storage.local
     if (!state.authenticated) {
         showToast(t('login_to_try'), 'error');
@@ -121,25 +136,30 @@ async function purchaseGems(packageId) {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${accessToken}`
+                'Authorization': `Bearer ${accessToken}`,
+                'x-user-locale': window.state?.locale || 'en',
             },
-            body: JSON.stringify({ package_id: packageId })
+            body: JSON.stringify({
+                package_id: packageId,
+                locale: window.state?.locale || 'en',
+            })
         });
 
+        const data = await response.json().catch(() => null);
+
         if (!response.ok) {
-            const errData = await response.json();
-            throw new Error(errData.error || 'Failed to create checkout session');
+            throw new Error(data?.message || data?.error || 'Failed to create checkout session');
         }
 
-        const data = await response.json();
         if (data.url) {
             chrome.tabs.create({ url: data.url });
+            showToast(t('checkout_opened') || '✅ Đã mở trang thanh toán', 'success');
         } else {
             throw new Error('No checkout URL returned');
         }
     } catch (error) {
         console.error('Checkout error:', error);
-        showToast(t('payment_error_message') || 'Thanh toán lỗi, vui lòng thử lại', 'error');
+        showToast(t('payment_error_message', window.state?.locale) || 'Thanh toán lỗi, vui lòng thử lại', 'error');
     }
 }
 
@@ -213,6 +233,7 @@ async function changeLanguage(locale) {
     if (!validLocales.includes(locale)) return;
 
     state.locale = locale;
+    applyDocumentLocale(locale);
 
     if (saveLocalePreference) {
         await saveLocalePreference(locale);
@@ -338,6 +359,8 @@ async function refreshLocalizedViews() {
     };
 
     // Small controls / dynamic chips / tooltips
+    schedule('refreshOverlayI18n', window.refreshOverlayI18n);
+    schedule('refreshWardrobePageI18n', window.refreshWardrobePageI18n);
     schedule('updateProfileMenuContent', window.updateProfileMenuContent);
     schedule('renderSelectedBubbles', window.renderSelectedBubbles);
     schedule('renderClothingHistory', window.renderClothingHistory);
@@ -398,6 +421,7 @@ async function loadLanguagePreference() {
             const data = await chrome.storage.local.get('extension_locale');
             state.locale = data.extension_locale || 'en';
         }
+        applyDocumentLocale(state.locale);
         updateUIStrings();
         updateLanguageOptions();
         await refreshLocalizedViews();
@@ -405,6 +429,7 @@ async function loadLanguagePreference() {
         if (typeof updateHeaderLanguageDisplay === 'function') updateHeaderLanguageDisplay();
     } catch (e) {
         state.locale = 'en';
+        applyDocumentLocale(state.locale);
         updateGemPackagePrices(); // Fallback: show USD prices
     }
 }

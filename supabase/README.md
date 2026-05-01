@@ -176,6 +176,78 @@ SELECT * FROM wardrobe_items;
 -- Kết quả: Chỉ thấy items của user B (không thấy items của user A)
 ```
 
+## Manual Auth Setup
+
+Phần extension hiện đã có sẵn form đăng nhập/đăng ký thủ công:
+
+- `sidebar/index.html` - login/register UI
+- `sidebar/modules/manage_auth_and_profile.js` - submit handlers
+- `background/auth_email.js` - email/password auth qua Supabase REST
+- `supabase/functions/register-email-user/index.ts` - optional instant signup path
+
+Để flow này hoạt động với project Supabase thật, cần cấu hình thêm ngoài database migrations.
+
+### 1. Bật email/password auth
+
+Trong Supabase Dashboard:
+
+1. Vào `Authentication -> Providers -> Email`
+2. Bật `Enable Email provider`
+3. Giữ `Enable signups = ON`
+4. Chọn một trong hai mode:
+   - Mặc định khuyến nghị: `Confirm email = ON`
+   - Chỉ dùng instant signup nếu bạn chấp nhận tradeoff không xác minh ownership email
+
+Ghi chú:
+- Local CLI config trong [`config.toml`](./config.toml) đã được chỉnh để khớp với mode mặc định của UI: đăng ký gửi email xác nhận.
+- Luồng "bỏ chọn gửi email xác nhận" không phụ thuộc dashboard toggle; nó phụ thuộc Edge Function `register-email-user` và secrets của function.
+
+### 2. Thiết lập redirect / site URL cho email auth
+
+Email confirmation và password recovery của Supabase luôn cần một `Site URL` hợp lệ.
+
+- Local dev: dùng `http://127.0.0.1:3000` hoặc web app local của bạn
+- Production: đổi sang domain thật của web app/landing page
+
+Extension không thể trực tiếp làm đích của email confirmation link theo cách website truyền thống, vì vậy link trong email nên dẫn về web app hoặc landing page giải thích người dùng quay lại extension để đăng nhập sau khi xác nhận email.
+
+### 3. Deploy optional instant-signup function
+
+Nếu muốn hỗ trợ checkbox "Bỏ chọn để kích hoạt ngay nếu hệ thống cho phép", deploy function:
+
+```bash
+supabase functions deploy register-email-user
+```
+
+Secrets cần cấu hình:
+
+```bash
+supabase secrets set ALLOW_INSTANT_EMAIL_SIGNUP=false
+supabase secrets set INSTANT_EMAIL_SIGNUP_ALLOWED_DOMAINS=
+```
+
+Khuyến nghị:
+- `ALLOW_INSTANT_EMAIL_SIGNUP=false` theo mặc định
+- Chỉ bật `true` khi product thực sự chấp nhận bỏ qua email confirmation
+- Nếu bật, nên giới hạn qua `INSTANT_EMAIL_SIGNUP_ALLOWED_DOMAINS`
+
+### 4. Verify manual auth end-to-end
+
+1. Đăng ký với checkbox `Gửi email xác nhận` được bật
+2. Xác nhận:
+   - Supabase tạo user trong `auth.users`
+   - Trigger `handle_new_user()` tạo record trong `profiles`
+   - Extension hiện trạng thái yêu cầu kiểm tra email
+3. Xác nhận email từ inbox
+4. Quay lại extension và đăng nhập bằng email/password
+
+Test optional instant signup:
+
+1. Tắt checkbox `Gửi email xác nhận`
+2. Đảm bảo `register-email-user` đã deploy và `ALLOW_INSTANT_EMAIL_SIGNUP=true`
+3. Đăng ký
+4. Xác nhận user được tạo và đăng nhập ngay
+
 ## Troubleshooting
 
 ### Lỗi: "relation already exists"

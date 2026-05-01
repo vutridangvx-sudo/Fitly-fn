@@ -1490,6 +1490,23 @@
          * @param {Element} anchorElement - Container element
          * @returns {Promise<{transferUrl: string, originalUrl: string}>}
          */
+        // FIX: Wait for lazy-loaded image to finish loading before canvas draw.
+        // onelife.vn, Shopee and similar sites use lazy loading — img.naturalWidth === 0
+        // until the image scrolls into view. We wait up to 3s then retry canvas.
+        async function waitForImageLoad(imgEl, timeoutMs = 3000) {
+            if (!imgEl || imgEl.tagName !== 'IMG') return;
+            if (imgEl.complete && imgEl.naturalWidth > 0) return; // already loaded
+            return new Promise((resolve) => {
+                const timer = setTimeout(resolve, timeoutMs);
+                imgEl.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+                imgEl.addEventListener('error', () => { clearTimeout(timer); resolve(); }, { once: true });
+                // Trigger load if src is set but browser hasn't started fetching
+                if (!imgEl.src && (imgEl.dataset.src || imgEl.dataset.lazySrc)) {
+                    imgEl.src = imgEl.dataset.src || imgEl.dataset.lazySrc;
+                }
+            });
+        }
+
         async function resolveImageForTransfer(imageUrl, sourceElement, sourcePageUrl = window.location.href, anchorElement = sourceElement) {
             const liveCandidate = findLiveImageCandidate(sourceElement, anchorElement, imageUrl);
             const resolvedElement = liveCandidate?.element || sourceElement;
@@ -1500,9 +1517,11 @@
             if (resolvedImageUrl.startsWith('data:')) return { transferUrl: resolvedImageUrl, originalUrl };
 
             // ── Step 1: Canvas draw ──────────────────────────────────────────
-            // Browser already has the decoded pixels; crossOrigin attribute is
-            // only needed for tainted-canvas prevention on cross-origin images.
             if (resolvedElement?.tagName === 'IMG') {
+                // FIX: If image hasn't loaded yet (lazy), wait up to 3s before canvas
+                if (!resolvedElement.complete || !resolvedElement.naturalWidth) {
+                    await waitForImageLoad(resolvedElement, 3000);
+                }
                 const fromCanvas = imageElementToDataUrl(resolvedElement);
                 if (fromCanvas) return { transferUrl: fromCanvas, originalUrl };
             }
@@ -1521,17 +1540,12 @@
             }
 
             // ── Step 3: Background SW proxy (CORS bypass) ───────────────────
-            // Service worker runs with extension host permissions.
-            // It ignores Access-Control-Allow-* and can fetch any HTTP image.
-            // This is the ONLY path that works for CDNs like:
-            //   static.zara.net, lsn.cloud (ASOS), lp2.hm.com, cdn.shopify.com
             if (resolvedImageUrl.startsWith('http')) {
                 const swResult = await fetchViaServiceWorker(resolvedImageUrl, sourcePageUrl);
                 if (swResult) return { transferUrl: swResult, originalUrl };
             }
 
             // ── Step 4: Raw URL as last resort ───────────────────────────────
-            // Will likely fail downstream, but lets the UI give a clear error.
             return { transferUrl: resolvedImageUrl, originalUrl };
         }
 

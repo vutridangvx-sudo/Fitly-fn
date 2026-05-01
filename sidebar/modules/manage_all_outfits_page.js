@@ -26,6 +26,12 @@ let allOutfitsSearchQuery = '';
 let allOutfitsSearchVisible = false;
 let isMultiSelectMode = false;
 
+function isReferenceOnlyOutfitRecord(outfit) {
+    if (!outfit) return false;
+    if (outfit.isReferenceOnly === true) return true;
+    return String(outfit.source || outfit.sourceType || outfit.source_type || '').toLowerCase() === 'external';
+}
+
 /**
  * Normalize image URL for dedup: strip query params (signed tokens).
  * "https://storage.com/img.jpg?token=abc" → "https://storage.com/img.jpg"
@@ -132,6 +138,7 @@ async function loadAllOutfitsData() {
 
                     tags: outfit.tags || [],
                     source: outfit.source_type || 'ai',
+                    isReferenceOnly: (outfit.source_type || 'ai') === 'external',
                     isHidden: false,
                 });
             });
@@ -192,6 +199,7 @@ async function loadAllOutfitsData() {
 
                     tags: result.tag ? [result.tag] : [],
                     source: 'local',
+                    isReferenceOnly: false,
                     isHidden: false,
                 });
             }
@@ -268,6 +276,15 @@ function getFilteredOutfits() {
         );
     }
 
+    // STEP 3: Sort by favorites then newest
+    filtered.sort((a, b) => {
+        const isFavA = allOutfitsFavoriteIds.includes(String(a.id));
+        const isFavB = allOutfitsFavoriteIds.includes(String(b.id));
+        if (isFavA && !isFavB) return -1;
+        if (!isFavA && isFavB) return 1;
+        return (b.timestamp || 0) - (a.timestamp || 0);
+    });
+
     return filtered;
 }
 
@@ -339,8 +356,8 @@ function renderAllOutfitsGrid() {
             });
         }
 
-        // Quick hover actions
-        card.querySelectorAll('.ao-qa-btn').forEach(btn => {
+        // Quick hover actions (includes both .ao-qa-btn and .ao-qa-btn-main)
+        card.querySelectorAll('.ao-qa-btn, .ao-qa-btn-main').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 const action = btn.dataset.action;
@@ -351,8 +368,12 @@ function renderAllOutfitsGrid() {
                     if (window.handleResultShare) handleResultShare(outfit.imageUrl, outfit.name);
                 } else if (action === 'download') {
                     if (window.handleResultDownload) handleResultDownload(outfit.imageUrl, outfit.name);
-                } else if (action === 'retry') {
-                    if (window.retryOutfit) await retryOutfit(outfit);
+                } else if (action === 'continue-styling') {
+                    if (window.continueStylingFromOutfit) await window.continueStylingFromOutfit(outfit);
+                } else if (action === 'add-to-collection') {
+                    if (typeof showCollectionPicker === 'function') {
+                        showCollectionPicker(id, 'outfit');
+                    }
                 } else if (action === 'more') {
                     if (window.showOutfitContextMenu) showOutfitContextMenu(e, id);
                 }
@@ -448,12 +469,32 @@ function renderAllOutfitCard(outfit) {
     const isFav = allOutfitsFavoriteIds.includes(outfit.id);
     const isShared = outfit.isShared; // mocked
     const isNew = outfit.timestamp && (Date.now() - outfit.timestamp < 24 * 60 * 60 * 1000); // < 24h
+    const isReferenceOnly = isReferenceOnlyOutfitRecord(outfit);
+    const wasTried = isReferenceOnly && typeof window.hasItemBeenTried === 'function'
+        ? window.hasItemBeenTried({
+            imageUrl: outfit.imageUrl,
+            originalUrl: outfit.clothingUrl || outfit.imageUrl,
+            sourceUrl: outfit.sourceUrl || null,
+        })
+        : false;
+    const continueStylingLabel = isReferenceOnly
+        ? t('all_outfits.apply_reference_outfit', { default: 'Mặc outfit này' })
+        : t('all_outfits.continue_styling', { default: 'Style More' });
+    const favoriteTitle = isFav
+        ? t('wardrobe_page.favorite_remove', { default: t('unfavorite', { default: 'Remove favorite' }) })
+        : t('wardrobe_page.favorite_add', { default: t('favorite', { default: 'Favorite' }) });
+    const addToCollectionTitle = t('add_to_collection', { default: 'Add to collection' });
+    const askFriendsTitle = t('wardrobe_page.actions.ask_friends', { default: 'Ask friends' });
+    const downloadTitle = t('download', { default: 'Download' });
+    const moreTitle = t('wardrobe_page.actions.more', { default: t('more', { default: 'More' }) });
+    const renameHint = t('wardrobe_page.rename_hint', { default: 'Click to rename' });
     
     // Badges HTML
     let badgesHtml = '';
-    if (isNew) badgesHtml += '<span class="ao-badge ao-badge-new">Mới</span>';
+    if (isNew) badgesHtml += `<span class="ao-badge ao-badge-new">${t('tag.new', { default: 'New' })}</span>`;
     if (isFav) badgesHtml += '<span class="ao-badge ao-badge-fav"><span class="material-symbols-outlined" style="font-size:12px">favorite</span></span>';
-    if (isShared) badgesHtml += '<span class="ao-badge ao-badge-shared">Đã share</span>';
+    if (isShared) badgesHtml += `<span class="ao-badge ao-badge-shared">${t('tag.shared', { default: 'Shared' })}</span>`;
+    if (wasTried) badgesHtml += `<span class="ao-badge ao-badge-tried">${t('tried_badge', { default: 'Tried' })}</span>`;
 
     // Items Strip (Emoji)
     // currently we don't have detailed item list in DB `outfit`, so mock 👕👖 for now.
@@ -468,20 +509,25 @@ function renderAllOutfitCard(outfit) {
                     ${badgesHtml}
                 </div>
 
-                <button class="ao-fav-btn ${isFav ? 'ao-fav-btn--active' : ''}" title="${isFav ? 'Bỏ Yêu thích' : 'Yêu thích'}" data-action="favorite">
-                    <span class="material-symbols-outlined">${isFav ? 'favorite' : 'favorite_border'}</span>
-                </button>
+                <div class="ao-item-center-action">
+                    <button class="ao-qa-btn-main" title="${continueStylingLabel}" data-action="continue-styling">
+                        <span class="material-symbols-outlined">${isReferenceOnly ? 'checkroom' : 'styler'}</span> ${continueStylingLabel}
+                    </button>
+                </div>
 
                 <div class="ao-quick-actions">
-                    <button class="ao-qa-btn" title="Thử lại" data-action="retry"><span class="material-symbols-outlined">auto_fix_high</span></button>
-                    <button class="ao-qa-btn" title="Hỏi bạn bè" data-action="share"><span class="material-symbols-outlined">share</span></button>
-                    <button class="ao-qa-btn" title="Tải về" data-action="download"><span class="material-symbols-outlined">download</span></button>
-                    <button class="ao-qa-btn" title="Thêm..." data-action="more"><span class="material-symbols-outlined">more_vert</span></button>
+                    <button class="ao-fav-btn ${isFav ? 'ao-fav-btn--active' : ''}" title="${favoriteTitle}" data-action="favorite">
+                        <span class="material-symbols-outlined">${isFav ? 'favorite' : 'favorite_border'}</span>
+                    </button>
+                    <button class="ao-qa-btn" title="${addToCollectionTitle}" data-action="add-to-collection"><span class="material-symbols-outlined">library_add</span></button>
+                    <button class="ao-qa-btn" title="${askFriendsTitle}" data-action="share"><span class="material-symbols-outlined">share</span></button>
+                    <button class="ao-qa-btn" title="${downloadTitle}" data-action="download"><span class="material-symbols-outlined">download</span></button>
+                    <button class="ao-qa-btn" title="${moreTitle}" data-action="more"><span class="material-symbols-outlined">more_vert</span></button>
                 </div>
             </div>
             <div class="ao-card-info">
                 <div class="ao-card-header" style="display:flex; justify-content:space-between; align-items:center;">
-                    <h4 class="ao-card-name" title="Click để đổi tên" style="cursor:text">${escapeHtml(outfit.name)}</h4>
+                    <h4 class="ao-card-name" title="${renameHint}" style="cursor:text">${escapeHtml(outfit.name)}</h4>
                     <div class="ao-item-strip" style="font-size:14px">${emojis}</div>
                 </div>
             </div>
@@ -741,13 +787,13 @@ async function deleteOutfit(id) {
                 }
             }
 
-            showToast(t('all_outfits.moved_to_trash') || 'Đã chuyển vào thùng rác', 'success');
+            showToast(t('all_outfits.moved_to_trash', window.state?.locale), 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
         }
     } catch (err) {
         console.error('[AllOutfits] Soft-delete failed:', err);
-        showToast(t('all_outfits.delete_error') || 'Không thể xoá outfit', 'error');
+        showToast(t('all_outfits.delete_error', window.state?.locale), 'error');
     }
 }
 
@@ -779,20 +825,28 @@ async function restoreOutfit(id) {
             // Sync outfit history list — restored outfit should appear again
             if (window.renderCreatedOutfitsList) renderCreatedOutfitsList();
 
-            showToast(t('all_outfits.restored') || 'Đã khôi phục outfit', 'success');
+            showToast(t('all_outfits.restored', window.state?.locale), 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
         }
     } catch (err) {
         console.error('[AllOutfits] Restore failed:', err);
-        showToast(t('all_outfits.restore_error') || 'Không thể khôi phục', 'error');
+        showToast(t('all_outfits.restore_error', window.state?.locale), 'error');
     }
 }
 
 async function permanentDeleteOutfit(id) {
     const confirmMsg = t('all_outfits.permanent_delete_confirm') || 'Xoá vĩnh viễn outfit này?';
     const confirmDetail = t('all_outfits.permanent_delete_msg') || 'Hành động này không thể hoàn tác.';
-    if (!window.confirm(`${confirmMsg}\n${confirmDetail}`)) return;
+    // Use custom confirm dialog instead of native window.confirm
+    const confirmed = await showConfirmDialog({
+        type: 'delete',
+        title: confirmMsg,
+        message: confirmDetail,
+        confirmText: 'Xóa vĩnh viễn',
+        cancelText: 'Hủy',
+    });
+    if (!confirmed) return;
 
     try {
         const response = await chrome.runtime.sendMessage({
@@ -807,13 +861,13 @@ async function permanentDeleteOutfit(id) {
             // Sync gallery thumbnails in case item was still referenced
             if (window.renderResultThumbnails) renderResultThumbnails();
 
-            showToast(t('all_outfits.permanently_deleted') || 'Đã xoá vĩnh viễn', 'success');
+            showToast(t('all_outfits.permanently_deleted', window.state?.locale), 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
         }
     } catch (err) {
         console.error('[AllOutfits] Permanent delete failed:', err);
-        showToast(t('all_outfits.delete_error') || 'Không thể xoá', 'error');
+        showToast(t('all_outfits.delete_error', window.state?.locale), 'error');
     }
 }
 

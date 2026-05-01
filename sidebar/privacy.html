@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chính sách Bảo mật — Fitly</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --color-bg: #faf9f7;
+            --color-card: #ffffff;
+            --color-border: #e7e5e4;
+            --color-primary: #8d6e63;
+            --color-primary-light: #efebe9;
+            --color-green: #43a047;
+            --color-green-light: rgba(76,175,80,0.08);
+            --color-text: #3d3d3d;
+            --color-text-secondary: #6b7280;
+            --color-danger: #e53935;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+        }
+
+        html { font-family: 'Inter', system-ui, sans-serif; background: var(--color-bg); color: var(--color-text); font-size: 14px; line-height: 1.6; }
+
+        body { min-height: 100vh; padding: 0; }
+
+        /* Header */
+        .prv-header {
+            background: var(--color-card);
+            border-bottom: 1px solid var(--color-border);
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .prv-logo {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 16px;
+            color: var(--color-primary);
+        }
+
+        .prv-logo-icon {
+            width: 28px;
+            height: 28px;
+            background: linear-gradient(135deg, var(--color-primary), #a1887f);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .prv-logo-icon svg { width: 16px; height: 16px; fill: white; }
+
+        .prv-header-title {
+            margin-left: auto;
+            font-size: 12px;
+            color: var(--color-text-secondary);
+        }
+
+        /* Hero */
+        .prv-hero {
+            background: linear-gradient(135deg, #efebe9 0%, #e8f5e9 100%);
+            padding: 32px 20px 24px;
+            text-align: center;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .prv-hero-icon {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: rgba(67,160,71,0.15);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            margin-bottom: 14px;
+            box-shadow: 0 0 0 12px rgba(67,160,71,0.06);
+        }
+
+        .prv-hero h1 {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--color-text);
+            margin-bottom: 6px;
+        }
+
+        .prv-hero p {
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            max-width: 320px;
+            margin: 0 auto;
+        }
+
+        .prv-effective-date {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            color: var(--color-text-secondary);
+            background: rgba(0,0,0,0.06);
+            border-radius: 20px;
+            padding: 4px 12px;
+            margin-top: 12px;
+        }
+
+        /* Trust Badges Row */
+        .prv-badges {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding: 16px 20px;
+            background: var(--color-card);
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .prv-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--color-green);
+            background: var(--color-green-light);
+            border-radius: 20px;
+            padding: 5px 12px;
+        }
+
+        /* Content */
+        .prv-content {
+            max-width: 560px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        /* Section */
+        .prv-section {
+            background: var(--color-card);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-lg);
+            margin-bottom: 16px;
+            overflow: hidden;
+        }
+
+        .prv-section-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 16px;
+            background: var(--color-primary-light);
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .prv-section-header span.material-symbols-outlined {
+            font-size: 20px;
+            color: var(--color-primary);
+        }
+
+        .prv-section-header h2 {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--color-text);
+        }
+
+        .prv-section-body {
+            padding: 14px 16px;
+        }
+
+        .prv-section-body p {
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            line-height: 1.65;
+            margin-bottom: 10px;
+        }
+
+        .prv-section-body p:last-child { margin-bottom: 0; }
+
+        /* List */
+        .prv-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .prv-list li {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            padding: 6px 0;
+            border-bottom: 1px solid var(--color-border);
+            line-height: 1.5;
+        }
+
+        .prv-list li:last-child { border-bottom: none; }
+
+        .prv-list li .li-icon {
+            flex-shrink: 0;
+            font-size: 15px;
+            margin-top: 1px;
+        }
+
+        .prv-list li strong {
+            color: var(--color-text);
+            font-weight: 600;
+        }
+
+        /* Commitment Card */
+        .prv-commit-card {
+            background: var(--color-green-light);
+            border: 1px solid rgba(67,160,71,0.2);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            margin-bottom: 16px;
+        }
+
+        .prv-commit-card h3 {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--color-green);
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .prv-commit-card .commit-list { list-style: none; padding: 0; }
+
+        .prv-commit-card .commit-list li {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 12.5px;
+            color: var(--color-text);
+            padding: 5px 0;
+            line-height: 1.5;
+        }
+
+        /* Warning Block */
+        .prv-warn-block {
+            background: rgba(229,57,53,0.06);
+            border: 1px solid rgba(229,57,53,0.2);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            margin-top: 12px;
+        }
+
+        .prv-warn-block p {
+            font-size: 12.5px;
+            color: var(--color-danger);
+            font-weight: 500;
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+        }
+
+        /* Rights Table */
+        .prv-rights-grid {
+            display: grid;
+            gap: 8px;
+        }
+
+        .prv-right-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            background: var(--color-bg);
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+        }
+
+        .prv-right-icon {
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .prv-right-item h4 {
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--color-text);
+            margin-bottom: 2px;
+        }
+
+        .prv-right-item p {
+            font-size: 12px;
+            color: var(--color-text-secondary);
+            line-height: 1.5;
+            margin: 0;
+        }
+
+        /* Contact */
+        .prv-contact-card {
+            background: var(--color-bg);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .prv-contact-card .material-symbols-outlined {
+            font-size: 24px;
+            color: var(--color-primary);
+            flex-shrink: 0;
+        }
+
+        .prv-contact-card a {
+            color: var(--color-primary);
+            font-weight: 600;
+            text-decoration: none;
+            font-size: 13px;
+        }
+
+        .prv-contact-card p {
+            font-size: 12px;
+            color: var(--color-text-secondary);
+            margin: 2px 0 0;
+        }
+
+        /* Footer */
+        .prv-footer {
+            text-align: center;
+            padding: 20px;
+            font-size: 11.5px;
+            color: var(--color-text-secondary);
+            border-top: 1px solid var(--color-border);
+        }
+
+        .prv-footer a { color: var(--color-primary); }
+
+        /* Back button overlay (for when opened inside extension) */
+        .prv-back-btn {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--color-primary);
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 4px 0;
+        }
+
+        .prv-back-btn:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header class="prv-header">
+        <div class="prv-logo">
+            <div class="prv-logo-icon">
+                <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="118" y="128" width="58" height="270" rx="10"/>
+                    <rect x="118" y="128" width="180" height="56" rx="10"/>
+                    <rect x="118" y="238" width="140" height="50" rx="10"/>
+                    <path d="M295 145C295 145 320 148 340 145L380 230L355 230L345 215L345 380C345 390 337 398 327 398L263 398C253 398 245 390 245 380L245 215L235 230L210 230L250 145C262 148 283 148 295 145Z" opacity="0.9"/>
+                </svg>
+            </div>
+            Fitly
+        </div>
+        <span class="prv-header-title">Privacy Policy</span>
+    </header>
+
+    <!-- Hero -->
+    <div class="prv-hero">
+        <div class="prv-hero-icon">🔒</div>
+        <h1>Chính sách Bảo mật</h1>
+        <p>Chúng tôi cam kết bảo vệ quyền riêng tư và dữ liệu cá nhân của bạn một cách nghiêm ngặt.</p>
+        <div class="prv-effective-date">
+            <span class="material-symbols-outlined" style="font-size:13px">calendar_today</span>
+            Có hiệu lực từ ngày 01/04/2025
+        </div>
+    </div>
+
+    <!-- Trust Badges -->
+    <div class="prv-badges">
+        <div class="prv-badge">✅ GDPR Compliant</div>
+        <div class="prv-badge">🔐 Mã hóa TLS</div>
+        <div class="prv-badge">⏳ Auto-delete 24h</div>
+        <div class="prv-badge">🚫 Không bán dữ liệu</div>
+    </div>
+
+    <!-- Content -->
+    <div class="prv-content">
+
+        <!-- Cam kết cốt lõi -->
+        <div class="prv-commit-card">
+            <h3>🛡️ 4 Cam kết Bảo mật Cốt lõi của Fitly</h3>
+            <ul class="commit-list">
+                <li>🔒 Ảnh của bạn được lưu trong kho riêng tư (private bucket), chỉ bạn mới có quyền truy cập</li>
+                <li>⏳ Ảnh tạm (chưa lưu vào tủ đồ) tự động xóa sau 24 giờ</li>
+                <li>🚫 Chúng tôi <strong>không</strong> dùng ảnh của bạn để train AI hay bán cho bên thứ ba</li>
+                <li>🗑️ Bạn có thể xóa toàn bộ dữ liệu bất cứ lúc nào từ menu Settings → "Xóa toàn bộ dữ liệu"</li>
+            </ul>
+        </div>
+
+        <!-- 1. Dữ liệu thu thập -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">manage_accounts</span>
+                <h2>1. Dữ liệu chúng tôi thu thập</h2>
+            </div>
+            <div class="prv-section-body">
+                <ul class="prv-list">
+                    <li>
+                        <span class="li-icon">📸</span>
+                        <div><strong>Ảnh toàn thân (biometric data)</strong> — bạn chủ động tải lên để làm ảnh mẫu thử đồ. Đây là dữ liệu nhạy cảm theo Điều 9 GDPR, yêu cầu consent rõ ràng.</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">👕</span>
+                        <div><strong>Ảnh quần áo</strong> — ảnh sản phẩm bạn muốn thử đồ và lưu vào tủ đồ.</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">✉️</span>
+                        <div><strong>Địa chỉ email</strong> — thu thập khi bạn đăng nhập bằng Google OAuth hoặc email/password.</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">💎</span>
+                        <div><strong>Lịch sử giao dịch Gem</strong> — lịch sử mua gem và sử dụng cho mục đích tính phí và hoàn tiền.</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">📊</span>
+                        <div><strong>Lịch sử thử đồ</strong> — kết quả AI tạo ra (ảnh kết quả), không phải ảnh gốc của bạn.</div>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 2. Mục đích sử dụng -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">task_alt</span>
+                <h2>2. Mục đích sử dụng dữ liệu</h2>
+            </div>
+            <div class="prv-section-body">
+                <ul class="prv-list">
+                    <li><span class="li-icon">✅</span><div>Xử lý virtual try-on — gửi ảnh đến AI để tạo kết quả thử đồ</div></li>
+                    <li><span class="li-icon">✅</span><div>Lưu trữ tủ đồ cá nhân — quản lý wardrobe của bạn</div></li>
+                    <li><span class="li-icon">✅</span><div>Xác thực và bảo mật tài khoản</div></li>
+                    <li><span class="li-icon">✅</span><div>Xử lý thanh toán và quản lý balance gem</div></li>
+                </ul>
+                <div class="prv-warn-block">
+                    <p><span class="material-symbols-outlined" style="font-size:16px">block</span>
+                    Chúng tôi <strong>KHÔNG</strong> dùng ảnh của bạn để: train model AI, phân tích nhân khẩu học, chia sẻ với nhà quảng cáo, hoặc bất kỳ mục đích nào ngoài virtual try-on đã nêu.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. Bên thứ ba -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">hub</span>
+                <h2>3. Bên thứ ba nhận dữ liệu</h2>
+            </div>
+            <div class="prv-section-body">
+                <ul class="prv-list">
+                    <li>
+                        <span class="li-icon">🤖</span>
+                        <div>
+                            <strong>Google Gemini AI</strong> — nhận ảnh mẫu &amp; ảnh quần áo để tạo kết quả thử đồ.
+                            Google cam kết <strong>không lưu trữ</strong> ảnh input cho mục đích training theo 
+                            <a href="https://policies.google.com/terms/generative-ai/use-policy" target="_blank" style="color:#8d6e63">Gemini API Terms</a>.
+                        </div>
+                    </li>
+                    <li>
+                        <span class="li-icon">🗄️</span>
+                        <div>
+                            <strong>Supabase</strong> — dịch vụ lưu trữ (database + file storage) lưu trữ ảnh và dữ liệu tài khoản.
+                            Tuân thủ GDPR, data center tại EU/US.
+                        </div>
+                    </li>
+                    <li>
+                        <span class="li-icon">💳</span>
+                        <div>
+                            <strong>Polar.sh</strong> — xử lý thanh toán khi mua gem. Chúng tôi không lưu thông tin thẻ tín dụng.
+                        </div>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 4. Thời gian lưu trữ -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">schedule</span>
+                <h2>4. Thời gian lưu trữ dữ liệu</h2>
+            </div>
+            <div class="prv-section-body">
+                <ul class="prv-list">
+                    <li>
+                        <span class="li-icon">⏳</span>
+                        <div><strong>Ảnh tạm (chưa lưu vào tủ đồ)</strong> — tự động xóa sau 24 giờ</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">📁</span>
+                        <div><strong>Ảnh lưu trong tủ đồ</strong> — giữ cho đến khi bạn chủ động xóa</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">🧑</span>
+                        <div><strong>Ảnh mẫu toàn thân</strong> — giữ trong tài khoản cho đến khi bạn xóa hoặc xóa tài khoản</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">📜</span>
+                        <div><strong>Lịch sử giao dịch</strong> — giữ 3 năm theo yêu cầu luật kế toán</div>
+                    </li>
+                    <li>
+                        <span class="li-icon">🗑️</span>
+                        <div><strong>Xóa tài khoản</strong> — toàn bộ dữ liệu cá nhân sẽ bị xóa trong vòng 30 ngày</div>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 5. Bảo mật kỹ thuật -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">security</span>
+                <h2>5. Biện pháp bảo mật kỹ thuật</h2>
+            </div>
+            <div class="prv-section-body">
+                <ul class="prv-list">
+                    <li><span class="li-icon">🔐</span><div><strong>Mã hóa truyền tải</strong> — HTTPS/TLS cho tất cả kết nối</div></li>
+                    <li><span class="li-icon">🔑</span><div><strong>Private Storage Bucket</strong> — ảnh không có public URL, chỉ truy cập qua signed URL hết hạn sau 1 giờ</div></li>
+                    <li><span class="li-icon">🛡️</span><div><strong>Row Level Security (RLS)</strong> — database policies đảm bảo user A không thể xem dữ liệu user B</div></li>
+                    <li><span class="li-icon">✅</span><div><strong>MIME type validation</strong> — chỉ chấp nhận JPEG, PNG — chặn file độc hại</div></li>
+                    <li><span class="li-icon">⚙️</span><div><strong>Auto-cleanup cron job</strong> — job tự động xóa ảnh tạm hàng ngày</div></li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 6. Quyền của người dùng -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">gavel</span>
+                <h2>6. Quyền của bạn (GDPR)</h2>
+            </div>
+            <div class="prv-section-body">
+                <div class="prv-rights-grid">
+                    <div class="prv-right-item">
+                        <span class="prv-right-icon">👁️</span>
+                        <div>
+                            <h4>Quyền truy cập (Art. 15)</h4>
+                            <p>Bạn có thể xem toàn bộ dữ liệu của mình trong ứng dụng bất cứ lúc nào.</p>
+                        </div>
+                    </div>
+                    <div class="prv-right-item">
+                        <span class="prv-right-icon">🗑️</span>
+                        <div>
+                            <h4>Quyền xóa (Art. 17 — "Right to be Forgotten")</h4>
+                            <p>Xóa từng ảnh trong ứng dụng hoặc dùng nút <strong>"Xóa toàn bộ dữ liệu"</strong> trong Settings → Profile Menu.</p>
+                        </div>
+                    </div>
+                    <div class="prv-right-item">
+                        <span class="prv-right-icon">✏️</span>
+                        <div>
+                            <h4>Quyền chỉnh sửa (Art. 16)</h4>
+                            <p>Bạn có thể cập nhật thông tin tài khoản bất cứ lúc nào.</p>
+                        </div>
+                    </div>
+                    <div class="prv-right-item">
+                        <span class="prv-right-icon">🚫</span>
+                        <div>
+                            <h4>Quyền rút consent (Art. 7)</h4>
+                            <p>Bạn có thể rút lại consent bằng cách xóa toàn bộ dữ liệu. Hành động này sẽ vô hiệu hóa tính năng thử đồ.</p>
+                        </div>
+                    </div>
+                    <div class="prv-right-item">
+                        <span class="prv-right-icon">📦</span>
+                        <div>
+                            <h4>Quyền chuyển dữ liệu (Art. 20)</h4>
+                            <p>Liên hệ <a href="mailto:privacy@fitly.app" style="color:#8d6e63">privacy@fitly.app</a> để yêu cầu xuất dữ liệu.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 7. Contact -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">contact_support</span>
+                <h2>7. Liên hệ về quyền riêng tư</h2>
+            </div>
+            <div class="prv-section-body">
+                <div class="prv-contact-card">
+                    <span class="material-symbols-outlined">mail</span>
+                    <div>
+                        <a href="mailto:privacy@fitly.app">privacy@fitly.app</a>
+                        <p>Phản hồi trong vòng 72 giờ đối với yêu cầu liên quan đến quyền riêng tư theo GDPR</p>
+                    </div>
+                </div>
+                <div style="margin-top: 12px; font-size: 12.5px; color: var(--color-text-secondary); line-height: 1.6;">
+                    <p>Nếu bạn cho rằng quyền riêng tư của mình bị vi phạm và chúng tôi không giải quyết thoả đáng, bạn có quyền khiếu nại với cơ quan bảo vệ dữ liệu tại quốc gia cư trú của bạn.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 8. Cập nhật chính sách -->
+        <div class="prv-section">
+            <div class="prv-section-header">
+                <span class="material-symbols-outlined">update</span>
+                <h2>8. Cập nhật Chính sách</h2>
+            </div>
+            <div class="prv-section-body">
+                <p>Chúng tôi có thể cập nhật Chính sách Bảo mật này theo thời gian. Khi thay đổi quan trọng xảy ra, chúng tôi sẽ thông báo qua:</p>
+                <ul class="prv-list" style="margin-top: 8px;">
+                    <li><span class="li-icon">🔔</span><div>Thông báo trong extension</div></li>
+                    <li><span class="li-icon">✉️</span><div>Email (nếu bạn đăng ký nhận thông báo)</div></li>
+                </ul>
+                <p style="margin-top: 10px;">Tiếp tục sử dụng Fitly sau ngày cập nhật đồng nghĩa với việc bạn chấp thuận chính sách mới.</p>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Footer -->
+    <div class="prv-footer">
+        <p>© 2025 Fitly. All rights reserved.</p>
+        <p style="margin-top: 4px;">
+            <a href="mailto:support@fitly.app">support@fitly.app</a>
+            &nbsp;·&nbsp;
+            <a href="mailto:privacy@fitly.app">privacy@fitly.app</a>
+        </p>
+        <p style="margin-top: 8px; font-size: 10.5px; opacity: 0.7;">Phiên bản 1.0 — Cập nhật 01/04/2025</p>
+    </div>
+
+</body>
+</html>

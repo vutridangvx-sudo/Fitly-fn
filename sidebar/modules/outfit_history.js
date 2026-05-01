@@ -81,13 +81,13 @@ async function hideOutfit(id) {
                 }
             }
 
-            showToast(t('all_outfits.moved_to_trash') || 'Đã chuyển vào thùng rác', 'success');
+            showToast(t('moved_to_trash', window.state?.locale), 'success');
         } else {
             throw new Error(response?.error || 'Unknown error');
         }
     } catch (err) {
         console.error('[Fitly] hideOutfit failed:', err);
-        showToast(t('all_outfits.delete_error') || 'Không thể ẩn outfit', 'error');
+        showToast(t('delete_error', window.state?.locale), 'error');
     }
 }
 
@@ -98,7 +98,7 @@ async function hideOutfit(id) {
 function remixOutfit(outfit) {
     const clothingUrl = outfit.clothing_image_url;
     if (!clothingUrl) {
-        showToast(t('remix_no_clothing') || 'Không tìm thấy ảnh quần áo của outfit này', 'warning');
+        showToast(t('remix_no_clothing', window.state?.locale), 'warning');
         return;
     }
 
@@ -131,7 +131,7 @@ function remixOutfit(outfit) {
     const mixSection = document.querySelector('.mix-match-wrapper');
     if (mixSection) mixSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-    showToast(t('outfit_remixed') || `Đã tải lại outfit "${outfit.name || 'Outfit'}" để phối lại`, 'success');
+    showToast(t('outfit_remixed', window.state?.locale), 'success');
 }
 
 /**
@@ -163,6 +163,7 @@ async function renderCreatedOutfitsList() {
 
         if (response?.success && response.outfits?.length > 0) {
             const visibleOutfits = response.outfits;
+            const defaultOutfitName = t('outfit_detail.default_name', { default: 'Outfit' });
 
             section.classList.remove('hidden');
             listContainer.innerHTML = '';
@@ -176,7 +177,7 @@ async function renderCreatedOutfitsList() {
                 // Image
                 const img = document.createElement('img');
                 img.src = outfit.result_image_url;
-                img.alt = outfit.name || 'Outfit';
+                img.alt = outfit.name || defaultOutfitName;
                 img.loading = 'lazy';
                 img.onerror = function () {
                     if (window.fixBrokenImage) fixBrokenImage(this);
@@ -185,7 +186,7 @@ async function renderCreatedOutfitsList() {
                 // Name
                 const nameEl = document.createElement('div');
                 nameEl.className = 'outfit-card-name';
-                nameEl.textContent = outfit.name || 'Outfit';
+                nameEl.textContent = outfit.name || defaultOutfitName;
 
                 // Timestamp
                 const timeEl = document.createElement('div');
@@ -200,8 +201,17 @@ async function renderCreatedOutfitsList() {
                 // Source badge (AI vs Web)
                 const badgeEl = document.createElement('div');
                 const isExternal = outfit.source_type === 'external';
+                const wasTried = isExternal && typeof window.hasItemBeenTried === 'function'
+                    ? window.hasItemBeenTried({
+                        imageUrl: outfit.result_image_url,
+                        originalUrl: outfit.result_image_url,
+                        sourceUrl: outfit.source_url || null,
+                    })
+                    : false;
                 badgeEl.className = `outfit-source-badge ${isExternal ? 'outfit-source-badge--web' : 'outfit-source-badge--ai'}`;
-                badgeEl.textContent = isExternal ? 'Web' : 'AI';
+                badgeEl.textContent = isExternal
+                    ? (wasTried ? `Web • ${t('tried_badge', { default: 'Tried' })}` : 'Web')
+                    : 'AI';
 
                 // Remix button
                 const remixBtn = document.createElement('button');
@@ -224,35 +234,28 @@ async function renderCreatedOutfitsList() {
                     setTimeout(() => hideOutfit(String(outfit.id)), 300);
                 });
 
-                actionsEl.appendChild(remixBtn);
+                if (outfit.clothing_image_url) {
+                    actionsEl.appendChild(remixBtn);
+                }
                 actionsEl.appendChild(hideBtn);
 
-                // Click card to view inline + restore state cho Regenerate
+                // Click card → open outfit detail studio
                 card.addEventListener('click', () => {
-                    // STEP 1: Đảm bảo outfit có trong state.results để Regenerate có data
-                    const existingResult = state.results.find(r => r.id === outfit.id);
-                    if (!existingResult) {
-                        state.results.unshift({
+                    if (window.openOutfitDetail) {
+                        openOutfitDetail({
                             id: outfit.id,
-                            name: outfit.name,
                             imageUrl: outfit.result_image_url,
+                            name: outfit.name,
                             clothingUrl: outfit.clothing_image_url || null,
                             modelUrl: outfit.model_image_url || null,
-                            sourceUrl: null,
-                            timestamp: outfit.created_at ? new Date(outfit.created_at).getTime() : Date.now()
+                            created_at: outfit.created_at || null,
+                            source: outfit.source_type || 'ai',
+                            isReferenceOnly: outfit.source_type === 'external',
                         });
+                    } else {
+                        // Fallback: open image in popup if detail module not loaded
+                        if (window.openImagePopup) openImagePopup(outfit.result_image_url);
                     }
-
-                    // STEP 2: Set state để Regenerate có thể lấy data
-                    state.currentResultId = outfit.id;
-
-                    showResultInline({
-                        imageUrl: outfit.result_image_url,
-                        id: outfit.id,
-                        name: outfit.name,
-                        modelUrl: outfit.model_image_url || null,
-                        clothingUrl: outfit.clothing_image_url || null
-                    });
                 });
 
                 card.appendChild(img);

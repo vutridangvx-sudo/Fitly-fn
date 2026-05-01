@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Antigravity Control</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f4f1ea;
+        --panel: #fffdf9;
+        --line: #d6cfc2;
+        --text: #1f2a30;
+        --muted: #5f6c72;
+        --accent: #0d6b5f;
+        --accent-2: #b85d32;
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: linear-gradient(180deg, #f4f1ea 0%, #ece6da 100%);
+        color: var(--text);
+      }
+
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 20px 16px 48px;
+      }
+
+      h1, h2 { margin: 0 0 12px; }
+      p { margin: 0 0 12px; color: var(--muted); }
+      .grid {
+        display: grid;
+        gap: 16px;
+      }
+
+      .workers {
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: 0 10px 30px rgba(31, 42, 48, 0.06);
+      }
+
+      .worker-status {
+        display: inline-block;
+        padding: 4px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        background: #e5f2ef;
+        color: var(--accent);
+      }
+
+      .worker-status.missing,
+      .worker-status.branch_mismatch {
+        background: #f7e6dd;
+        color: var(--accent-2);
+      }
+
+      .actions, form {
+        display: grid;
+        gap: 10px;
+      }
+
+      button, input, textarea, select {
+        width: 100%;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        padding: 12px;
+        font: inherit;
+      }
+
+      button {
+        border: none;
+        background: var(--accent);
+        color: white;
+        font-weight: 600;
+      }
+
+      button.secondary {
+        background: #d9e7e4;
+        color: var(--text);
+      }
+
+      textarea {
+        min-height: 140px;
+        resize: vertical;
+      }
+
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: #f5f7f8;
+        border-radius: 12px;
+        padding: 12px;
+        font-size: 12px;
+      }
+
+      .jobs-list {
+        display: grid;
+        gap: 12px;
+      }
+
+      .job-meta {
+        font-size: 13px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="panel">
+        <h1>Antigravity Control</h1>
+        <p>Mobile-friendly control surface for bootstrap, worker launch, and manual job tracking.</p>
+        <div class="actions">
+          <button id="refresh">Refresh workers and jobs</button>
+          <button id="bootstrap" class="secondary">Bootstrap worktrees</button>
+          <button id="open-all" class="secondary">Open all workers</button>
+        </div>
+      </div>
+
+      <div style="height: 16px"></div>
+
+      <section class="grid workers" id="workers"></section>
+
+      <div style="height: 16px"></div>
+
+      <section class="panel">
+        <h2>Create Job</h2>
+        <form id="job-form">
+          <select id="worker" required>
+            <option value="opus">Opus</option>
+            <option value="sonnet">Sonnet</option>
+            <option value="gemini">Gemini</option>
+          </select>
+          <textarea id="prompt" placeholder="Prompt to paste into the selected Antigravity worker..." required></textarea>
+          <input id="note" type="text" placeholder="Optional note" />
+          <label><input id="open-window" type="checkbox" /> Open worker window now</label>
+          <button type="submit">Create job</button>
+        </form>
+      </section>
+
+      <div style="height: 16px"></div>
+
+      <section class="panel">
+        <h2>Jobs</h2>
+        <div id="jobs" class="jobs-list"></div>
+      </section>
+
+      <div style="height: 16px"></div>
+
+      <section class="panel">
+        <h2>Last Response</h2>
+        <pre id="log">No requests yet.</pre>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+  </html>

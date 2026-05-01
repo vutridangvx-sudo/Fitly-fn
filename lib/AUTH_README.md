@@ -206,6 +206,7 @@ CREATE TRIGGER on_auth_user_created
 - Check Authorized redirect URIs trong Google Cloud Console
 - Verify Extension ID đúng
 - Verify Supabase URL đúng
+- Follow [SUPABASE_REDIRECT_URL_SETUP.md](../SUPABASE_REDIRECT_URL_SETUP.md) to allowlist the current `chromiumapp.org` redirect URL in Supabase
 
 #### 3. "Invalid session"
 **Cause**: Session expired hoặc invalid

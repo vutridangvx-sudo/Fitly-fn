@@ -171,6 +171,10 @@
     /** Product page URL patterns — Shopify, WooCommerce, and generic e-commerce */
     const PRODUCT_PATH_PATTERNS = /\/(product|p|item|i|dp|pd|detail|goods|shohin|sangpum|barang|produk|products|shop|product-category|collections)[/\-]/i;
 
+    // Additional constants for social media detection
+    const SOCIAL_MEDIA_FASHION_KEYWORDS = /fashion|clothing|apparel|shopping|store|shop|clothes|style|outfit|wardrobe|accessory|dress|shirt|pants|boutique|streetwear|luxury|minimalist|trang\s?phục|quần\s?áo|thời\s?trang/i;
+    const SOCIAL_MEDIA_DOMAINS = /facebook\.com|instagram\.com|pinterest\.com|tiktok\.com|twitter\.com|x\.com/;
+
     // ==========================================
     // DETECTION LOGIC
     // ==========================================
@@ -412,9 +416,18 @@
         // PRIORITY: Platform/product page detection (language-agnostic)
         if (isEcommerceProductPage()) return true;
 
+        // SOCIAL MEDIA SAFEGUARD:
+        // Facebook/IG/etc. have many fashion keywords but are not fashion shops.
+        // We only return true if we find EXPLICIT fashion signals.
+        const hostname = window.location.hostname;
+        const isSocialMedia = SOCIAL_MEDIA_DOMAINS.test(hostname);
+
         // STEP 1: Check <title>
         const title = document.title || '';
-        if (FASHION_KEYWORDS.test(title)) return true;
+        if (FASHION_KEYWORDS.test(title)) {
+            // On social media, title check is not enough (e.g. "Fashion Group - FB")
+            if (!isSocialMedia) return true;
+        }
 
         // STEP 2: Check <meta name="keywords"> and <meta name="description">
         const metaKeywords = document.querySelector('meta[name="keywords"]');
@@ -434,6 +447,11 @@
         if (PRODUCT_PATH_PATTERNS.test(window.location.pathname)) {
             if (FASHION_KEYWORDS.test(window.location.href)) return true;
         }
+
+        // On social media, stop here if we haven't found a strong signal yet.
+        // We don't want to scan the whole DOM (h1, h2, nav) on FB/IG/TikTok
+        // as it causes many false positives.
+        if (isSocialMedia) return false;
 
         // STEP 5: Check page headings (h1, h2) for fashion keywords
         const headings = document.querySelectorAll('h1, h2');
@@ -586,8 +604,9 @@
         if (currentUrl === lastKnownUrl) return;
         lastKnownUrl = currentUrl;
 
-        // Clear cached result — force re-detection
+        // FIX #9a: Clear both cached flags on SPA navigation
         delete window.__fitlyIsFashionPage;
+        delete window.__fitlyIsProductPage;  // prevent stale product-page flag from persisting across routes
 
         // Delay re-detection — wait for SPA to render new DOM
         setTimeout(() => {
@@ -626,5 +645,36 @@
             onSpaNavigate();
         }
     }, 2000);
+
+    // FIX #9b: MutationObserver — catch dynamically injected product images.
+    // Many SPAs (Shopify, Next.js, ZARA) inject images via JS after navigation.
+    // History API / polling only handles route changes, not in-page lazy injection.
+    const fashionObserver = new MutationObserver((mutations) => {
+        let hasRelevantMutation = false;
+        for (const m of mutations) {
+            if (m.type === 'childList' && m.addedNodes.length > 0) {
+                hasRelevantMutation = true;
+                break;
+            }
+        }
+        if (!hasRelevantMutation) return;
+
+        // Debounce: coalesce rapid injection bursts into a single re-check
+        if (fashionObserver._debounceTimer) return;
+        fashionObserver._debounceTimer = setTimeout(() => {
+            fashionObserver._debounceTimer = null;
+            const result = detectFashionPage();
+            if (result) {
+                requestFashionScriptsInjection();
+                window.dispatchEvent(new CustomEvent('fitly:fashion-detection-ready', {
+                    detail: { isFashion: true }
+                }));
+            }
+        }, 1200);
+    });
+    fashionObserver.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+    });
 
 })();

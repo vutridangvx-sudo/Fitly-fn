@@ -20,6 +20,16 @@ export async function handleFetchImage(data) {
     console.log('[Fitly][DEBUG-FETCH-PROXY] url:', url.substring(0, 120));
     console.log('[Fitly][DEBUG-FETCH-PROXY] sourceUrl:', sourceUrl?.substring(0, 80) || 'NULL');
     try {
+        const guessMimeFromUrl = (candidateUrl) => {
+            const lowerUrl = candidateUrl.toLowerCase();
+            if (lowerUrl.includes('.png')) return 'image/png';
+            if (lowerUrl.includes('.webp')) return 'image/webp';
+            if (lowerUrl.includes('.gif')) return 'image/gif';
+            if (lowerUrl.includes('.svg')) return 'image/svg+xml';
+            if (lowerUrl.includes('.avif')) return 'image/avif';
+            return 'image/jpeg';
+        };
+
         const buildOptions = (includeCredentials = false) => {
             const opts = {
                 headers: {
@@ -48,7 +58,22 @@ export async function handleFetchImage(data) {
             return { success: false, error: `HTTP ${response.status}` };
         }
         const blob = await response.blob();
+        const responseContentType = (response.headers.get('content-type') || '').toLowerCase();
+        const blobContentType = (blob.type || '').toLowerCase();
+        const imageMime = responseContentType.startsWith('image/')
+            ? responseContentType.split(';')[0]
+            : (blobContentType.startsWith('image/') ? blobContentType : '');
+        const likelyBinaryImage = !imageMime
+            && /\.(avif|bmp|gif|heic|heif|ico|jpe?g|jfif|png|svg|webp)(?:$|[?#])/i.test(url)
+            && (!responseContentType || responseContentType.includes('octet-stream'));
+
         console.log('[Fitly][DEBUG-FETCH-PROXY] Blob type:', blob.type, '| size:', blob.size, 'bytes');
+        console.log('[Fitly][DEBUG-FETCH-PROXY] Content-Type:', responseContentType || 'UNKNOWN');
+
+        if (!imageMime && !likelyBinaryImage) {
+            console.error('[Fitly][DEBUG-FETCH-PROXY] ❌ FAILED: Response is not an image');
+            return { success: false, error: `Response is not an image (${responseContentType || blobContentType || 'unknown'})` };
+        }
 
         const arrayBuffer = await blob.arrayBuffer();
         const uint8Array = new Uint8Array(arrayBuffer);
@@ -57,7 +82,7 @@ export async function handleFetchImage(data) {
             binary += String.fromCharCode(uint8Array[i]);
         }
         const base64 = btoa(binary);
-        const mimeType = blob.type || 'image/jpeg';
+        const mimeType = imageMime || guessMimeFromUrl(url);
         const dataUrl = `data:${mimeType};base64,${base64}`;
         console.log('[Fitly][DEBUG-FETCH-PROXY] ✅ SUCCESS: dataUrl length:', dataUrl.length);
         return { success: true, dataUrl };

@@ -33,7 +33,7 @@ const CAROUSEL_ITEMS_PER_PAGE = 4;
 
 function openCompareView() {
     if (state.results.length < 2) {
-        showToast(t('need_two_results') || 'Cần ít nhất 2 kết quả để so sánh', 'warning');
+        showToast(t('need_two_results', window.state?.locale), 'warning');
         return;
     }
 
@@ -115,7 +115,7 @@ function removeCompareSlot(slot) {
     }
     renderCompareSlots();
     renderCompareResultsPicker();
-    showToast(t('slot_cleared') || `Đã xóa outfit ${slot}. Chọn outfit mới bên dưới.`, 'info');
+    showToast(t('slot_cleared', window.state?.locale), 'info');
 }
 
 // ==========================================
@@ -263,7 +263,7 @@ function setupSlotDragDrop() {
 
             renderCompareSlots();
             renderCompareResultsPicker();
-            showToast(t('outfit_assigned') || `Outfit đã gán vào slot ${slotName}`, 'success');
+            showToast(t('outfit_assigned', window.state?.locale), 'success');
         });
     });
 }
@@ -313,7 +313,7 @@ function swapCompareSlots() {
     compareSlotB = temp;
     renderCompareSlots();
     renderCompareResultsPicker();
-    showToast(t('slots_swapped') || 'Đã đổi vị trí', 'success');
+    showToast(t('slots_swapped', window.state?.locale), 'success');
 }
 
 // ==========================================
@@ -325,7 +325,7 @@ function selectCompareWinner(slot) {
     if (!winner) return;
 
     const displayName = winner.name || (t('result_number', { index: winner.id }) || `Outfit #${winner.id}`);
-    showToast(`🏆 ${displayName} ${t('is_your_pick') || 'là lựa chọn của bạn!'}`, 'success');
+    showToast(`🏆 ${displayName} ${t('is_your_pick', window.state?.locale)}`, 'success');
 
     // Highlight winner slot
     const slots = document.querySelectorAll('.compare-slot');
@@ -343,7 +343,7 @@ function selectCompareWinner(slot) {
 
 function openCompareShareSheet() {
     if (!compareSlotA?.imageUrl || !compareSlotB?.imageUrl) {
-        showToast(t('need_both_outfits') || 'Cần chọn cả 2 outfit để chia sẻ', 'warning');
+        showToast(t('need_both_outfits', window.state?.locale), 'warning');
         return;
     }
 
@@ -405,12 +405,12 @@ function closeCompareShareSheet() {
 }
 
 async function handleCompareShare(platform) {
-    showToast(t('generating_share_image') || 'Đang tạo ảnh chia sẻ...', 'info');
+    showToast(t('generating_share_image', window.state?.locale), 'info');
 
     try {
         const blob = await generateCompareCanvasBlob();
         if (!blob) {
-            showToast(t('share_error') || 'Không thể tạo ảnh chia sẻ', 'error');
+            showToast(t('share_error', window.state?.locale), 'error');
             return;
         }
 
@@ -422,7 +422,7 @@ async function handleCompareShare(platform) {
             a.download = `fitly-compare-${Date.now()}.png`;
             a.click();
             URL.revokeObjectURL(url);
-            showToast(t('image_downloaded') || 'Đã tải ảnh!', 'success');
+            showToast(t('image_downloaded', window.state?.locale), 'success');
             closeCompareShareSheet();
             return;
         }
@@ -438,7 +438,7 @@ async function handleCompareShare(platform) {
 
             if (navigator.canShare(shareData)) {
                 await navigator.share(shareData);
-                showToast(t('shared_successfully') || 'Đã chia sẻ!', 'success');
+                showToast(t('shared_successfully', window.state?.locale), 'success');
                 closeCompareShareSheet();
                 return;
             }
@@ -464,11 +464,11 @@ async function handleCompareShare(platform) {
             window.open(socialUrls[platform], '_blank');
         }
 
-        showToast(t('image_downloaded_share') || 'Ảnh đã tải! Đăng lên mạng xã hội để hỏi ý kiến nhé 🎉', 'success');
+        showToast(t('image_downloaded_share', window.state?.locale), 'success');
         closeCompareShareSheet();
     } catch (err) {
         console.error('[Compare] Share error:', err);
-        showToast(t('share_error') || 'Lỗi khi chia sẻ', 'error');
+        showToast(t('share_error', window.state?.locale), 'error');
     }
 }
 
@@ -651,11 +651,11 @@ function setupCompareEvents() {
     // Click placeholder to set active pick slot
     document.getElementById('compare-placeholder-a')?.addEventListener('click', () => {
         activePickSlot = 'A';
-        showToast(t('pick_outfit_for_slot') || 'Chọn outfit cho slot A ở danh sách bên dưới', 'info');
+        showToast(t('pick_outfit_for_slot', window.state?.locale), 'info');
     });
     document.getElementById('compare-placeholder-b')?.addEventListener('click', () => {
         activePickSlot = 'B';
-        showToast(t('pick_outfit_for_slot') || 'Chọn outfit cho slot B ở danh sách bên dưới', 'info');
+        showToast(t('pick_outfit_for_slot', window.state?.locale), 'info');
     });
 
     // Setup carousel swipe

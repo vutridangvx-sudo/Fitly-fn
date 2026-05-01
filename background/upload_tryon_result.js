@@ -15,7 +15,7 @@ import { supabase } from '../extension/config.js';
 import { getAuthToken } from './auth_state_manager.js';
 import { SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { log } from './debug_logger.js';
-import { createThumbnailBase64 } from './image_compressor.js';
+import { createThumbnailBase64, enhanceTryOnResult } from './image_compressor.js';
 
 /**
  * Upload try-on result image to permanent Supabase Storage,
@@ -87,15 +87,16 @@ export async function uploadAndPersistResult({ tryonId, tempUrl }) {
 async function _uploadToStorage(tempUrl, userId, tryonId) {
     try {
         const response = await fetch(tempUrl);
-        const blob = await response.blob();
+        const sourceBlob = await response.blob();
+        const blob = await enhanceTryOnResult(sourceBlob);
 
-        const fileExt = tempUrl.split('.').pop().split('?')[0] || 'jpg';
+        const fileExt = _resolveFileExtension(blob.type, tempUrl);
         const fileName = `${userId}/${tryonId}.${fileExt}`;
 
         const { error: uploadError } = await supabase
             .storage
             .from('tryon-results')
-            .upload(fileName, blob, { contentType: blob.type, upsert: true });
+            .upload(fileName, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
 
         if (uploadError) throw uploadError;
 
@@ -116,6 +117,16 @@ async function _uploadToStorage(tempUrl, userId, tryonId) {
         console.error('[UPLOAD] Error uploading to storage:', error);
         return null;
     }
+}
+
+function _resolveFileExtension(blobType, fallbackUrl) {
+    if (blobType === 'image/png') return 'png';
+    if (blobType === 'image/webp') return 'webp';
+    if (blobType === 'image/jpeg') return 'jpg';
+
+    const rawExt = fallbackUrl?.split('.').pop()?.split('?')[0]?.toLowerCase();
+    if (rawExt) return rawExt;
+    return 'jpg';
 }
 
 /**

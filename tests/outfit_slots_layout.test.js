@@ -29,6 +29,8 @@ function slotMarkup(category, label, icon) {
                 </div>
                 <div class="outfit-slot-filled hidden">
                     <img class="slot-thumb" src="" alt="">
+                    <div class="slot-thumb-stack hidden" aria-hidden="true"></div>
+                    <div class="slot-count-badge hidden" aria-hidden="true"></div>
                     <div class="slot-change-overlay">
                         <span>Đổi</span>
                     </div>
@@ -107,8 +109,9 @@ describe('outfit slots layout regression', () => {
     });
 
     it('keeps all five slots as direct grid children with standalone remove buttons', () => {
-        const dom = new JSDOM(indexHtml);
-        const doc = dom.window.document;
+        // Parse the real index.html into the jsdom document (same origin, no SecurityError)
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(indexHtml, 'text/html');
         const grid = doc.querySelector('#outfit-slots-grid');
         const slots = Array.from(grid.children).filter(el => el.classList.contains('outfit-slot'));
 
@@ -160,6 +163,40 @@ describe('outfit slots layout regression', () => {
         expect(document.getElementById('outfit-slot-count')?.textContent).toBe('1');
     });
 
+    it('renders accessory selections as a stacked slot with a count badge', () => {
+        window.state.selectedItems = [
+            {
+                id: 'acc-1',
+                imageUrl: 'https://example.com/glasses.jpg',
+                name: 'Glasses',
+                category: 'accessories',
+                subCategory: 'eyewear',
+            },
+            {
+                id: 'acc-2',
+                imageUrl: 'https://example.com/watch.jpg',
+                name: 'Watch',
+                category: 'accessories',
+                subCategory: 'watch',
+            },
+        ];
+
+        window.initOutfitSlots();
+
+        const accessorySlot = document.querySelector('.outfit-slot[data-slot-category="accessories"]');
+        const accessoryThumb = accessorySlot?.querySelector('.slot-thumb');
+        const accessoryStack = accessorySlot?.querySelector('.slot-thumb-stack');
+        const accessoryBadge = accessorySlot?.querySelector('.slot-count-badge');
+        const accessoryImages = accessoryStack?.querySelectorAll('img') || [];
+
+        expect(accessoryThumb?.classList.contains('hidden')).toBe(true);
+        expect(accessoryStack?.classList.contains('hidden')).toBe(false);
+        expect(accessoryImages).toHaveLength(2);
+        expect(accessoryBadge?.textContent).toBe('+2');
+        expect(accessoryBadge?.classList.contains('hidden')).toBe(false);
+        expect(document.getElementById('outfit-slot-count')?.textContent).toBe('1');
+    });
+
     it('removes a selected item without opening the dropdown panel', () => {
         window.state.selectedItems = [{
             id: 'top-1',
@@ -184,16 +221,52 @@ describe('outfit slots layout regression', () => {
         expect(window.updateUI).toHaveBeenCalled();
     });
 
-    it('uses the plus icon to open upload instead of the dropdown', () => {
+    it('removes all accessories from the accessory slot while preserving other categories', () => {
+        window.state.selectedItems = [
+            {
+                id: 'top-1',
+                imageUrl: 'https://example.com/top-shirt.jpg',
+                name: 'Blue Shirt',
+                category: 'top',
+                sourceUrl: 'https://example.com/top',
+            },
+            {
+                id: 'acc-1',
+                imageUrl: 'https://example.com/glasses.jpg',
+                name: 'Glasses',
+                category: 'accessories',
+                subCategory: 'eyewear',
+            },
+            {
+                id: 'acc-2',
+                imageUrl: 'https://example.com/watch.jpg',
+                name: 'Watch',
+                category: 'accessories',
+                subCategory: 'watch',
+            },
+        ];
+        window.state.clothingImage = 'https://example.com/top-shirt.jpg';
+        window.state.clothingSourceUrl = 'https://example.com/top';
+
         window.initOutfitSlots();
 
-        const plusIcon = document.querySelector('.outfit-slot[data-slot-category="top"] .slot-plus');
-        plusIcon?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const removeBtn = document.querySelector('.outfit-slot[data-slot-category="accessories"] .slot-remove-btn');
+        removeBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-        expect(window.openUploadClothingModal).toHaveBeenCalledWith({
-            presetCategory: 'top',
-            autoSelectSlot: true,
-        });
-        expect(document.getElementById('slot-dropdown-panel')?.classList.contains('hidden')).toBe(true);
+        expect(window.state.selectedItems).toHaveLength(1);
+        expect(window.state.selectedItems[0].category).toBe('top');
+        expect(window.state.clothingImage).toBe('https://example.com/top-shirt.jpg');
+        expect(document.querySelector('.outfit-slot[data-slot-category="accessories"] .outfit-slot-filled')?.classList.contains('hidden')).toBe(true);
+    });
+
+    it('clicking a slot opens the dropdown panel (slot-plus triggers dropdown, not upload modal directly)', () => {
+        window.initOutfitSlots();
+
+        const slotBtn = document.querySelector('.outfit-slot[data-slot-category="top"] .outfit-slot-btn');
+        slotBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+        // Current design: clicking a slot opens the dropdown — upload modal is accessed inside dropdown
+        expect(document.getElementById('slot-dropdown-panel')?.classList.contains('hidden')).toBe(false);
+        expect(window.openUploadClothingModal).not.toHaveBeenCalled();
     });
 });

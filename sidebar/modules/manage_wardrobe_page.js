@@ -18,19 +18,160 @@ let wardrobeState = {
     category: 'all',
     search: '',
     sort: 'newest',
-    activeTab: 'clothing' // clothing | outfits
+    activeTab: 'clothing', // clothing | outfits | collections
+    ownership: 'all', // all | owned | not_owned
 };
+
+let currentWardrobeContext = null;
+let isWardrobeHeaderCollapsed = false;
 
 // Track visibility state before opening wardrobe
 let wasInlineResultVisible_w = false;
 let wasCreatedOutfitsVisible_w = false;
 
+function getWardrobeOwnershipLabel(ownership) {
+    const labels = {
+        all: t('wardrobe_ownership.all') || 'Tất cả',
+        owned: t('wardrobe_ownership.owned') || 'Đã có',
+        not_owned: t('wardrobe_ownership.not_owned') || 'Muốn mua',
+        tried: t('wardrobe_ownership.tried') || '✅ Đã thử',
+        not_tried: t('wardrobe_ownership.not_tried') || '🆕 Chưa thử',
+    };
+
+    return labels[ownership] || labels.all;
+}
+
+function setWardrobeHeaderCollapsed(collapsed) {
+    const wardrobeSection = document.getElementById('wardrobe-section');
+    if (!wardrobeSection || isWardrobeHeaderCollapsed === collapsed) return;
+
+    isWardrobeHeaderCollapsed = collapsed;
+    wardrobeSection.classList.toggle('is-scrolling-down', collapsed);
+}
+
+function setWardrobeOwnershipMenuOpen(isOpen) {
+    const control = document.getElementById('wardrobe-ownership-control');
+    const menu = document.getElementById('wardrobe-ownership-menu');
+    const button = document.getElementById('wardrobe-ownership-filter-btn');
+    if (!control || !menu || !button) return;
+
+    control.classList.toggle('is-open', isOpen);
+    menu.classList.toggle('hidden', !isOpen);
+    button.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+}
+
+function syncWardrobeOwnershipFilterUi() {
+    const label = document.getElementById('wardrobe-ownership-filter-label');
+    const button = document.getElementById('wardrobe-ownership-filter-btn');
+    const pills = document.querySelectorAll('#wardrobe-ownership-menu .ownership-pill');
+    const selectedOwnership = wardrobeState.ownership || 'all';
+    const selectedLabel = getWardrobeOwnershipLabel(selectedOwnership);
+
+    if (label) {
+        label.textContent = selectedLabel;
+    }
+
+    if (button) {
+        button.classList.toggle('is-active', selectedOwnership !== 'all');
+        button.setAttribute('aria-label', selectedLabel);
+    }
+
+    pills.forEach((pill) => {
+        const isActive = pill.dataset.ownership === selectedOwnership;
+        pill.classList.toggle('active', isActive);
+        pill.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    });
+}
+
+function setupWardrobeOwnershipFilterControl() {
+    const control = document.getElementById('wardrobe-ownership-control');
+    const toggleBtn = document.getElementById('wardrobe-ownership-filter-btn');
+    const menu = document.getElementById('wardrobe-ownership-menu');
+    if (!control || !toggleBtn || !menu) return;
+
+    syncWardrobeOwnershipFilterUi();
+
+    if (control.dataset.bound === 'true') return;
+    control.dataset.bound = 'true';
+
+    toggleBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const shouldOpen = menu.classList.contains('hidden');
+        setWardrobeOwnershipMenuOpen(shouldOpen);
+    });
+
+    const ownershipPills = menu.querySelectorAll('.ownership-pill');
+    ownershipPills.forEach((pill) => {
+        pill.addEventListener('click', () => {
+            wardrobeState.ownership = pill.dataset.ownership || 'all';
+            syncWardrobeOwnershipFilterUi();
+            setWardrobeOwnershipMenuOpen(false);
+            renderWardrobeGrid();
+        });
+    });
+
+    if (!document.documentElement.dataset.wardrobeOwnershipDismissBound) {
+        document.documentElement.dataset.wardrobeOwnershipDismissBound = 'true';
+
+        document.addEventListener('click', (event) => {
+            const currentControl = document.getElementById('wardrobe-ownership-control');
+            if (!currentControl || currentControl.contains(event.target)) return;
+            setWardrobeOwnershipMenuOpen(false);
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                setWardrobeOwnershipMenuOpen(false);
+            }
+        });
+    }
+}
+
+
+
+function refreshWardrobePageI18n() {
+    document.querySelectorAll('.wardrobe-cat-tab').forEach((tab) => {
+        const category = tab.dataset.category;
+        if (!category) return;
+
+        tab.title = t(`wardrobe_tabs.${category}`, { default: category });
+    });
+
+    const toggleHiddenBtn = document.getElementById('toggle-hidden-outfits-btn');
+    if (toggleHiddenBtn) {
+        toggleHiddenBtn.textContent = t('show_hidden_outfits', { default: 'Show hidden' });
+    }
+
+    syncWardrobeOwnershipFilterUi();
+}
+
+function hasWardrobeItemBeenTried(item) {
+    if (typeof window.hasItemBeenTried !== 'function') return false;
+
+    // Wardrobe badges/filters represent whether an item has ever been tried,
+    // not only whether it matches the currently selected model.
+    return window.hasItemBeenTried(item, { modelImage: null });
+}
+
 function initWardrobe() {
     const openBtn = document.getElementById('open-wardrobe-btn');
+    const openQuickBtn = document.getElementById('quick-wardrobe-open-btn');
     const closeBtn = document.getElementById('close-wardrobe-btn');
 
     if (openBtn) openBtn.addEventListener('click', () => openWardrobe());
+    if (openQuickBtn) openQuickBtn.addEventListener('click', () => openWardrobe());
     if (closeBtn) closeBtn.addEventListener('click', closeWardrobe);
+
+    const searchToggleBtn = document.getElementById('wardrobe-search-toggle-btn');
+    const wardrobeTools = document.getElementById('wardrobe-tools');
+    if (searchToggleBtn && wardrobeTools) {
+        searchToggleBtn.addEventListener('click', () => {
+            wardrobeTools.classList.toggle('hidden');
+            if (!wardrobeTools.classList.contains('hidden')) {
+                document.getElementById('wardrobe-search')?.focus();
+            }
+        });
+    }
 
     const searchInput = document.getElementById('wardrobe-search');
     const clearSearchBtn = document.getElementById('wardrobe-search-clear');
@@ -39,9 +180,11 @@ function initWardrobe() {
         searchInput.addEventListener('input', (e) => {
             wardrobeState.search = e.target.value.toLowerCase().trim();
             clearSearchBtn?.classList.toggle('hidden', !wardrobeState.search);
+            // Global search: re-render active tab content
             if (wardrobeState.activeTab === 'clothing') {
                 renderWardrobeGrid();
             }
+            // TODO: Add outfits/collections filtering when their renderers support search
         });
     }
 
@@ -51,6 +194,7 @@ function initWardrobe() {
                 searchInput.value = '';
                 wardrobeState.search = '';
                 clearSearchBtn.classList.add('hidden');
+                // Global clear: re-render active tab content
                 if (wardrobeState.activeTab === 'clothing') {
                     renderWardrobeGrid();
                 }
@@ -67,6 +211,8 @@ function initWardrobe() {
             renderWardrobeGrid();
         });
     });
+
+    setupWardrobeOwnershipFilterControl();
 
     const sortBtn = document.getElementById('wardrobe-sort-btn');
     if (sortBtn) {
@@ -87,6 +233,50 @@ function initWardrobe() {
     initWardrobeTabs();
 
     setupWardrobeGridDelegation();
+
+    // Init collections events (Phase 2)
+    initCollectionsEvents();
+
+    // Setup Smart Header hide on scroll down
+    setupWardrobeSmartHeader();
+}
+
+/**
+ * Smart Header: Hide top header rows when scrolling down
+ */
+function setupWardrobeSmartHeader() {
+    const scrollContainers = [
+        document.getElementById('wardrobe-grid'),
+        document.querySelector('.ao-grid-scroll'),
+        document.getElementById('collections-grid')
+    ];
+    const lastScrollMap = new WeakMap();
+    const collapseThreshold = 88;
+    const expandThreshold = 24;
+    
+    scrollContainers.forEach(container => {
+        if (!container) return;
+
+        if (container.dataset.smartHeaderBound === 'true') return;
+        container.dataset.smartHeaderBound = 'true';
+        lastScrollMap.set(container, container.scrollTop || 0);
+        
+        container.addEventListener('scroll', () => {
+            const currentScrollY = container.scrollTop || 0;
+            const lastScrollY = lastScrollMap.get(container) || 0;
+            const delta = currentScrollY - lastScrollY;
+
+            if (!isWardrobeHeaderCollapsed) {
+                if (currentScrollY > collapseThreshold && delta > 6) {
+                    setWardrobeHeaderCollapsed(true);
+                }
+            } else if (currentScrollY <= expandThreshold || delta < -10) {
+                setWardrobeHeaderCollapsed(false);
+            }
+
+            lastScrollMap.set(container, currentScrollY);
+        }, { passive: true });
+    });
 }
 
 /**
@@ -130,6 +320,7 @@ function initOutfitSubFilters() {
  */
 async function switchWardrobeTab(tab) {
     wardrobeState.activeTab = tab;
+    setWardrobeOwnershipMenuOpen(false);
 
     // Update segmented control UI
     const tabs = document.querySelectorAll('.wardrobe-seg-btn');
@@ -139,32 +330,45 @@ async function switchWardrobeTab(tab) {
 
     const wardrobeGrid = document.getElementById('wardrobe-grid');
     const outfitsContainer = document.getElementById('wardrobe-outfits-container');
-    const categoryTabs = document.getElementById('wardrobe-categories');
-    const wardrobeTools = document.getElementById('wardrobe-tools');
+    const collectionsContainer = document.getElementById('wardrobe-collections-container');
     const emptyState = document.getElementById('wardrobe-empty');
     const uploadBtn = document.getElementById('wardrobe-upload-btn');
+    const clothingFilters = document.getElementById('wardrobe-clothing-filters');
+
+    // Search, filter, and sort are ALWAYS visible (global controls)
 
     if (tab === 'clothing') {
-        // Show clothing grid + category tabs + search/sort
+        // Show clothing grid
         wardrobeGrid?.classList.remove('hidden');
+        clothingFilters?.classList.remove('hidden');
         outfitsContainer?.classList.add('hidden');
-        categoryTabs?.classList.remove('hidden');
-        wardrobeTools?.classList.remove('hidden');
         emptyState?.classList.add('hidden');
         if (uploadBtn) uploadBtn.style.display = '';
+        collectionsContainer?.classList.add('hidden');
 
         await loadRecentClothing();
+        syncWardrobeOwnershipFilterUi();
         const countEl = document.getElementById('wardrobe-total-count');
         if (countEl) countEl.textContent = t('wardrobe_item_count', { count: state.recentClothing.length });
         renderWardrobeGrid();
-    } else {
-        // Show outfits grid, hide clothing-specific UI
+    } else if (tab === 'collections') {
+        // Show collections, hide others
         wardrobeGrid?.classList.add('hidden');
-        outfitsContainer?.classList.remove('hidden');
-        categoryTabs?.classList.add('hidden');
-        wardrobeTools?.classList.add('hidden');
+        clothingFilters?.classList.add('hidden');
+        outfitsContainer?.classList.add('hidden');
         emptyState?.classList.add('hidden');
         if (uploadBtn) uploadBtn.style.display = 'none';
+        collectionsContainer?.classList.remove('hidden');
+
+        await renderCollectionsGrid();
+    } else {
+        // Show outfits grid
+        wardrobeGrid?.classList.add('hidden');
+        clothingFilters?.classList.add('hidden');
+        outfitsContainer?.classList.remove('hidden');
+        emptyState?.classList.add('hidden');
+        if (uploadBtn) uploadBtn.style.display = 'none';
+        collectionsContainer?.classList.add('hidden');
 
         // Reset sub-filter pills to "Tất cả"
         const pills = document.querySelectorAll('.ao-stat-item');
@@ -183,6 +387,8 @@ async function switchWardrobeTab(tab) {
 async function openWardrobe(tab) {
     const mainContent = document.getElementById('main-content');
     const wardrobeSection = document.getElementById('wardrobe-section');
+    setWardrobeHeaderCollapsed(false);
+    setWardrobeOwnershipMenuOpen(false);
 
     // Save visibility state before hiding
     const inlineResultEl = document.getElementById('inline-result-section');
@@ -210,6 +416,9 @@ async function openWardrobe(tab) {
 function closeWardrobe() {
     const mainContent = document.getElementById('main-content');
     const wardrobeSection = document.getElementById('wardrobe-section');
+    hideWardrobeContextMenu();
+    setWardrobeHeaderCollapsed(false);
+    setWardrobeOwnershipMenuOpen(false);
     if (wardrobeSection) wardrobeSection.classList.add('hidden');
     if (mainContent) mainContent.classList.remove('hidden');
 
@@ -230,11 +439,7 @@ function renderQuickWardrobeCarousel() {
     const carouselContainer = document.getElementById('quick-wardrobe-carousel');
     if (!carouselContainer) return;
 
-    // Unhide parent container (hidden on logout)
-    const parentContainer = carouselContainer.closest('.quick-wardrobe-carousel-container');
-    if (parentContainer) parentContainer.classList.remove('hidden');
-
-    // STEP 1: Filter ALL items, only exclude hidden ones
+    // [Domain:UI] STEP 1: Filter ALL items, only exclude hidden ones
     const visibleItems = state.recentClothing.filter(item => {
         const itemKey = item.id || item.imageUrl;
         const isHidden = typeof hiddenClothingIds !== 'undefined'
@@ -246,19 +451,31 @@ function renderQuickWardrobeCarousel() {
     // STEP 2: Show up to 20 most recent items
     const displayItems = visibleItems.slice(0, 20);
 
+    // Resolve parent — prefer the new standalone section id, fallback to closest()
+    const standaloneSection = document.getElementById('quick-wardrobe-section');
+    const parentContainer = standaloneSection || carouselContainer.closest('.quick-wardrobe-carousel-container');
+
     if (displayItems.length === 0) {
-        carouselContainer.innerHTML = `<span style="font-size: 11px; color: var(--color-foreground-muted); padding: 8px;">${t('item_history_empty', { default: 'Chưa có item nào' })}</span>`;
+        // Hide the section entirely when empty — no empty-state noise
+        if (parentContainer) parentContainer.classList.add('hidden');
+        carouselContainer.innerHTML = '';
         return;
     }
+
+    // Unhide section when there are items to show
+    if (parentContainer) parentContainer.classList.remove('hidden');
 
     // STEP 3: Render each item with delete button + optional save button
     carouselContainer.innerHTML = displayItems.map(item => {
         const isSelected = state.selectedItems.some(i => i.imageUrl === item.imageUrl);
         const itemKey = item.id || item.imageUrl;
         const isSaved = item.saved === true;
+        const cacheKey = item.cachedKey || item.id || '';
+        const wasTried = hasWardrobeItemBeenTried(item);
         return `
-            <div class="quick-carousel-item ${isSelected ? 'selected' : ''}" data-item-key="${itemKey}" data-url="${item.imageUrl}" data-source-url="${item.sourceUrl || ''}" data-saved="${isSaved}" style="flex: 0 0 60px; height: 80px; border-radius: 8px; overflow: hidden; position: relative; cursor: pointer; border: 2px solid ${isSelected ? 'var(--color-primary)' : 'transparent'};">
-                <img src="${item.imageUrl}" alt="${item.name || 'Item'}" style="width: 100%; height: 100%; object-fit: cover;" loading="lazy">
+            <div class="quick-carousel-item ${isSelected ? 'selected' : ''} ${wasTried ? 'was-tried' : ''}" data-item-key="${itemKey}" data-item-id="${item.id || ''}" data-url="${item.imageUrl}" data-source-url="${item.sourceUrl || ''}" data-saved="${isSaved}" style="flex: 0 0 60px; height: 80px; border-radius: 8px; overflow: hidden; position: relative; cursor: pointer; border: 2px solid ${isSelected ? 'var(--color-primary)' : 'transparent'};">
+                <img src="${(item.imageUrl && item.imageUrl.startsWith('data:image/') && item.imageUrl.endsWith('...')) ? '' : item.imageUrl}" alt="${item.name || 'Item'}" style="width: 100%; height: 100%; object-fit: cover;" loading="lazy" data-item-id="${item.id || ''}" data-cache-key="${cacheKey}" referrerpolicy="no-referrer" data-original-url="${item.originalUrl || ''}" data-source-url="${item.sourceUrl || ''}">
+                ${wasTried ? `<button type="button" class="quick-carousel-history-btn" data-action="history-detail" title="${t('clothing_history.view_try_history', { default: 'Xem chi tiết lịch sử thử' })}"><span class="material-symbols-outlined" style="font-size:12px;">history</span></button>` : ''}
                 ${!isSaved ? `<button class="quick-carousel-save-btn" data-url="${item.imageUrl}" title="${t('clothing_history.save_to_collection', { default: 'Lưu vào tủ đồ' })}" style="position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.55); border: none; color: #ff6b6b; font-size: 11px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; z-index: 2; opacity: 0; transition: opacity 0.15s ease;">♥</button>` : ''}
                 <button class="quick-carousel-delete-btn" data-item-key="${itemKey}" data-url="${item.imageUrl}" title="${t('delete', { default: 'Xoá' })}" style="position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.55); border: none; color: white; font-size: 11px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; z-index: 2; opacity: 0; transition: opacity 0.15s ease;">
                     <span class="material-symbols-outlined" style="font-size: 13px;">close</span>
@@ -267,10 +484,67 @@ function renderQuickWardrobeCarousel() {
         `;
     }).join('');
 
+    // STEP 3.5: Attach image error handlers — fall back to cached image or hide broken items
+    carouselContainer.querySelectorAll('.quick-carousel-item img').forEach(img => {
+        img.addEventListener('error', async function () {
+            const parent = this.closest('.quick-carousel-item');
+            const clothingId = this.dataset.itemId || parent?.dataset?.itemId || '';
+
+            if (clothingId && !this.dataset.thumbnailTried) {
+                this.dataset.thumbnailTried = 'true';
+                try {
+                    const thumbStore = await chrome.storage.local.get('clothing_thumbnails');
+                    const thumb = thumbStore.clothing_thumbnails?.[clothingId];
+                    if (thumb && this.src !== thumb) {
+                        this.style.display = '';
+                        this.style.opacity = '1';
+                        this.src = thumb;
+                        return;
+                    }
+                } catch (_thumbErr) {
+                    // best-effort
+                }
+            }
+
+            const cacheKey = this.dataset.cacheKey;
+            if (cacheKey && typeof loadCachedFallback === 'function' && !this.dataset.idbTried) {
+                this.dataset.idbTried = 'true';
+                await loadCachedFallback(this, cacheKey);
+
+                if (this.src && this.style.display !== 'none') {
+                    return;
+                }
+            }
+
+            const sourceUrl = this.dataset.sourceUrl || parent?.dataset?.sourceUrl || null;
+            const fallbackUrl = this.dataset.originalUrl || parent?.dataset?.url || this.src || '';
+            if (fallbackUrl && fallbackUrl.startsWith('http') && !this.dataset.retried && typeof fetchImageViaBackground === 'function') {
+                this.dataset.retried = 'true';
+                try {
+                    const dataUrl = await fetchImageViaBackground(fallbackUrl, sourceUrl);
+                    if (dataUrl) {
+                        this.style.display = '';
+                        this.style.opacity = '1';
+                        this.src = dataUrl;
+                        return;
+                    }
+                } catch (_backgroundErr) {
+                    // best-effort
+                }
+            }
+
+            if (parent) {
+                parent.title = t('image_unavailable', { default: 'Ảnh tạm thời không tải được' });
+                parent.style.opacity = '0.5';
+            }
+        }, { once: false });
+    });
+
     // STEP 4: Attach click listeners — select, delete, or save
     carouselContainer.querySelectorAll('.quick-carousel-item').forEach((itemEl, idx) => {
         const deleteBtn = itemEl.querySelector('.quick-carousel-delete-btn');
         const saveBtn = itemEl.querySelector('.quick-carousel-save-btn');
+        const historyBtn = itemEl.querySelector('.quick-carousel-history-btn');
 
         // Show/hide action buttons on hover
         itemEl.addEventListener('mouseenter', () => {
@@ -307,6 +581,15 @@ function renderQuickWardrobeCarousel() {
             });
         }
 
+        if (historyBtn) {
+            historyBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (typeof window.openClothingItemHistoryDetail === 'function') {
+                    await window.openClothingItemHistoryDetail(displayItems[idx]);
+                }
+            });
+        }
+
         // Click item — select for try-on
         itemEl.addEventListener('click', () => {
             const item = displayItems[idx];
@@ -315,9 +598,13 @@ function renderQuickWardrobeCarousel() {
             state.selectedItems = [{
                 id: item.id || `item-${Date.now()}`,
                 imageUrl: item.imageUrl,
+                originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
+                _originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
                 name: item.name,
                 category: item.category || 'top',
-                sourceUrl: item.sourceUrl
+                sourceUrl: item.sourceUrl,
+                subCategory: item.subCategory || item.sub_category || undefined,
+                sub_category: item.subCategory || item.sub_category || undefined,
             }];
             updateUI();
 
@@ -328,6 +615,10 @@ function renderQuickWardrobeCarousel() {
             });
             itemEl.style.border = '2px solid var(--color-primary)';
             itemEl.classList.add('selected');
+            
+            // XÓA ẢNH RESULT VÀ CUỘN LÊN TOP ĐỂ USER THẤY QUẦN ÁO ĐÃ CHỌN
+            if (typeof clearInlineResult === 'function') clearInlineResult();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
 
             if (state.modelImage && state.gemsBalance >= (window.GEM_COST_STANDARD || 5)) {
                 showToast(t('press_t_to_try') || 'Nhấn T hoặc nút Thử đồ để xem kết quả', 'info');
@@ -340,6 +631,9 @@ function renderWardrobeGrid() {
     const grid = document.getElementById('wardrobe-grid');
     const emptyState = document.getElementById('wardrobe-empty');
     if (!grid) return;
+    refreshWardrobePageI18n();
+    syncWardrobeOwnershipFilterUi();
+    hideWardrobeContextMenu();
 
     let filteredItems = state.recentClothing.filter(item => {
         if (wardrobeState.search) {
@@ -348,16 +642,56 @@ function renderWardrobeGrid() {
             if (!name.includes(wardrobeState.search) && !source.includes(wardrobeState.search)) return false;
         }
         if (wardrobeState.category !== 'all') {
-            if (item.category && item.category !== wardrobeState.category) return false;
+            // Items without category should be excluded from specific category filters
+            if (!item.category || item.category !== wardrobeState.category) return false;
+        }
+        // Ownership filter
+        if (wardrobeState.ownership === 'owned') {
+            if (!item.is_owned) return false;
+        } else if (wardrobeState.ownership === 'not_owned') {
+            if (item.is_owned) return false;
+        } else if (wardrobeState.ownership === 'tried') {
+            if (!hasWardrobeItemBeenTried(item)) return false;
+        } else if (wardrobeState.ownership === 'not_tried') {
+            if (hasWardrobeItemBeenTried(item)) return false;
         }
         return true;
     });
 
     filteredItems.sort((a, b) => {
+        // Favorites always on top
+        if (a.is_favorite && !b.is_favorite) return -1;
+        if (!a.is_favorite && b.is_favorite) return 1;
+
         const timeA = a.createdAt ? new Date(a.createdAt).getTime() : (parseInt(a.id) || 0);
         const timeB = b.createdAt ? new Date(b.createdAt).getTime() : (parseInt(b.id) || 0);
         return wardrobeState.sort === 'newest' ? timeB - timeA : timeA - timeB;
     });
+
+    // SAFETY NET: Final dedup before rendering — catch any duplicates from merge layers
+    {
+        const seenIds = new Set();
+        const seenUrls = new Set();
+        filteredItems = filteredItems.filter(item => {
+            const itemId = item.id || '';
+            const itemUrl = item.imageUrl || '';
+            const origUrl = item.originalUrl || '';
+            const srcUrl = item.sourceUrl || '';
+            // Dedup by ID (strongest signal — same DB record)
+            if (itemId && seenIds.has(itemId)) return false;
+            // Dedup by imageUrl (same visual content)
+            if (itemUrl && seenUrls.has(itemUrl)) return false;
+            // Dedup by originalUrl (same source image, different storage URL)
+            if (origUrl && origUrl.startsWith('http') && seenUrls.has(origUrl)) return false;
+            // Dedup by sourceUrl (same product page = same item)
+            if (srcUrl && srcUrl.startsWith('http') && seenUrls.has(srcUrl)) return false;
+            if (itemId) seenIds.add(itemId);
+            if (itemUrl) seenUrls.add(itemUrl);
+            if (origUrl) seenUrls.add(origUrl);
+            if (srcUrl && srcUrl.startsWith('http')) seenUrls.add(srcUrl);
+            return true;
+        });
+    }
 
     const countEl = document.getElementById('wardrobe-total-count');
     if (countEl) countEl.textContent = t('wardrobe_item_count', { count: filteredItems.length });
@@ -381,37 +715,126 @@ function renderWardrobeGrid() {
             ? hiddenClothingIds.has(itemKey)
             : false;
 
-        // Không render nếu là sample item bị xóa
-        if (item.isSample && isHidden) return '';
+        // Bỏ render hoàn toàn nếu item đã bị ẩn (do xoá mẫu)
+        if (isHidden) return '';
 
         const isSample = item.isSample;
+        const favoriteTitle = item.is_favorite
+            ? t('wardrobe_page.favorite_remove', { default: t('unfavorite', { default: 'Remove favorite' }) })
+            : t('wardrobe_page.favorite_add', { default: t('favorite', { default: 'Favorite' }) });
+        const renameHint = t('wardrobe_page.rename_hint', { default: 'Click to rename' });
+        const addToCollectionTitle = t('add_to_collection', { default: 'Add to collection' });
+        const sampleBadgeText = t('sample_badge', { default: 'Sample' });
+        const triedBadgeText = t('tried_badge', { default: 'Tried' });
+        const wasTried = hasWardrobeItemBeenTried(item);
 
         return `
-            <div class="clothing-history-item ${isSelected ? 'selected' : ''} ${isHidden ? 'item-hidden' : ''}" title="${isHidden ? 'Đang ẩn - Click 👁 để hiện lại' : (isSelected ? t('currently_selected') : t('clothing_history.select_tooltip'))}">
-                <img src="${item.imageUrl}" alt="Clothing" loading="lazy" data-cache-key="${item.cachedKey || item.id || ''}">
-                <div class="thumbnail-overlay">
-                    <span class="thumbnail-label">${poseLabel}</span>
-                    ${isSample ? `<span class="clothing-badge sample-badge" style="background:var(--color-primary); color:white; padding:2px 4px; border-radius:4px; font-size:10px; margin-left:4px; line-height:1;">Mẫu</span>` : ''}
+            <div class="clothing-history-item ${isSelected ? 'selected' : ''} ${wasTried ? 'was-tried' : ''}" title="${isSelected ? t('currently_selected') : t('clothing_history.select_tooltip')}" data-item-id="${item.id || ''}">
+                <img src="${(item.imageUrl && item.imageUrl.startsWith('data:image/') && item.imageUrl.endsWith('...')) ? '' : item.imageUrl}" alt="${item.name || t('clothing', { default: 'Clothing' })}" loading="lazy" referrerpolicy="no-referrer" data-cache-key="${item.cachedKey || item.id || ''}" data-source-url="${item.sourceUrl || ''}" data-original-url="${item.originalUrl || ''}">
+                
+                <button class="clothing-fav-btn ${item.is_favorite ? 'favorited' : ''}" data-action="toggle-fav" data-item-id="${item.id || ''}" title="${favoriteTitle}">
+                    <span class="material-symbols-outlined">${item.is_favorite ? 'favorite' : 'favorite_border'}</span>
+                </button>
+
+                <div class="clothing-item-header">
+                    ${item.category ? `<span class="category-pill">${getCategoryLabel(item.category)}</span>` : ''}
+                    ${isSample ? `<span class="sample-pill">${sampleBadgeText}</span>` : ''}
+                    ${wasTried ? `<span class="tried-pill"><span class="material-symbols-outlined" style="font-size:11px;vertical-align:middle;margin-right:1px;">check_circle</span>${triedBadgeText}</span>` : ''}
                 </div>
+
+                <button class="clothing-ownership-toggle ${item.is_owned ? 'is-owned' : 'is-wishlist'}" data-action="toggle-ownership" data-item-id="${item.id || ''}" title="${item.is_owned ? t('wardrobe_ownership.owned') : t('wardrobe_ownership.not_owned')}">
+                    <span class="material-symbols-outlined">${item.is_owned ? 'check_circle' : 'shopping_bag'}</span>
+                </button>
+
+                <div class="clothing-item-center-action">
+                    ${(() => {
+                        const wasTried = hasWardrobeItemBeenTried(item);
+                        const tryIcon = wasTried ? 'replay' : 'auto_fix_high';
+                        const tryLabel = wasTried
+                            ? t('try_on_button.try_again', { default: 'Try Again' })
+                            : t('try_on_button.try_now', { default: 'Try On Now' });
+                        return `<button class="clothing-try-btn ${wasTried ? 'was-tried' : ''}" data-action="quick-try" data-url="${item.imageUrl}" data-source-url="${item.sourceUrl || ''}" data-item-id="${item.id || ''}">
+                            <span class="material-symbols-outlined">${tryIcon}</span> ${tryLabel}
+                        </button>`;
+                    })()}
+                </div>
+
+                <div class="thumbnail-overlay">
+                    <span class="thumbnail-label" data-action="edit-name" data-item-id="${item.id || ''}" title="${renameHint}">${item.name || t('clothing')}</span>
+                </div>
+
                 <div class="clothing-item-actions">
-                    ${!isHidden ? `<button class="clothing-action-btn" data-action="quick-try" data-url="${item.imageUrl}" data-source-url="${item.sourceUrl || ''}" data-item-id="${item.id || ''}" title="${t('try_on_button.try_now')}">
-                        <span class="material-symbols-outlined">auto_fix_high</span>
+                    <button class="clothing-action-btn" data-action="add-to-collection" data-item-id="${item.id}" title="${addToCollectionTitle}">
+                        <span class="material-symbols-outlined">library_add</span>
+                    </button>
+                    <button class="clothing-action-btn" data-action="search-similar" data-item-id="${item.id || ''}" data-url="${item.imageUrl}" title="${t('smart_search.find_similar_tooltip') || 'Find similar on Google Shopping'}">
+                        <span class="material-symbols-outlined">search</span>
+                    </button>
+                    ${wasTried ? `
+                    <button class="clothing-action-btn" data-action="history-detail" data-item-id="${item.id || ''}" title="${t('clothing_history.view_try_history', { default: 'Xem chi tiết lịch sử thử' })}">
+                        <span class="material-symbols-outlined">history</span>
                     </button>` : ''}
-                    <button class="clothing-action-btn hide-btn" data-action="hide" data-item-id="${item.id || ''}" data-url="${item.imageUrl}" title="${isHidden ? 'Hiện item' : 'Ẩn item'}">${isHidden ? '👁' : '🙈'}</button>
-                    ${hasSourceUrl && !isHidden ? `<button class="clothing-action-btn" data-action="visit" data-source-url="${item.sourceUrl}" title="${t('open_product')}">🛒</button>` : ''}
-                    <button class="clothing-action-btn delete-btn" data-action="delete" data-item-id="${item.id}" data-url="${item.imageUrl}" title="${t('delete')}">×</button>
+                    ${hasSourceUrl ? `
+                    <button class="clothing-action-btn" data-action="visit" data-source-url="${item.sourceUrl}" title="${t('open_product')}">
+                        <span class="material-symbols-outlined">open_in_new</span>
+                    </button>` : ''}
+                    <button class="clothing-action-btn delete-btn" data-action="delete" data-item-id="${item.id || ''}" data-url="${item.imageUrl}" title="${t('delete') || 'Xóa'}">
+                        <span class="material-symbols-outlined">delete</span>
+                    </button>
                 </div>
             </div>
         `;
     }).join('');
 
     grid.querySelectorAll('img[data-cache-key]').forEach(img => {
-        img.addEventListener('error', function () {
+        img.addEventListener('error', async function () {
+            const clothingId = this.closest('.clothing-history-item')?.dataset?.itemId;
+
+            // Retry 1: Thử load thumbnail từ chrome.storage
+            if (clothingId && !this.dataset.thumbnailTried) {
+                this.dataset.thumbnailTried = 'true';
+                try {
+                    const thumbStore = await chrome.storage.local.get('clothing_thumbnails');
+                    const thumb = thumbStore.clothing_thumbnails?.[clothingId];
+                    if (thumb && this.src !== thumb) {
+                        this.src = thumb;
+                        return;
+                    }
+                } catch (_thumbErr) { /* best-effort */ }
+            }
+
             const cacheKey = this.dataset.cacheKey;
-            if (cacheKey && typeof loadCachedFallback === 'function') {
+            // Retry 2: thử load qua cache IndexedDB
+            if (cacheKey && typeof loadCachedFallback === 'function' && !this.dataset.idbTried) {
+                this.dataset.idbTried = 'true';
                 loadCachedFallback(this, cacheKey);
             }
-        }, { once: true });
+            // Retry 3: thử fetch qua background service worker (bypass CORS)
+            else if (!this.dataset.retried && this.src && this.src.startsWith('http')) {
+                this.dataset.retried = 'true';
+                if (typeof fetchImageViaBackground === 'function') {
+                    fetchImageViaBackground(this.src, this.dataset.sourceUrl || null).then(dataUrl => {
+                        if (dataUrl) {
+                            this.src = dataUrl;
+                            this.style.opacity = '1';
+                        }
+                    }).catch(() => { });
+                }
+            }
+            // Retry 3b: src is empty/broken → try originalUrl or sourceUrl via background
+            else if (!this.dataset.originalTried) {
+                this.dataset.originalTried = 'true';
+                const origUrl = this.dataset.originalUrl || this.dataset.sourceUrl || '';
+                if (origUrl && origUrl.startsWith('http') && typeof fetchImageViaBackground === 'function') {
+                    fetchImageViaBackground(origUrl, this.dataset.sourceUrl || null).then(dataUrl => {
+                        if (dataUrl) {
+                            this.src = dataUrl;
+                            this.style.opacity = '1';
+                        }
+                    }).catch(() => { });
+                }
+            }
+        }, { once: false });
     });
 }
 
@@ -420,7 +843,7 @@ function setupWardrobeGridDelegation() {
     if (!grid) return;
 
     grid.addEventListener('click', async (e) => {
-        const actionBtn = e.target.closest('.clothing-action-btn[data-action]');
+        const actionBtn = e.target.closest('.clothing-action-btn[data-action], .clothing-try-btn[data-action], .clothing-fav-btn[data-action], .clothing-ownership-toggle[data-action]');
         if (actionBtn) {
             e.stopPropagation();
             const action = actionBtn.dataset.action;
@@ -428,45 +851,387 @@ function setupWardrobeGridDelegation() {
             const sourceUrl = actionBtn.dataset.sourceUrl;
             const itemId = actionBtn.dataset.itemId;
 
-            if (action === 'hide') {
-                if (window.toggleHideClothingItem) {
-                    await toggleHideClothingItem(itemId, url);
-                }
-            } else if (action === 'quick-try') {
+            if (action === 'quick-try') {
+                // Look up item to pass correct category (not state.selectedCategory default)
+                const wardrobeItem = itemId ? state.recentClothing.find(i => i.id === itemId) : null;
                 closeWardrobe();
-                await quickTryClothing(url, sourceUrl);
+                await quickTryClothing(url, sourceUrl, {
+                    category: wardrobeItem?.category || undefined,
+                    itemId: wardrobeItem?.id || itemId || undefined,
+                    name: wardrobeItem?.name || undefined,
+                    originalUrl: wardrobeItem?.originalUrl || wardrobeItem?.original_image_url || url,
+                    subCategory: wardrobeItem?.subCategory || wardrobeItem?.sub_category || undefined,
+                });
+
+            } else if (action === 'toggle-fav') {
+                const itemId = actionBtn.dataset.itemId;
+                if (itemId && itemId !== 'undefined') {
+                    const res = await chrome.runtime.sendMessage({ type: 'TOGGLE_WARDROBE_FAVORITE', data: { itemId } });
+                    if (res?.success) {
+                        // Update local state
+                        const localItem = state.recentClothing.find(i => i.id === itemId);
+                        if (localItem) localItem.is_favorite = res.is_favorite;
+                        renderWardrobeGrid();
+                    }
+                }
+            } else if (action === 'edit-name') {
+                const itemId = actionBtn.dataset.itemId;
+                const card = actionBtn.closest('.clothing-history-item');
+                if (itemId && itemId !== 'undefined' && card) {
+                    _startInlineEdit(card, itemId, actionBtn.textContent.trim());
+                }
+            } else if (action === 'search-similar') {
+                const itemToSearch = state.recentClothing.find(i => i.id === itemId || i.imageUrl === url);
+                searchSimilarOnGoogle(itemToSearch || { imageUrl: url });
+            } else if (action === 'history-detail') {
+                const itemToInspect = state.recentClothing.find(i => i.id === itemId || i.imageUrl === url);
+                if (itemToInspect && typeof window.openClothingItemHistoryDetail === 'function') {
+                    await window.openClothingItemHistoryDetail(itemToInspect);
+                }
             } else if (action === 'visit' && sourceUrl) {
                 openProductPage(sourceUrl);
+            } else if (action === 'add-to-collection') {
+                if (typeof showCollectionPicker === 'function') {
+                    showCollectionPicker(itemId, 'clothing');
+                }
             } else if (action === 'delete') {
-                await deleteClothingFromWardrobe(itemId, url);
+                await deleteClothingFromWardrobe(itemId, actionBtn.dataset.url || url);
+            } else if (action === 'toggle-ownership') {
+                await toggleWardrobeOwnership(itemId);
             }
             return;
         }
 
         const card = e.target.closest('.clothing-history-item');
         if (!card) return;
-        // Block click-to-select on hidden items
-        if (card.classList.contains('item-hidden')) return;
-        const img = card.querySelector('img');
-        if (img) {
-            const item = state.recentClothing.find(i => i.imageUrl === img.getAttribute('src'));
-            if (item) {
-                toggleClothingSelection({
-                    id: item.id || `item-${Date.now()}`,
-                    imageUrl: item.imageUrl,
-                    name: item.name,
-                    category: item.category || 'top',
-                    sourceUrl: item.sourceUrl
-                });
-                renderWardrobeGrid();
+        
+        // STEP 1: Find item by data-item-id (reliable — not affected by CORS proxy or cache fallback)
+        const cardItemId = card.dataset.itemId;
+        let item = null;
+        if (cardItemId) {
+            item = state.recentClothing.find(i => i.id === cardItemId);
+        }
+        // STEP 2: Fallback — find by img src (may fail if src was changed by CORS proxy)
+        if (!item) {
+            const img = card.querySelector('img');
+            if (img) {
+                const imgSrc = img.getAttribute('src');
+                item = state.recentClothing.find(i => i.imageUrl === imgSrc);
             }
+        }
+        if (item) {
+            toggleClothingSelection({
+                id: item.id || `item-${Date.now()}`,
+                imageUrl: item.imageUrl,
+                originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
+                _originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
+                name: item.name,
+                category: item.category || 'top',
+                sourceUrl: item.sourceUrl,
+                subCategory: item.subCategory || item.sub_category || undefined,
+                sub_category: item.subCategory || item.sub_category || undefined,
+            });
+            renderWardrobeGrid();
         }
     });
 }
 
 async function quickTryClothingFromWardrobe(url, source, id) {
+    const wardrobeItem = id ? state.recentClothing.find(i => i.id === id) : null;
     closeWardrobe();
-    await quickTryClothing(url, source);
+    await quickTryClothing(url, source, {
+        category: wardrobeItem?.category || undefined,
+        itemId: wardrobeItem?.id || id || undefined,
+        name: wardrobeItem?.name || undefined,
+        originalUrl: wardrobeItem?.originalUrl || wardrobeItem?.original_image_url || url,
+        subCategory: wardrobeItem?.subCategory || wardrobeItem?.sub_category || undefined,
+    });
+}
+
+/**
+ * Smart Search: Find similar products using Google Lens (image-based) or Google Shopping (text fallback).
+ * Primary: Google Lens — uses the product image for visual search (most accurate).
+ * Fallback: Google Shopping text search — only when no usable HTTP image URL is available.
+ * Zero API cost — leverages Google's own search infrastructure.
+ *
+ * @param {Object} item - Wardrobe item with imageUrl, originalUrl, category, name, subCategory, etc.
+ */
+function searchSimilarOnGoogle(item) {
+    if (!item) return;
+
+    // STEP 1: Resolve the best public image URL for Google Lens
+    // Priority: originalUrl (full-res from CDN) → imageUrl (only if public HTTP)
+    // Skips: sourceUrl (product page), Supabase Storage URLs (private), data:/blob: URIs
+    const imageUrl = _resolveSearchableImageUrl(item);
+
+    // STEP 2: If we have a usable HTTP image URL → use Google Lens (visual search)
+    if (imageUrl) {
+        const lensUrl = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
+
+        if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+            chrome.tabs.create({ url: lensUrl });
+        } else {
+            window.open(lensUrl, '_blank', 'noopener,noreferrer');
+        }
+
+        showToast(t('smart_search.visual_search') || '🔍 Visual Search via Google Lens', 'info');
+        return;
+    }
+
+    // STEP 3: Fallback — text-based Google Shopping search (for local uploads without HTTP URL)
+    const query = _buildTextSearchQuery(item);
+    const googleShoppingUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&tbm=shop`;
+
+    if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+        chrome.tabs.create({ url: googleShoppingUrl });
+    } else {
+        window.open(googleShoppingUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    showToast(t('smart_search.find_similar') || 'Find Similar', 'info');
+}
+
+/**
+ * Resolve the best HTTP image URL for Google Lens search.
+ * Filters out data: URIs, blob: URIs, Supabase private storage URLs,
+ * and product page URLs — only returns publicly accessible direct image URLs.
+ *
+ * @param {Object} item - Wardrobe item
+ * @returns {string|null} - Usable HTTP(S) image URL, or null
+ */
+function _resolveSearchableImageUrl(item) {
+    // Priority order: original source image → stored image
+    // NOTE: sourceUrl is a PRODUCT PAGE URL (e.g. shopee.vn/product/...), NOT an image URL.
+    //       Google Lens needs a direct image URL, so we skip sourceUrl entirely.
+    const candidates = [
+        item.originalUrl,
+        item.original_image_url,
+        item.imageUrl,
+    ];
+
+    for (const url of candidates) {
+        if (!url || typeof url !== 'string' || !url.startsWith('http')) continue;
+
+        // Skip Supabase Storage URLs — these are private/auth-gated and
+        // Google Lens cannot access them (causes "No image at this URL" error)
+        if (url.includes('.supabase.co/storage/')) continue;
+
+        // Skip obvious product page URLs (not direct image links)
+        // Image URLs typically end with image extensions or contain image path segments
+        if (_isLikelyProductPageUrl(url)) continue;
+
+        return url;
+    }
+
+    return null;
+}
+
+/**
+ * Heuristic check: is this URL likely a product/web page rather than a direct image?
+ * Returns true for URLs that look like product pages (e.g. shopee, tiki, lazada).
+ * Returns false for URLs that look like direct image files.
+ *
+ * @param {string} url
+ * @returns {boolean}
+ */
+function _isLikelyProductPageUrl(url) {
+    try {
+        const u = new URL(url);
+        const path = u.pathname.toLowerCase();
+
+        // Known image hosting / CDN patterns — always treat as image
+        const IMAGE_HOSTS = [
+            'images.unsplash.com', 'i.imgur.com', 'pbs.twimg.com',
+            'cdn.shopify.com', 'lp2.hm.com', 'image.uniqlo.com',
+            'down-vn.img.susercontent.com', 'cf.shopee.vn',
+            'salt.tikicdn.com', 'lzd-img-global.slatic.net',
+            // FIX #4: ASOS CDN — needed for Google Lens visual search on ASOS products
+            'lsn.cloud',
+            // BUG #7: ZARA CDN — static.zara.net serves product images; missing it causes
+            // wardrobe page to treat ZARA CDN URLs as external links instead of saved images.
+            // background/context_menus.js already maps 'static.zara.net' → 'zara.com'.
+            'static.zara.net',
+        ];
+        if (IMAGE_HOSTS.some(host => u.hostname.includes(host) || u.hostname === host)) {
+            return false;
+        }
+
+        // Direct image extension
+        if (/\.(jpe?g|png|webp|gif|bmp|svg|avif)(\?.*)?$/i.test(path)) {
+            return false;
+        }
+
+        // Common e-commerce product page patterns
+        const PRODUCT_PAGE_PATTERNS = [
+            /shopee\.\w+\//i, /tiki\.vn\//i, /lazada\.\w+\//i,
+            /amazon\.\w+\//i, /zara\.com\//i, /\/product\//i,
+            /\/san-pham\//i, /\/p\//i,
+        ];
+        if (PRODUCT_PAGE_PATTERNS.some(p => p.test(url))) {
+            // But allow if the URL path ends with an image extension (CDN on same domain)
+            if (/\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(path)) return false;
+            return true;
+        }
+
+        return false;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Build a meaningful text search query from item metadata.
+ * Filters out generic/default names that add noise (e.g., "Uploaded Item", category labels).
+ *
+ * @param {Object} item - Wardrobe item
+ * @returns {string} - Search query string
+ */
+function _buildTextSearchQuery(item) {
+    const terms = [];
+
+    // Generic names to exclude — these add zero search value
+    const GENERIC_NAMES = new Set([
+        'clothing', 'uploaded item', 'captured item', 'item',
+        // Vietnamese equivalents
+        'quần áo', 'áo', 'quần', 'giày', 'váy', 'phụ kiện',
+        // Category labels (getCategoryLabel outputs)
+        t('clothing')?.toLowerCase(),
+        t('captured_item')?.toLowerCase(),
+    ].filter(Boolean).map(s => s.toLowerCase()));
+
+    // Sub-category is most specific — use it if available
+    const subCat = item.subCategory || item.sub_category;
+    if (subCat) {
+        terms.push(subCat.replace(/_/g, ' '));
+    }
+
+    // Item name — only if it's a real product name (not a generic label)
+    const name = (item.name || '').trim();
+    if (name && !GENERIC_NAMES.has(name.toLowerCase())) {
+        // Also skip if name is just a category label translation
+        const categoryLabels = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories']
+            .map(c => getCategoryLabel(c)?.toLowerCase()).filter(Boolean);
+        if (!categoryLabels.includes(name.toLowerCase())) {
+            terms.push(name);
+        }
+    }
+
+    // Category as last resort context (only if no better terms exist)
+    if (terms.length === 0 && item.category) {
+        const categorySearchTerms = {
+            top: 'shirt blouse top',
+            bottom: 'pants trousers',
+            dress: 'dress',
+            outerwear: 'jacket coat',
+            shoes: 'shoes sneakers',
+            accessories: 'fashion accessories',
+        };
+        terms.push(categorySearchTerms[item.category] || item.category);
+    }
+
+    // Ultimate fallback
+    if (terms.length === 0) {
+        terms.push('fashion clothing');
+    }
+
+    return terms.join(' ');
+}
+
+function getWardrobeItemByContext(itemId, url) {
+    if (itemId && itemId !== 'undefined') {
+        const byId = state.recentClothing.find(item => item.id === itemId);
+        if (byId) return byId;
+    }
+    if (url) {
+        return state.recentClothing.find(item => item.imageUrl === url);
+    }
+    return null;
+}
+
+function ensureWardrobeContextMenu() {
+    let menu = document.getElementById('wardrobe-context-menu');
+    if (menu) return menu;
+
+    menu = document.createElement('div');
+    menu.id = 'wardrobe-context-menu';
+    menu.className = 'wardrobe-ctx-menu hidden';
+    menu.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const item = ev.target.closest('.wardrobe-ctx-item');
+        if (!item || item.classList.contains('disabled')) return;
+
+        const action = item.dataset.action;
+        const context = currentWardrobeContext;
+        hideWardrobeContextMenu();
+
+        if (action === 'toggle-ownership') {
+            await toggleWardrobeOwnership(context?.itemId);
+        } else if (action === 'delete') {
+            await deleteClothingFromWardrobe(context?.itemId, context?.url);
+        }
+    });
+
+    document.body.appendChild(menu);
+    return menu;
+}
+
+function showWardrobeContextMenu(event, itemId, url) {
+    const item = getWardrobeItemByContext(itemId, url);
+    if (!item) return;
+
+    const resolvedItemId = item.id || itemId || '';
+    const ownershipDisabled = !resolvedItemId || resolvedItemId === 'undefined';
+    currentWardrobeContext = {
+        itemId: resolvedItemId,
+        url: item.imageUrl || url || '',
+    };
+
+    const menu = ensureWardrobeContextMenu();
+    menu.innerHTML = `
+        <button class="wardrobe-ctx-item ${ownershipDisabled ? 'disabled' : ''}" data-action="toggle-ownership" type="button">
+            <span class="material-symbols-outlined">${item.is_owned ? 'inventory_2' : 'bookmark_add'}</span>
+            <span>${item.is_owned ? t('wardrobe_ownership.mark_not_owned') : t('wardrobe_ownership.mark_owned')}</span>
+        </button>
+        <button class="wardrobe-ctx-item danger" data-action="delete" type="button">
+            <span class="material-symbols-outlined">delete</span>
+            <span>${t('wardrobe_ownership.remove_from_wardrobe') || 'Xóa khỏi tủ đồ'}</span>
+        </button>
+    `;
+
+    menu.classList.remove('hidden');
+    menu.style.left = `${event.clientX}px`;
+    menu.style.top = `${event.clientY}px`;
+
+    const rect = menu.getBoundingClientRect();
+    if (event.clientX + rect.width > window.innerWidth) {
+        menu.style.left = `${window.innerWidth - rect.width - 10}px`;
+    }
+    if (event.clientY + rect.height > window.innerHeight) {
+        menu.style.top = `${window.innerHeight - rect.height - 10}px`;
+    }
+}
+
+function hideWardrobeContextMenu() {
+    const menu = document.getElementById('wardrobe-context-menu');
+    if (menu) menu.classList.add('hidden');
+    currentWardrobeContext = null;
+}
+
+async function toggleWardrobeOwnership(itemId) {
+    if (!itemId || itemId === 'undefined') return;
+
+    const localItem = state.recentClothing.find(item => item.id === itemId);
+    const newOwned = localItem ? !localItem.is_owned : true;
+    const res = await chrome.runtime.sendMessage({
+        type: 'UPDATE_WARDROBE_ITEM',
+        data: { itemId, is_owned: newOwned }
+    });
+
+    if (res?.success) {
+        if (localItem) localItem.is_owned = newOwned;
+        renderWardrobeGrid();
+        showToast(newOwned ? t('wardrobe_ownership.toggled_owned') : t('wardrobe_ownership.toggled_not_owned'), 'success');
+    }
 }
 
 async function deleteClothingFromWardrobe(id, url) {
@@ -479,6 +1244,10 @@ async function deleteClothingFromWardrobe(id, url) {
         cancelText: t('close') || 'Hủy',
     });
     if (!confirmed) return;
+
+    // Capture originalUrl for comprehensive tombstoning
+    const localItem = state.recentClothing.find(i => i.imageUrl === url || i.id === id);
+    const originalUrl = localItem?.originalUrl || localItem?.original_image_url || null;
 
     // STEP 1: Xoá từ Supabase DB nếu item có UUID id (không phải local-only)
     // Guard: id phải tồn tại, không rỗng, không phải "undefined" (string), và không phải local prefix
@@ -504,9 +1273,10 @@ async function deleteClothingFromWardrobe(id, url) {
     }
 
     // STEP 2: Xoá từ local storage (recent_clothing + demo_wardrobe)
+    // Pass originalUrl for comprehensive tombstoning + DB fallback delete by URL
     await chrome.runtime.sendMessage({
         type: 'DELETE_RECENT_CLOTHING',
-        data: { clothingId: id, imageUrl: url }
+        data: { clothingId: id, imageUrl: url, originalUrl }
     });
 
     // STEP 3: Bỏ chọn nếu item đang được selected
@@ -541,8 +1311,209 @@ window.initWardrobe = initWardrobe;
 window.openWardrobe = openWardrobe;
 window.closeWardrobe = closeWardrobe;
 window.renderWardrobeGrid = renderWardrobeGrid;
+window.refreshWardrobePageI18n = refreshWardrobePageI18n;
 window.setupWardrobeGridDelegation = setupWardrobeGridDelegation;
 window.quickTryClothingFromWardrobe = quickTryClothingFromWardrobe;
 window.deleteClothingFromWardrobe = deleteClothingFromWardrobe;
 window.renderQuickWardrobeCarousel = renderQuickWardrobeCarousel;
 window.switchWardrobeTab = switchWardrobeTab;
+
+document.addEventListener('click', hideWardrobeContextMenu);
+document.addEventListener('scroll', hideWardrobeContextMenu, true);
+
+// ==========================================
+// INLINE EDIT HELPER
+// ==========================================
+
+function _startInlineEdit(card, itemId, currentName) {
+    // Prevent double edit
+    if (card.querySelector('.clothing-edit-inline')) return;
+
+    const editWrap = document.createElement('div');
+    editWrap.className = 'clothing-edit-inline';
+    const input = document.createElement('input');
+    input.className = 'clothing-edit-input';
+    input.type = 'text';
+    input.value = currentName;
+    input.maxLength = 60;
+    editWrap.appendChild(input);
+    card.appendChild(editWrap);
+    input.focus();
+    input.select();
+
+    const save = async () => {
+        const newName = input.value.trim();
+        editWrap.remove();
+        if (newName && newName !== currentName) {
+            await chrome.runtime.sendMessage({
+                type: 'UPDATE_WARDROBE_ITEM',
+                data: { itemId, name: newName }
+            });
+            const localItem = state.recentClothing.find(i => i.id === itemId);
+            if (localItem) localItem.name = newName;
+            renderWardrobeGrid();
+        }
+    };
+
+    input.addEventListener('blur', save, { once: true });
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+        if (e.key === 'Escape') { editWrap.remove(); }
+    });
+}
+
+// ==========================================
+// COLLECTIONS RENDERING (Phase 2)
+// ==========================================
+
+async function renderCollectionsGrid() {
+    const grid = document.getElementById('collections-grid');
+    const countEl = document.getElementById('collections-count');
+    const detailView = document.getElementById('collection-detail-view');
+    if (!grid) return;
+
+    // Hide detail view when showing grid
+    if (detailView) detailView.classList.add('hidden');
+    grid.classList.remove('hidden');
+
+    const res = await chrome.runtime.sendMessage({ type: 'GET_COLLECTIONS' });
+    const collections = res?.collections || [];
+
+    if (countEl) countEl.textContent = `${collections.length} bộ sưu tập`;
+
+    if (collections.length === 0) {
+        grid.innerHTML = `
+            <div class="collections-empty" style="grid-column: span 2;">
+                <span class="material-symbols-outlined">dashboard</span>
+                <span class="collections-empty-text">Chưa có bộ sưu tập nào</span>
+                <span class="collections-empty-text" style="font-size:11px;">Tạo bộ sưu tập để nhóm đồ theo ý muốn</span>
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = collections.map(col => `
+        <div class="collection-card" data-collection-id="${col.id}">
+            <button class="collection-card-delete" data-action="delete-collection" data-collection-id="${col.id}" title="Xóa">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+            <div>
+                <div class="collection-card-emoji">${col.emoji || '📁'}</div>
+                <div class="collection-card-name">${col.name}</div>
+            </div>
+            <div class="collection-card-count">${col.item_count || col.items?.length || 0} items</div>
+        </div>
+    `).join('');
+
+    // Event delegation for collection cards
+    grid.onclick = async (e) => {
+        const deleteBtn = e.target.closest('[data-action="delete-collection"]');
+        if (deleteBtn) {
+            e.stopPropagation();
+            const id = deleteBtn.dataset.collectionId;
+            const confirmed = await showConfirmDialog({
+                type: 'delete', icon: '🗑️',
+                title: 'Xóa bộ sưu tập?',
+                message: 'Bộ sưu tập sẽ bị xóa vĩnh viễn. Các item bên trong không bị ảnh hưởng.',
+                confirmText: 'Xóa', cancelText: 'Hủy',
+            });
+            if (confirmed) {
+                await chrome.runtime.sendMessage({ type: 'DELETE_COLLECTION', data: { id } });
+                showToast(t('collection_deleted', window.state?.locale), 'success');
+                await renderCollectionsGrid();
+            }
+            return;
+        }
+
+        const card = e.target.closest('.collection-card');
+        if (card) {
+            const colId = card.dataset.collectionId;
+            await openCollectionDetail(colId, collections.find(c => c.id === colId));
+        }
+    };
+}
+
+async function openCollectionDetail(collectionId, colMeta) {
+    const grid = document.getElementById('collections-grid');
+    const detailView = document.getElementById('collection-detail-view');
+    const title = document.getElementById('collection-detail-title');
+    const itemsGrid = document.getElementById('collection-items-grid');
+    if (!detailView || !itemsGrid) return;
+
+    grid?.classList.add('hidden');
+    detailView.classList.remove('hidden');
+    if (title) title.textContent = `${colMeta?.emoji || '📁'} ${colMeta?.name || 'Collection'}`;
+
+    const res = await chrome.runtime.sendMessage({ type: 'GET_COLLECTION_ITEMS', data: { collectionId } });
+    const items = res?.items || [];
+
+    if (items.length === 0) {
+        itemsGrid.innerHTML = `
+            <div class="collections-empty" style="grid-column: span 2;">
+                <span class="material-symbols-outlined">inbox</span>
+                <span class="collections-empty-text">Chưa có item nào trong bộ sưu tập này</span>
+            </div>
+        `;
+        return;
+    }
+
+    itemsGrid.innerHTML = items.map(ci => {
+        const item = ci.wardrobe_items || ci;
+        const imgUrl = item.image_url || item.imageUrl || '';
+        return `
+            <div class="clothing-history-item" data-item-id="${ci.item_id || item.id}">
+                <img src="${imgUrl}" alt="${item.name || 'Item'}" loading="lazy">
+                <div class="thumbnail-overlay">
+                    <span class="thumbnail-label">${item.name || 'Item'}</span>
+                </div>
+                <div class="clothing-item-actions">
+                    <button class="clothing-action-btn delete-btn" data-action="remove-from-collection" data-item-id="${ci.item_id || item.id}" data-collection-id="${collectionId}" title="Bỏ khỏi bộ sưu tập">
+                        <span class="material-symbols-outlined">remove_circle_outline</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // Remove from collection delegation
+    itemsGrid.onclick = async (e) => {
+        const removeBtn = e.target.closest('[data-action="remove-from-collection"]');
+        if (removeBtn) {
+            e.stopPropagation();
+            await chrome.runtime.sendMessage({
+                type: 'REMOVE_FROM_COLLECTION',
+                data: { collectionId: removeBtn.dataset.collectionId, itemId: removeBtn.dataset.itemId }
+            });
+            showToast(t('removed_from_collection', window.state?.locale), 'success');
+            await openCollectionDetail(collectionId, colMeta);
+        }
+    };
+}
+
+function initCollectionsEvents() {
+    // Create collection button
+    const createBtn = document.getElementById('create-collection-btn');
+    if (createBtn) {
+        createBtn.addEventListener('click', async () => {
+            const name = prompt('Tên bộ sưu tập:');
+            if (!name?.trim()) return;
+            const emojis = ['📁', '💎', '🌸', '🔥', '⭐', '🎨', '🏖️', '💼', '🎉', '👔'];
+            const emoji = emojis[Math.floor(Math.random() * emojis.length)];
+            const res = await chrome.runtime.sendMessage({ type: 'CREATE_COLLECTION', data: { name: name.trim(), emoji } });
+            if (res?.success) {
+                showToast((t('collection_created', window.state?.locale) || 'Đã tạo: {name}').replace('{name}', `${emoji} ${name.trim()}`), 'success');
+                await renderCollectionsGrid();
+            } else {
+                showToast(res?.error || t('collection_create_error', window.state?.locale), 'error');
+            }
+        });
+    }
+
+    // Back button in detail view
+    const backBtn = document.getElementById('collection-back-btn');
+    if (backBtn) {
+        backBtn.addEventListener('click', () => {
+            renderCollectionsGrid();
+        });
+    }
+}

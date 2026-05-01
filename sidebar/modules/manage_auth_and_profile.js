@@ -24,10 +24,18 @@ function hideSidebarLoading() {
     elements.sidebarLoadingSection?.classList.add('hidden');
 }
 
+function restoreRegisterConfirmationDefault() {
+    const confirmationCheckbox = document.getElementById('register-send-confirmation-email');
+    if (confirmationCheckbox) {
+        confirmationCheckbox.checked = true;
+    }
+}
+
 function showAuthSection() {
     hideSidebarLoading();
     elements.authSection?.classList.remove('hidden');
     elements.mainContent?.classList.add('hidden');
+    restoreRegisterConfirmationDefault();
     // Hide profile avatar button + gems when on auth screen (guest)
     document.querySelector('.profile-wrapper')?.classList.add('guest-hidden');
     document.getElementById('gems-display')?.classList.add('hidden');
@@ -51,6 +59,35 @@ function getUserAvatarUrl() {
     return meta.avatar_url || meta.picture || meta.avatar || identity.avatar_url || identity.picture || null;
 }
 
+function _getDuplicateTryOnSelectionState() {
+    if (typeof window.getDuplicateTryOnSelectionInfo !== 'function') {
+        return { isDuplicate: false, existingResult: null, reason: null, itemCount: state.selectedItems?.length || 0 };
+    }
+
+    try {
+        return window.getDuplicateTryOnSelectionInfo(state.selectedItems, {
+            modelImage: state.modelImage || null,
+        });
+    } catch (error) {
+        console.warn('[Fitly] Failed to resolve duplicate try-on selection:', error);
+        return { isDuplicate: false, existingResult: null, reason: null, itemCount: state.selectedItems?.length || 0 };
+    }
+}
+
+function _buildDuplicateTryOnWarningText(duplicateInfo) {
+    const itemCount = duplicateInfo?.itemCount || state.selectedItems?.length || 0;
+    if (itemCount > 1) {
+        return t('try_on_button.duplicate_notice_multi', {
+            count: itemCount,
+            default: `Tổ hợp ${itemCount} món đồ với ảnh mẫu hiện tại đã được thử rồi. Đổi item hoặc đổi mẫu để tạo kết quả mới.`,
+        });
+    }
+
+    return t('try_on_button.duplicate_notice_single', {
+        default: 'Item đã chọn với ảnh mẫu hiện tại đã được thử rồi. Đổi item hoặc đổi mẫu để tạo kết quả mới.',
+    });
+}
+
 async function checkAuthState(silentMode = false) {
     const _ts = new Date().toISOString();
     console.log('[DEBUG-SIDEBAR-AUTH] ========== checkAuthState START ==========');
@@ -67,6 +104,9 @@ async function checkAuthState(silentMode = false) {
         if (ensureResult && !ensureResult.success) {
             console.warn('[DEBUG-SIDEBAR-AUTH] ⚠️ ENSURE_FRESH_TOKEN failed — token may be expired');
             tokenPreCheckFailed = true;
+        } else if (ensureResult?.notLoggedIn) {
+            // User chưa login — bình thường, không phải lỗi
+            console.log('[DEBUG-SIDEBAR-AUTH] ENSURE_FRESH_TOKEN: user not logged in (normal)');
         }
     } catch (ensureErr) {
         console.warn('[DEBUG-SIDEBAR-AUTH] ENSURE_FRESH_TOKEN error:', ensureErr.message);
@@ -139,6 +179,7 @@ async function checkAuthState(silentMode = false) {
                 state.selectedItems = [];
                 state.recentClothing = [];
                 state.results = [];
+                state.savedOutfitTryOnResults = [];
                 state.nextResultId = 1;
                 state.resultImage = null;
                 state.hiddenOutfitIds = [];
@@ -152,11 +193,10 @@ async function checkAuthState(silentMode = false) {
                 const modelsGrid = document.getElementById('user-models-grid');
                 if (modelsGrid) modelsGrid.innerHTML = '';
                 const quickCarousel = document.getElementById('quick-wardrobe-carousel');
-                if (quickCarousel) {
-                    quickCarousel.innerHTML = '';
-                    const carouselContainer = quickCarousel.closest('.quick-wardrobe-carousel-container');
-                    if (carouselContainer) carouselContainer.classList.add('hidden');
-                }
+                if (quickCarousel) quickCarousel.innerHTML = '';
+                // Hide standalone carousel section
+                const carouselSection = document.getElementById('quick-wardrobe-section');
+                if (carouselSection) carouselSection.classList.add('hidden');
                 const resultSection = document.getElementById('inline-result-section');
                 if (resultSection) resultSection.classList.add('hidden');
                 if (typeof updateGalleryUI === 'function') updateGalleryUI();
@@ -228,6 +268,9 @@ function updateUI() {
             elements.modelPlaceholder.classList.add('hidden');
             elements.modelImageContainer.classList.add('has-image');
             renderMainImageActions();
+            if (typeof window.syncModelImagePanState === 'function') {
+                window.syncModelImagePanState();
+            }
             console.log('[UpdateUI] ✅ Model image rendered. src length =', state.modelImage.length);
             // Error handler cho ảnh model — re-attach khi src thay đổi
             if (!elements.modelImage.dataset.errorBound) {
@@ -241,6 +284,9 @@ function updateUI() {
             elements.modelImage.classList.add('hidden');
             elements.modelPlaceholder.classList.remove('hidden');
             elements.modelImageContainer.classList.remove('has-image');
+            if (typeof window.syncModelImagePanState === 'function') {
+                window.syncModelImagePanState();
+            }
             removeMainImageActions();
             console.log('[UpdateUI] ℹ️ No model image - showing placeholder');
         }
@@ -261,6 +307,21 @@ function updateUI() {
     // Clothing image (legacy)
     if (elements.clothingImage && elements.clothingPlaceholder && elements.clothingImageContainer) {
         const clearBtn = document.getElementById('clear-clothing-selection-btn');
+        const addToWardrobeBtn = document.getElementById('add-clothing-to-wardrobe-btn');
+
+        // Continue styling mode: ẩn vùng upload clothing, chỉ hiện outfit slots grid
+        // Reset khi user chọn item mới (clothingImage có giá trị)
+        if (state.continueStylingMode) {
+            if (state.clothingImage) {
+                // User đã chọn item → thoát continue styling mode, hiện lại container
+                state.continueStylingMode = false;
+                elements.clothingImageContainer.classList.remove('hidden');
+            } else {
+                // Vẫn đang ở mode phối tiếp → ẩn container
+                elements.clothingImageContainer.classList.add('hidden');
+            }
+        }
+
         if (state.clothingImage) {
             // Use cached CORS-proxied data URL if available
             const primaryItem = state.selectedItems.find(i => i.imageUrl === state.clothingImage);
@@ -283,6 +344,18 @@ function updateUI() {
             elements.clothingImage.classList.remove('hidden');
             elements.clothingPlaceholder.classList.add('hidden');
             if (clearBtn) clearBtn.classList.remove('hidden');
+            // Check if this item is already in wardrobe → hide add button / show saved state
+            const wardrobeTarget = primaryItem || state.clothingImage;
+            const isInWardrobe = typeof window.isTrackedItemSavedToWardrobe === 'function'
+                ? window.isTrackedItemSavedToWardrobe(wardrobeTarget)
+                : (state.recentClothing || []).some((item) => item?.saved === true && item.imageUrl === state.clothingImage);
+            if (addToWardrobeBtn) {
+                if (isInWardrobe) {
+                    addToWardrobeBtn.classList.add('hidden');
+                } else {
+                    addToWardrobeBtn.classList.remove('hidden');
+                }
+            }
             // Error handler cho ảnh clothing — re-attach mỗi khi src thay đổi
             if (!elements.clothingImage.dataset.errorBound) {
                 elements.clothingImage.dataset.errorBound = 'true';
@@ -305,6 +378,7 @@ function updateUI() {
             elements.clothingImage.classList.add('hidden');
             elements.clothingPlaceholder.classList.remove('hidden');
             if (clearBtn) clearBtn.classList.add('hidden');
+            if (addToWardrobeBtn) addToWardrobeBtn.classList.add('hidden');
         }
     }
 
@@ -314,11 +388,28 @@ function updateUI() {
         const hasClothing = state.selectedItems.length > 0;
         const hasGems = state.gemsBalance >= GEM_COST_STANDARD;
         const triesRemaining = Math.floor(state.gemsBalance / GEM_COST_STANDARD);
+        const duplicateTryOnInfo = (hasModel && hasClothing)
+            ? _getDuplicateTryOnSelectionState()
+            : { isDuplicate: false };
+        const duplicateWarning = elements.duplicateTryOnWarning || document.getElementById('duplicate-tryon-warning');
+        const duplicateWarningText = elements.duplicateTryOnWarningText || document.getElementById('duplicate-tryon-warning-text');
 
-        elements.tryOnBtn.disabled = !hasModel || !hasClothing || !hasGems || state.isProcessing;
+        elements.tryOnBtn.disabled = !hasModel || !hasClothing || !hasGems || state.isProcessing || duplicateTryOnInfo.isDuplicate;
+        elements.tryOnBtn.classList.toggle('is-duplicate-selection', !!duplicateTryOnInfo.isDuplicate);
+
+        if (duplicateWarning) {
+            duplicateWarning.classList.toggle('hidden', !duplicateTryOnInfo.isDuplicate);
+        }
+        if (duplicateWarningText) {
+            duplicateWarningText.textContent = duplicateTryOnInfo.isDuplicate
+                ? _buildDuplicateTryOnWarningText(duplicateTryOnInfo)
+                : '';
+        }
 
         if (state.isProcessing) {
             elements.tryOnBtn.innerHTML = `<span class="btn-spinner"></span> ${t('processing')}...`;
+        } else if (duplicateTryOnInfo.isDuplicate) {
+            elements.tryOnBtn.innerHTML = `↺ ${t('try_on_button.already_tried_combo', { default: 'Already tried this combo' })}`;
         } else if (!hasModel || !hasClothing) {
             elements.tryOnBtn.innerHTML = `✨ ${t('try_on_button.try_now')} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
         } else if (!hasGems) {
@@ -340,6 +431,47 @@ function updateUI() {
 // ==========================================
 
 let _socialLoginInProgress = false;
+
+/**
+ * handleGoogleSignInFromSidebar — Sidebar Google login using GOOGLE_SIGN_IN handler
+ * Uses the same proven handler as popup/auth-expired overlay (auth_handlers.js)
+ * instead of SOCIAL_LOGIN (auth_social.js) which has a separate code path.
+ */
+async function handleGoogleSignInFromSidebar() {
+    if (_socialLoginInProgress) {
+        console.log('[handleGoogleSignInFromSidebar] Already in progress, ignoring duplicate click');
+        return;
+    }
+    _socialLoginInProgress = true;
+    const resetTimer = setTimeout(() => { _socialLoginInProgress = false; }, 30000);
+
+    try {
+        // Debug: log redirect URL to help diagnose extension ID issues
+        const redirectUrl = typeof chrome?.identity?.getRedirectURL === 'function'
+            ? chrome.identity.getRedirectURL()
+            : 'N/A';
+        console.log('[handleGoogleSignInFromSidebar] Extension ID:', chrome.runtime.id);
+        console.log('[handleGoogleSignInFromSidebar] Redirect URL:', redirectUrl);
+        console.log('[handleGoogleSignInFromSidebar] ⚠️ Redirect URL MUST be in Supabase Dashboard > Authentication > URL Configuration > Redirect URLs');
+
+        showToast(t('opening_login', { provider: 'Google' }), 'info');
+        const response = await chrome.runtime.sendMessage({ type: 'GOOGLE_SIGN_IN' });
+        if (response?.success) {
+            await checkAuthState();
+            showToast(t('login_success'), 'success');
+        } else {
+            console.error('[handleGoogleSignInFromSidebar] Failed:', response?.error);
+            showToast(response?.error || t('login_error'), 'error');
+        }
+    } catch (error) {
+        console.error('[handleGoogleSignInFromSidebar] Exception:', error);
+        showToast(t('login_error'), 'error');
+    } finally {
+        clearTimeout(resetTimer);
+        _socialLoginInProgress = false;
+    }
+}
+
 async function handleSocialLogin(provider) {
     // Guard: chặn bấm nhiều lần → nhiều tab login
     if (_socialLoginInProgress) {
@@ -380,6 +512,7 @@ async function handleLogout() {
             state.gemsBalance = 0;
             // Clear results để tránh leak data giữa các user
             state.results = [];
+            state.savedOutfitTryOnResults = [];
             state.nextResultId = 1;
             state.resultImage = null;
             // Clear all user-specific data to prevent stale views
@@ -406,18 +539,20 @@ async function handleLogout() {
             // Clear user models grid
             const modelsGrid = document.getElementById('user-models-grid');
             if (modelsGrid) modelsGrid.innerHTML = '';
-            // Clear quick wardrobe carousel
+            // Clear quick wardrobe carousel and hide standalone section
             const quickCarousel = document.getElementById('quick-wardrobe-carousel');
             if (quickCarousel) quickCarousel.innerHTML = '';
+            const carouselSection = document.getElementById('quick-wardrobe-section');
+            if (carouselSection) carouselSection.classList.add('hidden');
             // Clear inline result section
             const resultSection = document.getElementById('inline-result-section');
             if (resultSection) resultSection.classList.add('hidden');
-            showToast('Đã đăng xuất thành công', 'info');
+            showToast(t('logout_success', window.state?.locale) || 'Đã đăng xuất thành công', 'info');
         } else {
-            showToast(response?.error || 'Lỗi khi đăng xuất', 'error');
+            showToast(response?.error || t('logout_error', window.state?.locale) || 'Lỗi khi đăng xuất', 'error');
         }
     } catch (error) {
-        showToast('Lỗi khi đăng xuất', 'error');
+        showToast(t('logout_error', window.state?.locale) || 'Lỗi khi đăng xuất', 'error');
     } finally {
         showLoading(false);
         document.getElementById('profile-menu')?.classList.add('hidden');
@@ -484,8 +619,7 @@ async function updateProfileMenuContent() {
 
     if (username) username.textContent = state.authenticated ? (state.profile?.full_name || state.user?.email?.split('@')[0]) : t('guest');
     if (email) {
-        const userEmail = state.user?.email || '';
-        email.textContent = state.authenticated ? (userEmail.includes('@') ? userEmail.split('@')[0] + '@fitly.ai' : userEmail) : t('not_signed_in');
+        email.textContent = state.authenticated ? (state.user?.email || '') : t('not_signed_in');
     }
 
     const langFlags = { vi: '🇻🇳', en: '🇺🇸', ja: '🇯🇵', ko: '🇰🇷', zh: '🇨🇳', th: '🇹🇭', id: '🇮🇩', es: '🇪🇸', fr: '🇫🇷' };
@@ -510,7 +644,7 @@ async function updateProfileMenuContent() {
 
 function initProfileMenuEvents() {
     document.getElementById('menu-language')?.addEventListener('click', () => { toggleLanguagePanel(); hideProfileMenu(); });
-    document.getElementById('menu-webapp')?.addEventListener('click', () => { chrome.tabs.create({ url: 'http://localhost:3000' }); hideProfileMenu(); });
+    document.getElementById('menu-webapp')?.addEventListener('click', () => { chrome.tabs.create({ url: (typeof WEB_APP_BASE_URL !== 'undefined' ? WEB_APP_BASE_URL : 'https://fitly.app') }); hideProfileMenu(); });
     document.getElementById('menu-wardrobe')?.addEventListener('click', () => { openWardrobe(); hideProfileMenu(); });
     document.getElementById('menu-cache-settings')?.addEventListener('click', async () => {
         if (!window.imageCache) return;
@@ -529,10 +663,123 @@ function initProfileMenuEvents() {
         await handleLogout();
     });
 
+    // [Domain:Privacy] Privacy Policy — opens in new tab
+    document.getElementById('menu-privacy-policy')?.addEventListener('click', () => {
+        hideProfileMenu();
+        chrome.tabs.create({ url: chrome.runtime.getURL('sidebar/privacy.html') });
+    });
+
+    // [Domain:Privacy] Delete All My Data — GDPR Art.17 Right to Erasure
+    document.getElementById('menu-delete-all-data')?.addEventListener('click', async () => {
+        hideProfileMenu();
+        await handleDeleteAllData();
+    });
+
     // Language header button (always visible — opens language panel)
     document.getElementById('language-header-btn')?.addEventListener('click', () => toggleLanguagePanel());
 
 }
+
+// =====================================================
+// DELETE ALL MY DATA — GDPR Art.17
+// =====================================================
+
+/**
+ * File: manage_auth_and_profile.js
+ * handleDeleteAllData — GDPR "Right to Erasure" implementation.
+ * Xóa toàn bộ dữ liệu user: storage files + DB records + local cache + consent.
+ *
+ * [Domain:Privacy] STEP 1 — Confirm với user (destructive action)
+ * [Domain:Privacy] STEP 2 — Gọi Edge Function delete-user-data
+ * [Domain:Privacy] STEP 3 — Clear local storage + state
+ * [Domain:Privacy] STEP 4 — Revoke privacy consent + logout
+ */
+async function handleDeleteAllData() {
+    if (!state.authenticated || !state.user?.id) {
+        showToast(t('delete_all_data.not_authenticated', { default: 'Bạn cần đăng nhập để thực hiện hành động này' }), 'error');
+        return;
+    }
+
+    // [Domain:Privacy] STEP 1 — Double confirm (destructive)
+    const confirmMsg = t('delete_all_data.confirm_message', {
+        default: '⚠️ Xóa toàn bộ dữ liệu của tôi\n\nHành động này sẽ xóa VĨNH VIỄN:\n• Tất cả ảnh mẫu toàn thân\n• Toàn bộ tủ đồ (wardrobe)\n• Lịch sử thử đồ\n• Dữ liệu cá nhân\n\nGem balance sẽ KHÔNG bị xóa.\n\nBạn có chắc chắn muốn tiếp tục?'
+    });
+    if (!confirm(confirmMsg)) return;
+
+    const confirmMsg2 = t('delete_all_data.confirm_message_2', {
+        default: 'Lần cuối xác nhận: Hành động này KHÔNG THỂ hoàn tác. Xóa ngay?'
+    });
+    if (!confirm(confirmMsg2)) return;
+
+    showLoading(true, t('delete_all_data.deleting', { default: 'Đang xóa dữ liệu...' }));
+
+    try {
+        // [Domain:Privacy] STEP 2 — Gọi background service worker
+        let deleteSuccess = false;
+        try {
+            const response = await chrome.runtime.sendMessage({
+                type: 'DELETE_USER_DATA',
+                data: { scope: 'all' }
+            });
+            deleteSuccess = response?.success === true;
+            if (!deleteSuccess) {
+                console.warn('[Privacy] Edge Function delete-user-data failed:', response?.error);
+            }
+        } catch (msgError) {
+            console.warn('[Privacy] Message to background failed:', msgError);
+        }
+
+        // [Domain:Privacy] STEP 3 — Clear local storage (always do this)
+        const localKeysToRemove = [
+            'fitly_results',
+            'fitly_privacy_consent',
+            'model_image',
+            'fitly_deleted_outfit_ids',
+            'fitly_deleted_outfit_urls',
+        ];
+        await chrome.storage.local.remove(localKeysToRemove).catch(() => {});
+
+        if (window.imageCache?.clearAllCachedImages) {
+            await window.imageCache.clearAllCachedImages().catch(() => {});
+        }
+
+        // [Domain:Privacy] STEP 4 — Revoke consent
+        if (typeof window.revokePrivacyConsent === 'function') {
+            await revokePrivacyConsent();
+        }
+
+        // Reset state
+        state.results = [];
+        state.savedOutfitTryOnResults = [];
+        state.nextResultId = 1;
+        state.resultImage = null;
+        state.modelImage = null;
+        state.clothingImage = null;
+        state.selectedItems = [];
+        state.userModels = [];
+        state.defaultModelId = null;
+        state.selectedModelId = null;
+        state.recentClothing = [];
+
+        const toastMsg = deleteSuccess
+            ? t('delete_all_data.success', { default: '✅ Đã xóa toàn bộ dữ liệu. Đang đăng xuất...' })
+            : t('delete_all_data.partial_success', { default: 'Đã xóa dữ liệu cục bộ. Dữ liệu server sẽ xóa trong 24h.' });
+
+        showToast(toastMsg, 'success');
+
+        setTimeout(async () => {
+            await handleLogout();
+        }, 1500);
+
+    } catch (error) {
+        console.error('[Privacy] handleDeleteAllData error:', error);
+        showToast(t('delete_all_data.error', { default: 'Có lỗi khi xóa dữ liệu. Liên hệ support@fitly.app' }), 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+window.handleDeleteAllData = handleDeleteAllData;
 
 /**
  * updateHeaderLanguageDisplay — Sync flag emoji on header button + auth language selector
@@ -640,10 +887,20 @@ async function saveResults() {
             id: r.id,
             name: r.name,
             imageUrl: (r.imageUrl && !r.imageUrl.startsWith('data:')) ? r.imageUrl : null,
+            clothingUrl: (r.clothingUrl && !r.clothingUrl.startsWith('data:')) ? r.clothingUrl : null,
+            clothingUrls: Array.isArray(r.clothingUrls)
+                ? r.clothingUrls.filter(url => typeof url === 'string' && url && !url.startsWith('data:'))
+                : [],
             timestamp: r.timestamp,
             sourceUrl: r.sourceUrl,
             outfitId: r.outfitId || null,
-            tryonHistoryId: r.tryonHistoryId || null
+            tryonHistoryId: r.tryonHistoryId || null,
+            modelUrl: (r.modelUrl && !r.modelUrl.startsWith('data:')) ? r.modelUrl : null,
+            gemsUsed: Number.isFinite(r.gemsUsed) ? r.gemsUsed : null,
+            quality: r.quality || null,
+            status: r.status || null,
+            createdAt: r.createdAt || null,
+            completedAt: r.completedAt || null,
         })).filter(r => r.imageUrl); // Bỏ qua entries không có URL
         await chrome.storage.local.set({ 'fitly_results': compactResults });
     } catch (error) {
@@ -654,10 +911,20 @@ async function saveResults() {
                     id: r.id,
                     name: r.name,
                     imageUrl: (r.imageUrl && !r.imageUrl.startsWith('data:')) ? r.imageUrl : null,
+                    clothingUrl: (r.clothingUrl && !r.clothingUrl.startsWith('data:')) ? r.clothingUrl : null,
+                    clothingUrls: Array.isArray(r.clothingUrls)
+                        ? r.clothingUrls.filter(url => typeof url === 'string' && url && !url.startsWith('data:'))
+                        : [],
                     timestamp: r.timestamp,
                     sourceUrl: r.sourceUrl,
                     outfitId: r.outfitId || null,
-                    tryonHistoryId: r.tryonHistoryId || null
+                    tryonHistoryId: r.tryonHistoryId || null,
+                    modelUrl: (r.modelUrl && !r.modelUrl.startsWith('data:')) ? r.modelUrl : null,
+                    gemsUsed: Number.isFinite(r.gemsUsed) ? r.gemsUsed : null,
+                    quality: r.quality || null,
+                    status: r.status || null,
+                    createdAt: r.createdAt || null,
+                    completedAt: r.completedAt || null,
                 })).filter(r => r.imageUrl);
                 await chrome.storage.local.set({ 'fitly_results': trimmed });
             } catch (_) {
@@ -669,8 +936,88 @@ async function saveResults() {
     }
 }
 
-async function loadResults() {
+function _mapSavedOutfitToTryOnResult(outfit) {
+    if (!outfit || typeof outfit !== 'object') return null;
+
+    const sourceType = String(outfit.source_type || outfit.source || '').toLowerCase();
+    if (sourceType === 'external') return null;
+
+    const imageUrl = outfit.result_image_url || null;
+    const clothingUrl = outfit.clothing_image_url || null;
+    const modelUrl = outfit.model_image_url || null;
+    if (!imageUrl || !clothingUrl || !modelUrl) return null;
+
+    const timestamp = outfit.created_at ? new Date(outfit.created_at).getTime() : 0;
+    return {
+        id: outfit.id || null,
+        name: outfit.name || null,
+        imageUrl,
+        clothingUrl,
+        clothingUrls: [clothingUrl],
+        modelUrl,
+        sourceUrl: outfit.source_url || null,
+        source: sourceType || 'tryon',
+        outfitId: outfit.id || null,
+        tryonHistoryId: outfit.tryon_history_id || null,
+        timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+        createdAt: outfit.created_at || null,
+        completedAt: outfit.created_at || null,
+        status: 'completed',
+    };
+}
+
+async function _loadSavedOutfitTryOnResults() {
+    if (!state.authenticated) {
+        state.savedOutfitTryOnResults = [];
+        return;
+    }
+
     try {
+        const response = await chrome.runtime.sendMessage({
+            type: 'GET_OUTFITS',
+            data: { limit: 200 },
+        });
+        if (!response?.success || !Array.isArray(response.outfits)) {
+            return;
+        }
+
+        const normalizeUrl = (url) => {
+            if (!url) return '';
+            try {
+                const parsed = new URL(url);
+                return parsed.origin + parsed.pathname;
+            } catch {
+                return url;
+            }
+        };
+        const seenByImage = new Set();
+        const normalized = response.outfits
+            .map((outfit) => _mapSavedOutfitToTryOnResult(outfit))
+            .filter(Boolean)
+            .filter((outfit) => {
+                const key = normalizeUrl(outfit.imageUrl || '');
+                if (!key || seenByImage.has(key)) return false;
+                seenByImage.add(key);
+                return true;
+            });
+        state.savedOutfitTryOnResults = normalized;
+    } catch (error) {
+        console.warn('[Fitly] Failed to load saved outfit duplicate cache:', error);
+    }
+}
+
+async function loadResults() {
+    const refreshTriedViews = () => {
+        if (typeof window.refreshTriedStateViews === 'function') {
+            window.refreshTriedStateViews({ includeWardrobe: true, includeOutfits: true });
+        }
+    };
+
+    try {
+        if (!state.authenticated) {
+            state.savedOutfitTryOnResults = [];
+        }
+
         // Ưu tiên load từ Supabase DB (persist across sessions + devices)
         if (state.authenticated) {
             try {
@@ -706,19 +1053,33 @@ async function loadResults() {
                             if (h.result_image_url && deletedUrls.has(normalizeUrl(h.result_image_url))) return false;
                             return true;
                         })
-                        .map((h, i) => ({
-                            id: h.id || `db-${i + 1}`,
-                            name: null,
-                            imageUrl: h.result_image_url,
-                            clothingUrl: null,
-                            modelUrl: null,
-                            timestamp: new Date(h.created_at).getTime(),
-                            sourceUrl: null,
-                            outfitId: null,
-                            tryonHistoryId: h.id || null
-                        }));
+                        .map((h, i) => {
+                            const clothingUrls = Array.isArray(h.clothing_image_urls)
+                                ? h.clothing_image_urls.filter(url => typeof url === 'string' && url)
+                                : [];
+                            return {
+                                id: h.id || `db-${i + 1}`,
+                                name: null,
+                                imageUrl: h.result_image_url,
+                                clothingUrl: clothingUrls[0] || null,
+                                clothingUrls,
+                                modelUrl: h.model_image_url || null,
+                                timestamp: new Date(h.created_at).getTime(),
+                                sourceUrl: null,
+                                outfitId: null,
+                                tryonHistoryId: h.id || null,
+                                gemsUsed: Number.isFinite(h.gems_used) ? h.gems_used : null,
+                                quality: h.quality || null,
+                                status: h.status || 'completed',
+                                createdAt: h.created_at || null,
+                                completedAt: h.completed_at || null,
+                            };
+                        });
                     state.nextResultId = state.results.length + 1;
+                    await _loadSavedOutfitTryOnResults();
                     updateGalleryUI();
+                    refreshTriedViews();
+                    updateUI();
                     console.log('[Fitly] Loaded', state.results.length, 'results from Supabase DB');
                     return;
                 }
@@ -730,10 +1091,33 @@ async function loadResults() {
         // Fallback: local cache
         const data = await chrome.storage.local.get(['fitly_results']);
         if (data.fitly_results?.length > 0) {
-            state.results = data.fitly_results;
+            state.results = data.fitly_results.map((result) => {
+                const clothingUrls = Array.isArray(result.clothingUrls)
+                    ? result.clothingUrls.filter(url => typeof url === 'string' && url)
+                    : [];
+                return {
+                    ...result,
+                    clothingUrl: result.clothingUrl || clothingUrls[0] || null,
+                    clothingUrls,
+                    modelUrl: result.modelUrl || null,
+                    gemsUsed: Number.isFinite(result.gemsUsed) ? result.gemsUsed : null,
+                    quality: result.quality || null,
+                    status: result.status || null,
+                    createdAt: result.createdAt || null,
+                    completedAt: result.completedAt || null,
+                };
+            });
             state.nextResultId = Math.max(...state.results.map(r => r.id || 0), 0) + 1;
             updateGalleryUI();
+            refreshTriedViews();
+            updateUI();
             console.log('[Fitly] Loaded', state.results.length, 'results from local cache');
+        }
+
+        if (state.authenticated) {
+            await _loadSavedOutfitTryOnResults();
+            refreshTriedViews();
+            updateUI();
         }
     } catch (error) {
         console.error('Failed to load results:', error);
@@ -759,17 +1143,37 @@ async function loadResults() {
 async function checkPendingClothingImage() {
     try {
         // Đọc TRỰC TIẾP từ session storage — bypass sessionReady gate
-        const data = await chrome.storage.session.get(['pending_clothing_image', 'pending_source_url', 'pending_original_url']);
+        const data = await chrome.storage.session.get(['pending_clothing_image', 'pending_source_url', 'pending_original_url', 'pending_detected_category']);
         
         if (data.pending_clothing_image) {
-            const imageUrl = data.pending_clothing_image;
             const sourceUrl = data.pending_source_url || null;
-            const originalUrl = data.pending_original_url || imageUrl;
+            const imageUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                ? window.normalizeImageUrlForSidebar(data.pending_clothing_image, sourceUrl)
+                : data.pending_clothing_image;
+            const originalUrlRaw = data.pending_original_url || data.pending_clothing_image;
+            const originalUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                ? window.normalizeImageUrlForSidebar(originalUrlRaw, sourceUrl)
+                : originalUrlRaw;
+            const detectedCategory = data.pending_detected_category || null;
             
             console.log('[Fitly] ✅ Found pending clothing image (direct session read):', imageUrl.substring(0, 80));
+            if (detectedCategory) {
+                console.log('[Fitly] ✅ Pending image has detected category:', detectedCategory);
+            }
 
             // Xóa pending data ngay lập tức — tránh reuse khi retry tiếp theo fire
-            await chrome.storage.session.remove(['pending_clothing_image', 'pending_source_url', 'pending_original_url']).catch(() => {});
+            await chrome.storage.session.remove(['pending_clothing_image', 'pending_source_url', 'pending_original_url', 'pending_detected_category']).catch(() => {});
+
+            if (typeof window.consumeUploadModalWebImage === 'function') {
+                const claimedByUploadModal = await window.consumeUploadModalWebImage({
+                    imageUrl,
+                    originalUrl,
+                    sourceUrl,
+                });
+                if (claimedByUploadModal) {
+                    return;
+                }
+            }
 
             // DEDUP GUARD: Tránh double-add khi CAPTURE_IMAGE đã xử lý cùng URL trước đó
             const alreadySelected = state.selectedItems.some(i =>
@@ -779,6 +1183,12 @@ async function checkPendingClothingImage() {
             );
             if (alreadySelected) {
                 console.log('[Fitly] checkPendingClothingImage: item already selected, skipping (dedup)');
+                if (typeof showToast === 'function') {
+                    const duplicateMessage = typeof t === 'function'
+                        ? t('clothing_already_selected', { default: 'Món đồ này đã có trong lựa chọn hiện tại rồi.' })
+                        : 'Món đồ này đã có trong lựa chọn hiện tại rồi.';
+                    showToast(duplicateMessage, 'info');
+                }
                 return;
             }
 
@@ -790,32 +1200,25 @@ async function checkPendingClothingImage() {
                 return;
             }
 
-            // Proactive CORS proxy: Ảnh từ trang web external thường bị CORS block trong
-            // sidebar context. Proxy qua service worker trước khi add vào selectedItems
-            // để đảm bảo ảnh hiển thị ngay lập tức.
-            let displayUrl = imageUrl;
-            if (imageUrl.startsWith('http') && window.fetchImageViaBackground) {
-                try {
-                    const dataUrl = await fetchImageViaBackground(imageUrl, sourceUrl);
-                    if (dataUrl) {
-                        displayUrl = dataUrl;
-                        console.log('[Fitly] ✅ CORS proxied clothing image successfully');
-                    } else {
-                        console.warn('[Fitly] ⚠️ CORS proxy returned null, using original URL');
-                    }
-                } catch (proxyErr) {
-                    console.warn('[Fitly] ⚠️ CORS proxy failed:', proxyErr.message);
-                }
+            if (typeof window.handleIncomingCapturedClothingImage === 'function') {
+                await window.handleIncomingCapturedClothingImage({
+                    imageUrl,
+                    originalUrl,
+                    sourceUrl,
+                    saveToHistory: false,
+                    trackRecentCapture: false,
+                    detectedCategory,
+                });
+                return;
             }
 
             toggleClothingSelection({
                 id: `capture-${Date.now()}`,
-                imageUrl: displayUrl,
+                imageUrl,
                 name: getCategoryLabel(state.selectedCategory) || t('captured_item'),
                 category: state.selectedCategory,
                 sourceUrl: sourceUrl,
                 originalUrl: originalUrl,
-                // Lưu URL gốc (trước proxy) để tryon backend dùng
                 _originalUrl: originalUrl
             });
         } else {
@@ -829,20 +1232,38 @@ async function checkPendingClothingImage() {
         try {
             const result = await chrome.runtime.sendMessage({ type: 'GET_PENDING_IMAGE' });
             if (result?.imageUrl) {
-                console.log('[Fitly] 🔄 Fallback GET_PENDING_IMAGE succeeded:', result.imageUrl.substring(0, 60));
-                const originalUrl = result.originalUrl || result.imageUrl;
+                const sourceUrl = result.sourceUrl || null;
+                const imageUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                    ? window.normalizeImageUrlForSidebar(result.imageUrl, sourceUrl)
+                    : result.imageUrl;
+                console.log('[Fitly] 🔄 Fallback GET_PENDING_IMAGE succeeded:', imageUrl.substring(0, 60));
+                const originalUrlRaw = result.originalUrl || result.imageUrl;
+                const originalUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+                    ? window.normalizeImageUrlForSidebar(originalUrlRaw, sourceUrl)
+                    : originalUrlRaw;
                 const alreadySelected = state.selectedItems.some(i =>
-                    i.imageUrl === result.imageUrl
+                    i.imageUrl === imageUrl
                     || i.imageUrl === originalUrl
                     || i._originalUrl === originalUrl
                 );
                 if (!alreadySelected) {
+                    if (typeof window.handleIncomingCapturedClothingImage === 'function') {
+                        await window.handleIncomingCapturedClothingImage({
+                            imageUrl,
+                            originalUrl,
+                            sourceUrl,
+                            saveToHistory: false,
+                            trackRecentCapture: false,
+                        });
+                        return;
+                    }
+
                     toggleClothingSelection({
                         id: `capture-${Date.now()}`,
-                        imageUrl: result.imageUrl,
+                        imageUrl: imageUrl,
                         name: getCategoryLabel(state.selectedCategory) || t('captured_item'),
                         category: state.selectedCategory,
-                        sourceUrl: result.sourceUrl || null,
+                        sourceUrl: sourceUrl,
                         originalUrl: originalUrl,
                         _originalUrl: originalUrl
                     });
@@ -924,32 +1345,50 @@ async function handleEmailLoginSubmit() {
  * handleEmailRegisterSubmit — Đọc form register, validate, gửi EMAIL_REGISTER, xử lý response
  * Called by: setup_event_listeners_and_drag_drop.js (click + Enter key)
  */
+function setRegisterStatusLabel(message = '', tone = 'info') {
+    const statusEl = document.getElementById('register-status-label');
+    if (!statusEl) return;
+
+    statusEl.textContent = message || '';
+    statusEl.classList.toggle('hidden', !message);
+    statusEl.classList.remove('is-error', 'is-info', 'is-success');
+
+    if (!message) return;
+
+    const normalizedTone = tone === 'success' || tone === 'error' ? tone : 'info';
+    statusEl.classList.add(`is-${normalizedTone}`);
+}
+
 async function handleEmailRegisterSubmit() {
     const nameInput = document.getElementById('register-name');
     const emailInput = document.getElementById('register-email');
     const passwordInput = document.getElementById('register-password');
     const confirmInput = document.getElementById('register-confirm-password');
+    const sendConfirmationEmailInput = document.getElementById('register-send-confirmation-email');
     const submitBtn = document.getElementById('register-submit-btn');
 
     const fullName = nameInput?.value?.trim() || '';
     const email = emailInput?.value?.trim() || '';
     const password = passwordInput?.value || '';
     const confirmPassword = confirmInput?.value || '';
+    const sendConfirmationEmail = sendConfirmationEmailInput?.checked !== false;
+
+    setRegisterStatusLabel('');
 
     // STEP 1: Client-side validation
     if (!email || !password) {
-        showToast(t('enter_email_password') || 'Vui lòng nhập email và mật khẩu', 'error');
+        setRegisterStatusLabel(t('enter_email_password') || 'Vui lòng nhập email và mật khẩu', 'error');
         return;
     }
 
     if (password.length < 6) {
-        showToast(t('password_too_short') || 'Mật khẩu phải ít nhất 6 ký tự', 'error');
+        setRegisterStatusLabel(t('password_too_short') || 'Mật khẩu phải ít nhất 6 ký tự', 'error');
         passwordInput?.focus();
         return;
     }
 
     if (password !== confirmPassword) {
-        showToast(t('password_mismatch') || 'Mật khẩu xác nhận không khớp', 'error');
+        setRegisterStatusLabel(t('password_mismatch') || 'Mật khẩu xác nhận không khớp', 'error');
         confirmInput?.select();
         return;
     }
@@ -961,37 +1400,57 @@ async function handleEmailRegisterSubmit() {
     }
 
     try {
-        // STEP 3: Gọi background handler
-        const response = await chrome.runtime.sendMessage({
+        // STEP 3: Gọi background handler với timeout guard
+        // MV3 SW có thể bị Chrome kill giữa flow dài (instant signup + fallback)
+        // → sendMessage throw "Could not establish connection" → user thấy "Connection error"
+        const sendRegister = () => chrome.runtime.sendMessage({
             type: 'EMAIL_REGISTER',
-            data: { email, password, fullName },
+            data: { email, password, fullName, sendConfirmationEmail },
         });
+
+        let response;
+        try {
+            response = await Promise.race([
+                sendRegister(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 30000)),
+            ]);
+        } catch (firstErr) {
+            // Retry 1 lần — SW có thể đã restart xong sau lần gọi đầu fail
+            console.warn('[Fitly] Register sendMessage failed, retrying once...', firstErr.message);
+            await new Promise(r => setTimeout(r, 500));
+            response = await Promise.race([
+                sendRegister(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 30000)),
+            ]);
+        }
 
         if (response?.success) {
             if (response.authenticated) {
                 // STEP 4a: Auto-confirm → đăng nhập luôn
-                showToast(t('register_success') || 'Tạo tài khoản thành công!', 'success');
+                setRegisterStatusLabel(
+                    t('register_success_instant', {
+                        default: 'Tạo tài khoản thành công! Bạn đã được đăng nhập ngay.',
+                    }),
+                    'success',
+                );
                 await checkAuthState();
             } else if (response.needsVerification) {
                 // STEP 4b: Cần xác nhận email
-                showToast(
+                setRegisterStatusLabel(
                     t('check_email_verify') || '📧 Vui lòng kiểm tra email để xác nhận tài khoản',
-                    'info'
+                    'info',
                 );
-                // Chuyển sang tab login để user đăng nhập sau khi verify
-                document.querySelector('.auth-tab[data-tab="login"]')?.click();
-                if (emailInput?.value) {
-                    const loginEmail = document.getElementById('login-email');
-                    if (loginEmail) loginEmail.value = emailInput.value;
-                }
             }
         } else {
-            // STEP 4c: Thất bại → hiện toast lỗi
-            showToast(response?.error || t('register_failed') || 'Tạo tài khoản thất bại', 'error');
+            // STEP 4c: Thất bại → hiện lỗi cụ thể từ background
+            setRegisterStatusLabel(response?.error || t('register_failed') || 'Tạo tài khoản thất bại', 'error');
         }
     } catch (err) {
-        console.error('[Fitly] handleEmailRegisterSubmit error:', err);
-        showToast(t('auth_network_error') || 'Lỗi kết nối. Vui lòng thử lại.', 'error');
+        console.error('[Fitly] handleEmailRegisterSubmit error:', err.message);
+        const errorMsg = err.message === 'TIMEOUT'
+            ? (t('request_timeout') || 'Yêu cầu quá lâu. Vui lòng thử lại.')
+            : (t('auth_network_error') || 'Lỗi kết nối. Vui lòng thử lại.');
+        setRegisterStatusLabel(errorMsg, 'error');
     } finally {
         // STEP 5: Restore button
         if (submitBtn) {
@@ -1039,7 +1498,7 @@ function showAuthExpiredOverlay() {
                 console.log('[DEBUG-AUTH-EXPIRED-OVERLAY] GOOGLE_SIGN_IN result:', result?.success ? 'SUCCESS' : 'FAILED');
                 if (result?.success) {
                     showErrorOverlay(false);
-                    showToast('✅ Đăng nhập thành công! Đang thử lại...', 'success');
+                    showToast(t('login_success_retrying', window.state?.locale), 'success');
                     await checkAuthState();
                     // Auto-retry try-on sau re-login — đợi session sync vào background SW
                     if (state.authenticated && state.modelImage && (state.selectedItems?.length > 0 || state.clothingImage)) {
@@ -1048,13 +1507,13 @@ function showAuthExpiredOverlay() {
                     }
                 } else {
                     console.error('[DEBUG-AUTH-EXPIRED-OVERLAY] Re-login failed:', result?.error);
-                    showToast(result?.error || 'Đăng nhập thất bại', 'error');
+                    showToast(result?.error || t('login_failed', window.state?.locale), 'error');
                     reloginBtn.disabled = false;
                     reloginBtn.innerHTML = '<span class="material-symbols-outlined">login</span> Đăng nhập lại';
                 }
             } catch (err) {
                 console.error('[DEBUG-AUTH-EXPIRED-OVERLAY] Re-login exception:', err.message);
-                showToast('Lỗi kết nối. Vui lòng thử lại.', 'error');
+                showToast(t('auth_network_error', window.state?.locale), 'error');
                 reloginBtn.disabled = false;
                 reloginBtn.innerHTML = '<span class="material-symbols-outlined">login</span> Đăng nhập lại';
             }

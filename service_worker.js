@@ -106,13 +106,23 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
             let imageUrl = info.srcUrl || null;
             let altText = '';
             let nearbyText = '';
+            let productTitle = '';
+            let productUrl = '';
             const freshContextImage = await getFreshContextMenuImage();
+
+            if (freshContextImage) {
+                altText = freshContextImage.altText || '';
+                nearbyText = freshContextImage.nearbyText || '';
+                productTitle = freshContextImage.productTitle || '';
+                productUrl = freshContextImage.productUrl || '';
+            }
 
             console.log('[Fitly][DEBUG-CTX] ====== CONTEXT MENU CLICK ======');
             console.log('[Fitly][DEBUG-CTX] menuItemId:', info.menuItemId);
             console.log('[Fitly][DEBUG-CTX] srcUrl:', info.srcUrl?.substring(0, 100) || 'NULL');
             console.log('[Fitly][DEBUG-CTX] linkUrl:', info.linkUrl?.substring(0, 100) || 'NULL');
             console.log('[Fitly][DEBUG-CTX] pageUrl:', info.pageUrl?.substring(0, 80) || 'NULL');
+            console.log('[Fitly][DEBUG-CTX] productUrl:', productUrl?.substring(0, 100) || 'NULL');
             console.log('[Fitly][DEBUG-CTX] mediaType:', info.mediaType || 'NULL');
             console.log('[Fitly][DEBUG-CTX] imageUrl (initial):', imageUrl?.substring(0, 100) || 'NULL');
 
@@ -121,8 +131,6 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
                 console.log('[Fitly][DEBUG-CTX] No srcUrl — checking fresh session image...');
                 if (freshContextImage?.url) {
                     imageUrl = freshContextImage.url;
-                    altText = freshContextImage.altText || '';
-                    nearbyText = freshContextImage.nearbyText || '';
                     console.log('[Fitly][DEBUG-CTX] Got imageUrl from session:', imageUrl?.substring(0, 100));
                 } else if (looksLikeImageUrl(info.linkUrl)) {
                     imageUrl = info.linkUrl;
@@ -151,7 +159,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
                     srcUrl: imageUrl,
                     pageUrl: info.pageUrl,
                     altText,
-                    nearbyText
+                    productTitle,
+                    nearbyText,
+                    productUrl,
                 }, tab, true);
             } else if (info.menuItemId === 'fitly-add-wardrobe') {
                 // skipOpen=true vì đã mở sidePanel ở STEP 1
@@ -159,7 +169,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
                     srcUrl: imageUrl,
                     pageUrl: info.pageUrl,
                     altText,
-                    nearbyText
+                    productTitle,
+                    nearbyText,
+                    productUrl,
                 }, tab, true);
             }
         } catch (error) {
@@ -311,7 +323,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     imageUrl: croppedDataUrl,
                     originalUrl: croppedDataUrl,
                     sourceUrl: pageUrl || ''
-                }).catch(() => { });
+                }).catch((err) => {
+                    // FIX (MEDIUM #10): Log failure reason instead of silent swallow.
+                    // Silent failure means we lose visibility if the sidebar message handler
+                    // is broken or SW dies before delivery. Retries below will mitigate user impact.
+                    console.warn('[SW] CAPTURE_REGION: CAPTURE_IMAGE sendMessage failed:', err?.message || err);
+                });
 
                 // Retry SHOW_PENDING_CLOTHING for sidebar init timing
                 const sendPending = () => {

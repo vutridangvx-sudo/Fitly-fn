@@ -74,6 +74,7 @@
         images.forEach(img => {
             if (isValidClothingImage(img)) {
                 img.classList.add('vt-selectable');
+                img.addEventListener('pointerdown', handleImagePointerDown, true);
                 img.addEventListener('click', handleImageClick, true);
                 img.addEventListener('mouseenter', handleImageHover);
                 img.addEventListener('mouseleave', handleImageLeave);
@@ -467,6 +468,8 @@
         if (url.startsWith('blob:')) {
             try {
                 const response = await fetch(url);
+                // BUG #9: Missing response.ok check — would call blob() on error status responses.
+                if (!response.ok) throw new Error('Blob fetch not OK');
                 const blob = await response.blob();
                 return await blobToDataUrl(blob);
             } catch (err) {
@@ -475,6 +478,12 @@
             }
         }
         if (url.startsWith('http')) {
+            // BUG #2 (HIGH): Direct fetch fails on CORS-blocked CDN images (ZARA, H&M, ASOS).
+            // Bypass CORS via the extension service worker, which has host permissions.
+            const swResult = await fetchViaServiceWorker(url, window.location.href);
+            if (swResult) return swResult;
+
+            // Direct fetch as final fallback (may still CORS-block for strict CDNs).
             try {
                 const response = await fetch(url, {
                     credentials: 'include',
@@ -494,6 +503,21 @@
         return url;
     }
 
+    // BUG #2 (HIGH): CORS bypass via extension service worker — same pattern as inject_image_hover_button.js
+    async function fetchViaServiceWorker(imageUrl, referrerUrl) {
+        try {
+            const response = await chrome.runtime.sendMessage({
+                type: 'FETCH_IMAGE_FOR_CACHE',
+                imageUrl,
+                referrer: referrerUrl || window.location.href,
+            });
+            if (response?.success && response.base64) return response.base64;
+            return null;
+        } catch (_) {
+            return null;
+        }
+    }
+
     function imageElementToDataUrl(imgEl) {
         if (!imgEl || imgEl.tagName !== 'IMG') return null;
         if (!imgEl.complete || !imgEl.naturalWidth || !imgEl.naturalHeight) return null;
@@ -507,6 +531,9 @@
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             if (!ctx) return null;
+            // BUG #3 (HIGH): Enable CORS so canvas stays untainted for cross-origin images.
+            // Without this, toDataURL() throws SecurityError on CORS-protected CDN images.
+            imgEl.crossOrigin = 'anonymous';
             ctx.drawImage(imgEl, 0, 0, w, h);
             return canvas.toDataURL('image/jpeg', 0.9);
         } catch (_) {
@@ -523,9 +550,20 @@
         });
     }
 
-    async function handleImageClick(event) {
+    function suppressSelectionEvent(event) {
         event.preventDefault();
         event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+        }
+    }
+
+    function handleImagePointerDown(event) {
+        suppressSelectionEvent(event);
+    }
+
+    async function handleImageClick(event) {
+        suppressSelectionEvent(event);
 
         const element = event.currentTarget;
         const imageUrl = getImageUrl(element);
@@ -569,6 +607,7 @@
 
         selectedImages.forEach(img => {
             img.classList.remove('vt-selectable');
+            img.removeEventListener('pointerdown', handleImagePointerDown, true);
             img.removeEventListener('click', handleImageClick, true);
             img.removeEventListener('mouseenter', handleImageHover);
             img.removeEventListener('mouseleave', handleImageLeave);
@@ -611,6 +650,7 @@
                 mutation.addedNodes.forEach((node) => {
                     if (node.nodeName === 'IMG' && isValidClothingImage(node)) {
                         node.classList.add('vt-selectable');
+                        node.addEventListener('pointerdown', handleImagePointerDown, true);
                         node.addEventListener('click', handleImageClick, true);
                         node.addEventListener('mouseenter', handleImageHover);
                         node.addEventListener('mouseleave', handleImageLeave);

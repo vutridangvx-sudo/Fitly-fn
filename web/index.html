@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fitly — Virtual Try-On | Đăng nhập</title>
+    <meta name="description" content="Fitly - Thử đồ ảo bằng AI. Đăng nhập qua extension trình duyệt để trải nghiệm.">
+    <meta name="theme-color" content="#3D0066">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined" rel="stylesheet">
+    <style>
+        /* ── Reset & Base ── */
+        *,
+        *::before,
+        *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --purple-deep: #3D0066;
+            --purple-mid: #7C3AED;
+            --pink-hot: #EC4899;
+            --pink-soft: #F9A8D4;
+            --bg-dark: #0a0a12;
+            --bg-card: rgba(255, 255, 255, 0.04);
+            --text-primary: #f0f0f5;
+            --text-secondary: rgba(240, 240, 245, 0.6);
+            --border-subtle: rgba(255, 255, 255, 0.08);
+            --glow-purple: rgba(124, 58, 237, 0.25);
+            --glow-pink: rgba(236, 72, 153, 0.2);
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        /* ── Animated Background ── */
+        .bg-gradient-orbs {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .bg-gradient-orbs::before,
+        .bg-gradient-orbs::after {
+            content: '';
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(120px);
+            animation: float 12s ease-in-out infinite alternate;
+        }
+
+        .bg-gradient-orbs::before {
+            width: 600px;
+            height: 600px;
+            background: radial-gradient(circle, var(--glow-purple), transparent 70%);
+            top: -15%;
+            left: -10%;
+        }
+
+        .bg-gradient-orbs::after {
+            width: 500px;
+            height: 500px;
+            background: radial-gradient(circle, var(--glow-pink), transparent 70%);
+            bottom: -10%;
+            right: -8%;
+            animation-delay: -6s;
+        }
+
+        @keyframes float {
+            0% {
+                transform: translate(0, 0) scale(1);
+            }
+
+            100% {
+                transform: translate(40px, -30px) scale(1.1);
+            }
+        }
+
+        /* ── Grid Overlay ── */
+        .bg-grid {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+            background-size: 60px 60px;
+        }
+
+        /* ── Main Container ── */
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 480px;
+            width: 100%;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 32px;
+        }
+
+        /* ── Logo ── */
+        .logo-block {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logo-icon-wrapper {
+            width: 80px;
+            height: 80px;
+            border-radius: 22px;
+            background: linear-gradient(135deg, var(--purple-deep), var(--purple-mid), var(--pink-hot));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow:
+                0 8px 32px rgba(124, 58, 237, 0.3),
+                0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+            animation: logo-pulse 4s ease-in-out infinite;
+        }
+
+        @keyframes logo-pulse {
+
+            0%,
+            100% {
+                box-shadow:
+                    0 8px 32px rgba(124, 58, 237, 0.3),
+                    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+            }
+
+            50% {
+                box-shadow:
+                    0 8px 48px rgba(124, 58, 237, 0.45),
+                    0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+            }
+        }
+
+        .logo-icon-wrapper svg {
+            width: 44px;
+            height: 44px;
+            color: white;
+        }
+
+        .logo-text {
+            font-size: 32px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            background: linear-gradient(135deg, #fff 30%, var(--pink-soft));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .logo-tagline {
+            font-size: 14px;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        /* ── Card ── */
+        .card {
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 20px;
+            padding: 32px 28px;
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 24px;
+            text-align: center;
+        }
+
+        .card-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, rgba(124, 58, 237, 0.15), rgba(236, 72, 153, 0.1));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(124, 58, 237, 0.2);
+        }
+
+        .card-icon .material-symbols-outlined {
+            font-size: 28px;
+            color: var(--purple-mid);
+        }
+
+        .card h2 {
+            font-size: 20px;
+            font-weight: 700;
+            line-height: 1.3;
+        }
+
+        .card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            max-width: 360px;
+        }
+
+        /* ── Steps ── */
+        .steps {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            width: 100%;
+            text-align: left;
+        }
+
+        .step {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+            padding: 14px 16px;
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            transition: border-color 0.2s, background 0.2s;
+        }
+
+        .step:hover {
+            border-color: rgba(124, 58, 237, 0.3);
+            background: rgba(124, 58, 237, 0.04);
+        }
+
+        .step-number {
+            flex-shrink: 0;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--purple-mid), var(--pink-hot));
+            color: white;
+            font-size: 13px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .step-content {
+            flex: 1;
+        }
+
+        .step-title {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 3px;
+        }
+
+        .step-desc {
+            font-size: 12.5px;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        /* ── Keyboard Shortcut Badge ── */
+        .kbd {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 2px 7px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 6px;
+            font-family: 'Manrope', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+
+        /* ── CTA Button ── */
+        .btn-cta {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 28px;
+            background: linear-gradient(135deg, var(--purple-mid), var(--pink-hot));
+            color: white;
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 700;
+            border: none;
+            border-radius: 14px;
+            cursor: pointer;
+            text-decoration: none;
+            transition: transform 0.15s, box-shadow 0.2s, opacity 0.15s;
+            box-shadow: 0 4px 20px rgba(124, 58, 237, 0.35);
+        }
+
+        .btn-cta:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 8px 32px rgba(124, 58, 237, 0.5);
+        }
+
+        .btn-cta:active {
+            transform: translateY(0);
+        }
+
+        .btn-cta .material-symbols-outlined {
+            font-size: 20px;
+        }
+
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 24px;
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 600;
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background 0.15s, border-color 0.15s;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.15);
+        }
+
+        .btn-secondary .material-symbols-outlined {
+            font-size: 18px;
+        }
+
+        /* ── Extension Detected State ── */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-badge.detected {
+            background: rgba(76, 175, 80, 0.1);
+            border: 1px solid rgba(76, 175, 80, 0.25);
+            color: #66bb6a;
+        }
+
+        .status-badge.not-detected {
+            background: rgba(255, 193, 7, 0.1);
+            border: 1px solid rgba(255, 193, 7, 0.25);
+            color: #ffca28;
+        }
+
+        .status-badge .material-symbols-outlined {
+            font-size: 15px;
+        }
+
+        /* ── Footer ── */
+        .footer {
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-align: center;
+            padding: 16px;
+        }
+
+        .footer a {
+            color: var(--pink-soft);
+            text-decoration: none;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 480px) {
+            .container {
+                padding: 20px 16px;
+            }
+
+            .card {
+                padding: 24px 20px;
+            }
+
+            .logo-text {
+                font-size: 28px;
+            }
+        }
+
+        /* ── Fade-in animation ── */
+        .fade-in {
+            opacity: 0;
+            transform: translateY(16px);
+            animation: fadeUp 0.5s ease-out forwards;
+        }
+
+        .fade-in:nth-child(2) {
+            animation-delay: 0.1s;
+        }
+
+        .fade-in:nth-child(3) {
+            animation-delay: 0.2s;
+        }
+
+        @keyframes fadeUp {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* ── Divider ── */
+        .divider-or {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .divider-or::before,
+        .divider-or::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: var(--border-subtle);
+        }
+
+        /* ── Hidden utility ── */
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Animated Background -->
+    <div class="bg-gradient-orbs" aria-hidden="true"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
+
+    <div class="container">
+        <!-- Logo -->
+        <div class="logo-block fade-in">
+            <div class="logo-icon-wrapper">
+                <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="118" y="128" width="58" height="270" rx="10" fill="currentColor" />
+                    <rect x="118" y="128" width="180" height="56" rx="10" fill="currentColor" />
+                    <rect x="118" y="238" width="140" height="50" rx="10" fill="currentColor" />
+                    <path d="M295 145C295 145 320 148 340 145L380 230L355 230L345 215L345 380C345 390 337 398 327 398L263 398C253 398 245 390 245 380L245 215L235 230L210 230L250 145C262 148 283 148 295 145Z"
+                        fill="currentColor" opacity="0.9" />
+                </svg>
+            </div>
+            <span class="logo-text">Fitly</span>
+            <span class="logo-tagline">Virtual Try-On — Thử đồ ảo bằng AI</span>
+        </div>
+
+        <!-- Extension Detected Card -->
+        <div id="card-detected" class="card fade-in hidden">
+            <span class="status-badge detected">
+                <span class="material-symbols-outlined">check_circle</span>
+                Extension đã cài đặt
+            </span>
+            <h2>Mở sidebar để đăng nhập</h2>
+            <p>Fitly hoạt động ngay trên trình duyệt. Bấm icon Fitly trên thanh công cụ hoặc dùng phím tắt để mở
+                sidebar đăng nhập.</p>
+
+            <div class="steps">
+                <div class="step">
+                    <span class="step-number">1</span>
+                    <div class="step-content">
+                        <div class="step-title">Bấm icon Fitly</div>
+                        <div class="step-desc">Trên thanh extension (góc phải trình duyệt), bấm vào icon
+                            <strong>Fitly</strong> → chọn "Open side panel"</div>
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-number">2</span>
+                    <div class="step-content">
+                        <div class="step-title">Đăng nhập / Đăng ký</div>
+                        <div class="step-desc">Sidebar sẽ hiện form đăng nhập. Dùng email hoặc Google để tạo tài khoản.
+                        </div>
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-number">3</span>
+                    <div class="step-content">
+                        <div class="step-title">Bắt đầu thử đồ!</div>
+                        <div class="step-desc">Tải ảnh toàn thân, chọn quần áo → AI phối đồ cho bạn. Tặng
+                            <strong>100 Gems</strong> miễn phí khi đăng ký.</div>
+                    </div>
+                </div>
+            </div>
+
+            <button class="btn-cta" id="btn-open-sidebar" onclick="openExtensionSidebar()">
+                <span class="material-symbols-outlined">open_in_new</span>
+                Mở Fitly Sidebar
+            </button>
+        </div>
+
+        <!-- Extension NOT Detected Card -->
+        <div id="card-not-detected" class="card fade-in hidden">
+            <span class="status-badge not-detected">
+                <span class="material-symbols-outlined">info</span>
+                Chưa phát hiện Extension
+            </span>
+            <h2>Cài Fitly Extension để đăng nhập</h2>
+            <p>Fitly là tiện ích mở rộng trình duyệt (Chrome / Brave / Edge). Cài đặt miễn phí để bắt đầu thử đồ ảo
+                bằng AI.</p>
+
+            <div class="steps">
+                <div class="step">
+                    <span class="step-number">1</span>
+                    <div class="step-content">
+                        <div class="step-title">Cài Fitly Extension</div>
+                        <div class="step-desc">Bấm nút bên dưới để mở Chrome Web Store và cài đặt Fitly miễn phí.</div>
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-number">2</span>
+                    <div class="step-content">
+                        <div class="step-title">Ghim Extension</div>
+                        <div class="step-desc">Sau khi cài, bấm icon 🧩 puzzle → ghim Fitly lên thanh công cụ để dễ
+                            truy cập.</div>
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-number">3</span>
+                    <div class="step-content">
+                        <div class="step-title">Mở Sidebar & Đăng nhập</div>
+                        <div class="step-desc">Bấm icon Fitly → sidebar mở ra → đăng nhập bằng email hoặc Google. Nhận
+                            <strong>100 Gems</strong> miễn phí!</div>
+                    </div>
+                </div>
+            </div>
+
+            <a class="btn-cta" id="btn-install" href="#" target="_blank" rel="noopener">
+                <span class="material-symbols-outlined">download</span>
+                Cài đặt Fitly — Miễn phí
+            </a>
+
+            <div class="divider-or">hoặc</div>
+
+            <button class="btn-secondary" onclick="location.reload()">
+                <span class="material-symbols-outlined">refresh</span>
+                Đã cài rồi? Tải lại trang
+            </button>
+        </div>
+
+        <!-- Loading state (shown first) -->
+        <div id="card-loading" class="card fade-in">
+            <div class="card-icon">
+                <span class="material-symbols-outlined">search</span>
+            </div>
+            <h2>Đang kiểm tra Extension...</h2>
+            <p>Vui lòng chờ trong giây lát</p>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer fade-in">
+            <p>© 2024 Fitly — <a href="mailto:support@fitly.app">support@fitly.app</a></p>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * File: web/index.html (inline script)
+         * Purpose: Detect Fitly extension and guide user to open sidebar login
+         * Layer: Presentation (static landing page)
+         */
+
+        // [Domain:Web] STEP 1 — Detect extension via content script injection
+        // The Fitly extension injects auth_listener.js on fitly.app/*
+        // We use a custom event to detect its presence
+        let extensionDetected = false;
+
+        function showDetected() {
+            document.getElementById('card-loading').classList.add('hidden');
+            document.getElementById('card-detected').classList.remove('hidden');
+            document.getElementById('card-not-detected').classList.add('hidden');
+        }
+
+        function showNotDetected() {
+            document.getElementById('card-loading').classList.add('hidden');
+            document.getElementById('card-detected').classList.add('hidden');
+            document.getElementById('card-not-detected').classList.remove('hidden');
+        }
+
+        // [Domain:Web] STEP 2 — Try to communicate with extension
+        // auth_listener.js listens for FITLY_REQUEST_AUTH and responds
+        // If we get a response, extension is installed
+        function detectExtension() {
+            // Method 1: Check if chrome.runtime is accessible (won't work from web page)
+            // Method 2: Use postMessage handshake with auth_listener.js
+            window.postMessage({ type: 'FITLY_PING_FROM_WEB' }, '*');
+
+            // Method 3: Check for injected content script markers
+            // auth_listener.js posts FITLY_REQUEST_AUTH on load, 
+            // we listen for any Fitly-related message
+            const timeout = setTimeout(() => {
+                if (!extensionDetected) {
+                    showNotDetected();
+                }
+            }, 1500);
+
+            window.addEventListener('message', (event) => {
+                if (event.source !== window) return;
+                const msg = event.data;
+                // auth_listener.js sends FITLY_REQUEST_AUTH on page load
+                if (
+                    msg?.type === 'FITLY_REQUEST_AUTH' ||
+                    msg?.type === 'FITLY_AUTH_STATE' ||
+                    msg?.type === 'FITLY_PONG'
+                ) {
+                    extensionDetected = true;
+                    clearTimeout(timeout);
+                    showDetected();
+                }
+            });
+
+            // Also try external messaging if we know extension ID
+            if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+                try {
+                    // This only works if extension has externally_connectable configured
+                    // Fallback — won't hurt if it fails
+                } catch (e) { /* expected */ }
+            }
+        }
+
+        // [Domain:Web] STEP 3 — Attempt to open sidebar
+        function openExtensionSidebar() {
+            // We can't directly open the side panel from a web page.
+            // Best we can do is send a message to the extension asking it to open.
+            window.postMessage({
+                type: 'FITLY_OPEN_SIDEBAR',
+                source: 'fitly-web'
+            }, '*');
+
+            // Show a helpful toast
+            const btn = document.getElementById('btn-open-sidebar');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = `
+                <span class="material-symbols-outlined">check</span>
+                Bấm icon Fitly trên toolbar!
+            `;
+            btn.style.opacity = '0.7';
+            btn.style.pointerEvents = 'none';
+
+            setTimeout(() => {
+                btn.innerHTML = originalText;
+                btn.style.opacity = '';
+                btn.style.pointerEvents = '';
+            }, 3000);
+        }
+
+        // [Domain:Web] STEP 4 — Set Chrome Web Store URL
+        // TODO: Replace with actual Chrome Web Store URL when published
+        function setInstallUrl() {
+            const installBtn = document.getElementById('btn-install');
+            // Placeholder — update when extension is published
+            const storeUrl = 'https://chromewebstore.google.com/detail/fitly-virtual-try-on/';
+            installBtn.href = storeUrl;
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            setInstallUrl();
+            detectExtension();
+        });
+    </script>
+</body>
+
+</html>

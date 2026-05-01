@@ -82,7 +82,18 @@ function renderSelectedBubbles() {
              style="animation-delay: ${index * 0.08}s">
             <img src="${item._cachedDataUrl || item.imageUrl}" alt="${item.category}" referrerpolicy="no-referrer">
             ${isPrimary ? '<div class="bubble-primary-badge">★</div>' : ''}
-            <div class="bubble-category-badge">${getCategoryLabel(item.category) || itemLabel}</div>
+            <div class="bubble-category-badge interactive">
+                <span>${getCategoryLabel(item.category) || itemLabel}</span>
+                <span class="material-symbols-outlined select-icon" style="font-size: 14px; margin-left: -2px; transform: scale(0.9); font-weight: 700;">expand_more</span>
+                <select class="bubble-category-select" data-index="${realIndex}" title="${t('change_category', {default: 'Đổi phân loại'})}">
+                    <option value="top" ${item.category === 'top' ? 'selected' : ''}>${getCategoryLabel('top')}</option>
+                    <option value="bottom" ${item.category === 'bottom' ? 'selected' : ''}>${getCategoryLabel('bottom')}</option>
+                    <option value="dress" ${item.category === 'dress' ? 'selected' : ''}>${getCategoryLabel('dress')}</option>
+                    <option value="shoes" ${item.category === 'shoes' ? 'selected' : ''}>${getCategoryLabel('shoes')}</option>
+                    <option value="accessories" ${item.category === 'accessories' ? 'selected' : ''}>${getCategoryLabel('accessories')}</option>
+                    <option value="outfit" ${item.category === 'outfit' ? 'selected' : ''}>${getCategoryLabel('outfit')}</option>
+                </select>
+            </div>
             <button class="bubble-remove-btn" data-index="${realIndex}" title="${t('remove_selection')}">
                 <span class="material-symbols-outlined">close</span>
             </button>
@@ -133,6 +144,21 @@ function renderSelectedBubbles() {
         });
     });
 
+    // Category change handler
+    container.querySelectorAll('.bubble-category-select').forEach(select => {
+        select.addEventListener('change', (e) => {
+            e.stopPropagation();
+            const index = parseInt(select.dataset.index);
+            const newCategory = select.value;
+            if (!isNaN(index) && state.selectedItems[index]) {
+                state.selectedItems[index].category = newCategory;
+                if (window.saveSelectedItems) saveSelectedItems();
+                if (window.updateUI) updateUI();
+            }
+        });
+        select.addEventListener('click', (e) => e.stopPropagation()); // Prevent bubble click
+    });
+
     // Click bubble → set as primary item
     container.querySelectorAll('.selected-item-bubble').forEach(bubble => {
         bubble.addEventListener('click', (e) => {
@@ -161,6 +187,27 @@ function renderSelectedBubbles() {
             if (window.renderClothingHistory) renderClothingHistory();
         });
     }
+
+    // Add to wardrobe button (inside clothing image container)
+    const addToWardrobeBtn = document.getElementById('add-clothing-to-wardrobe-btn');
+    if (addToWardrobeBtn && !addToWardrobeBtn.dataset.bound) {
+        addToWardrobeBtn.dataset.bound = 'true';
+        addToWardrobeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.clothingImage && state.selectedItems) {
+                const primaryItem = state.selectedItems.find(i => i.imageUrl === state.clothingImage) || state.selectedItems[0];
+                if (primaryItem && window.openAddWardrobeModal) {
+                    window.openAddWardrobeModal({
+                        imageUrl: primaryItem.imageUrl,
+                        pageUrl: primaryItem.pageUrl,
+                        detectedCategory: primaryItem.category || 'top',
+                        sourceName: primaryItem.sourceName || 'Web',
+                        altText: primaryItem.name || primaryItem.altText || ''
+                    });
+                }
+            }
+        });
+    }
 }
 
 function renderGalleryCard(result, isSelected) {
@@ -180,6 +227,11 @@ function renderGalleryCard(result, isSelected) {
     const tagBadgeHtml = tagData && result.tag !== 'latest'
         ? `<div class="card-tag-badge" style="--tag-color: ${tagData.color}"><span class="material-symbols-outlined" style="font-size: 12px;">${tagData.icon}</span>${tagData.label}</div>`
         : '';
+        
+    // [Domain:Privacy] Trust badge
+    const privacyBadgeHtml = typeof window.createTrustBadge === 'function' 
+        ? window.createTrustBadge().outerHTML 
+        : '';
 
     return `
         <div class="gallery-card ${isSelected ? 'card-selected' : ''}" data-id="${result.id}">
@@ -195,6 +247,7 @@ function renderGalleryCard(result, isSelected) {
             <div class="gallery-card-content">
                 <h3 class="gallery-card-title" contenteditable="true" spellcheck="false" data-id="${result.id}" title="${t('click_to_rename')}">${escapeHtml(displayName)}</h3>
                 <p class="gallery-card-meta">${t('created_time_ago', { time: timeAgo })}</p>
+                <div style="margin-top: 4px; margin-bottom: 8px;">${privacyBadgeHtml}</div>
                 <div class="gallery-card-actions">
                     <button class="card-detail-btn" data-action="detail">
                         <span class="material-symbols-outlined" style="font-size: 14px;">zoom_in</span> ${t('detail')}

@@ -69,6 +69,18 @@ async function init() {
         await authCheckPromise.catch(() => { }); // không bao giờ reject, chỉ đảm bảo auth settle
     }
 
+    // Setup UI interactions FIRST — so login buttons work immediately
+    // even if data loads below are slow or hang
+    setupEventListeners();
+    setupInfiniteScroll();
+    initCategoryTabs();
+    if (window.initOutfitSlots) initOutfitSlots();
+    initMixMatchToggle();
+    initTooltipSystem();
+    setupMainImageClickHandler();
+    initAddWardrobeModal();
+    initUploadClothingModal();
+
     // Khởi tạo các modules — PARALLEL loading for speed
     // Group 1: Independent data loads (run all at once)
     initWardrobe();
@@ -86,17 +98,6 @@ async function init() {
 
     // Group 2: Depends on clothing data being loaded
     await checkPendingClothingImage();
-
-    // Setup UI interactions
-    setupEventListeners();
-    setupInfiniteScroll();
-    initCategoryTabs();
-    if (window.initOutfitSlots) initOutfitSlots();
-    initMixMatchToggle();
-    initTooltipSystem();
-    setupMainImageClickHandler();
-    initAddWardrobeModal();
-    initUploadClothingModal();
     // NOTE: listenForMessages, listenForStorageChanges, setupAuthStateListener
     // đã được gọi ở đầu init() để không bỏ lỡ messages từ context menu
 
@@ -128,11 +129,14 @@ async function init() {
 // START APPLICATION
 // ==========================================
 
-// Khởi tạo ứng dụng
-init();
+async function bootstrapSidebar() {
+    initProfileMenuEvents();
+    await loadLanguagePreference();
+    await init();
+}
 
-// Load ngôn ngữ preference
-loadLanguagePreference();
-
-// Khởi tạo profile menu events
-initProfileMenuEvents();
+bootstrapSidebar().catch((error) => {
+    console.error('[Fitly] Sidebar bootstrap failed:', error);
+    hideSidebarLoading();
+    showAuthSection();
+});

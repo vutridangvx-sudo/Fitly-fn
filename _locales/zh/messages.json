@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - 虚拟试穿",
+        "description": "Chrome网上应用店中显示的扩展名称"
+    },
+    "extension_description": {
+        "message": "AI驱动的虚拟试穿。右键点击任何服装图片，即可查看穿着效果。",
+        "description": "Chrome网上应用店扩展说明"
+    }
+}

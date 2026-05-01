@@ -51,30 +51,38 @@ const state = {
     recentClothing: [],
     showRecentClothing: false,
     userModels: [],
+    modelImageOffsets: {},
     defaultModelId: null,
     selectedModelId: null,
     results: [],
+    savedOutfitTryOnResults: [],
     activePopups: [],
     resultWindows: {},
     nextResultId: 1,
     activeGalleryTab: 'latest',
-    locale: 'vi',
+    locale: DEFAULT_LOCALE || 'en',
     showGemsPanel: false,
     showLanguagePanel: false,
     hiddenOutfitIds: [], // IDs of outfits hidden by user (not deleted)
     showHiddenOutfits: false, // Toggle show/hide hidden outfits
     tryonProcessing: false, // Guard: suppress auth-expired handlers during active try-on
+    activeTryOnRequestId: null,
+    canCancelTryOn: false,
+    isCancellingTryOn: false,
 };
 
 // ==========================================
 // CONFIG
 // ==========================================
+// Web App Base URL
+const WEB_APP_BASE_URL = 'https://fitly.app';
+
 const GEM_COST_STANDARD = 10;
 const GEM_COST_HD = 10;
 const GEM_COST_EDIT = 8;
 const GEM_COST_TRANSFER = 10;
 const GEM_COST_ANALYZE = 1;
-const MAX_SELECTED_ITEMS = 5;
+const MAX_SELECTED_ITEMS = 6;
 
 const SAMPLE_WARDROBE_ITEMS = [
     {
@@ -195,6 +203,8 @@ const elements = {
     selectedItemsBubbles: $('selected-items-bubbles'),
     pasteUrlBtn: $('paste-url-btn'),
     tryOnBtn: $('try-on-btn'),
+    duplicateTryOnWarning: $('duplicate-tryon-warning'),
+    duplicateTryOnWarningText: $('duplicate-tryon-warning-text'),
     resultPreviewSection: $('result-preview-section'),
     resultThumbnails: $('result-thumbnails'),
     resultCount: $('result-count'),
@@ -202,6 +212,7 @@ const elements = {
     loadingOverlay: $('loading-overlay'),
     loadingText: $('loading-text'),
     loadingProgressBar: $('loading-progress-bar'),
+    loadingCancelBtn: $('loading-cancel-btn'),
     errorOverlay: $('error-overlay'),
     errorMessageText: $('error-message-text'),
     errorRetryBtn: $('error-retry-btn'),

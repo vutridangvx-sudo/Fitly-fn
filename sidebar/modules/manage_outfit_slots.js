@@ -20,12 +20,13 @@
 // CONSTANTS
 // ==========================================
 
-const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'shoes', 'accessories'];
+const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories'];
 
 const CATEGORY_LABELS = {
     top: 'Áo',
     bottom: 'Quần',
     dress: 'Váy/Đầm',
+    outerwear: 'Áo khoác',
     shoes: 'Giày',
     accessories: 'Phụ kiện'
 };
@@ -35,6 +36,270 @@ const CATEGORY_LABELS = {
 // ==========================================
 
 let _activeDropdownCategory = null;
+
+/**
+ * Mutual exclusion rules: Dress ↔ Top/Bottom
+ * Returns set of categories that should be DISABLED based on current selections.
+ */
+function _getConflictedCategories() {
+    const hasItem = (cat) => state.selectedItems.some(i => i.category === cat);
+    const conflicted = new Set();
+
+    if (hasItem('dress')) {
+        // Dress selected → disable Top + Bottom
+        conflicted.add('top');
+        conflicted.add('bottom');
+    }
+    if (hasItem('top') || hasItem('bottom')) {
+        // Top or Bottom selected → disable Dress
+        conflicted.add('dress');
+    }
+    return conflicted;
+}
+
+/**
+ * _getHeroItem — Determine the current hero (primary) item.
+ * Priority: dress > top > first item in selectedItems.
+ * Hero item is the anchor piece that determines companion slots.
+ */
+function _getHeroItem() {
+    if (state.selectedItems.length === 0) return null;
+    const primaryCategories = ['dress', 'top', 'bottom', 'outerwear'];
+    for (const cat of primaryCategories) {
+        const item = state.selectedItems.find(i => i.category === cat);
+        if (item) return item;
+    }
+    return state.selectedItems[0];
+}
+
+/**
+ * _getHiddenSlotsByHero — Returns set of categories to HIDE based on hero type.
+ * Goes beyond mutual exclusion: adapts the UI to show only relevant companions.
+ *
+ * | Hero Type     | Hide              | Show                          |
+ * |---------------|-------------------|-------------------------------|
+ * | top           | dress             | bottom, shoes, outerwear, pk  |
+ * | bottom        | dress             | top, shoes, outerwear, pk     |
+ * | dress         | top, bottom       | shoes, outerwear, pk          |
+ * | outerwear     | —                 | all                           |
+ * | shoes         | —                 | all                           |
+ * | accessories   | —                 | all                           |
+ */
+function _getHiddenSlotsByHero() {
+    const hero = _getHeroItem();
+    const hidden = new Set();
+    if (!hero) return hidden;
+
+    switch (hero.category) {
+        case 'dress':
+            hidden.add('top');
+            hidden.add('bottom');
+            break;
+        case 'top':
+            hidden.add('dress');
+            break;
+        case 'bottom':
+            hidden.add('dress');
+            break;
+    }
+    return hidden;
+}
+
+/** Hero badge label map */
+const HERO_BADGE_LABELS = {
+    top: '👕 Áo',
+    bottom: '👖 Quần',
+    dress: '👗 Váy/Đầm',
+    outerwear: '🧥 Áo khoác',
+    shoes: '👟 Giày',
+    accessories: '👜 Phụ kiện',
+    outfit: '✨ Outfit',
+};
+
+/**
+ * _updateHeroBadge — Update the hero category badge in the visual header.
+ * Shows the detected category of the current hero item.
+ */
+function _updateHeroBadge() {
+    const badge = document.getElementById('hero-category-badge');
+    if (!badge) return;
+
+    const hero = _getHeroItem();
+    if (!hero) {
+        badge.classList.add('hidden');
+        badge.textContent = '';
+        return;
+    }
+
+    const label = HERO_BADGE_LABELS[hero.category] || hero.category;
+    badge.textContent = label;
+    badge.classList.remove('hidden');
+    badge.dataset.heroCategory = hero.category;
+}
+
+/**
+ * Returns human-readable conflict reason for tooltip.
+ */
+function _getConflictReason(category) {
+    if (category === 'top' || category === 'bottom') {
+        return 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần';
+    }
+    if (category === 'dress') {
+        return 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy';
+    }
+    return '';
+}
+
+function _getSelectedItemsForCategory(category) {
+    if (category === 'accessories') {
+        return state.selectedItems.filter(item => item.category === category);
+    }
+
+    const item = state.selectedItems.find(i => i.category === category);
+    return item ? [item] : [];
+}
+
+function _isSameItem(a, b) {
+    if (!a || !b) return false;
+    if (a.id && b.id && a.id === b.id) return true;
+    if (a.imageUrl && b.imageUrl && a.imageUrl === b.imageUrl) return true;
+    return false;
+}
+
+function _renderAccessoryStack(stackEl, badgeEl, items) {
+    if (!stackEl || !badgeEl) return;
+
+    // Show first item as main thumb in stack, keep it simple
+    const previewItems = items.slice(0, 3);
+    stackEl.innerHTML = previewItems.map((item, index) => `
+        <img
+            class="slot-stack-thumb slot-stack-thumb-${index}"
+            src="${item.imageUrl}"
+            alt="${item.name || 'Accessory'}"
+            loading="lazy"
+            referrerpolicy="no-referrer">
+    `).join('');
+
+    stackEl.classList.toggle('hidden', previewItems.length === 0);
+
+    if (items.length > 1) {
+        badgeEl.textContent = `+${items.length}`;
+        badgeEl.classList.remove('hidden');
+    } else {
+        badgeEl.textContent = '';
+        badgeEl.classList.add('hidden');
+    }
+}
+
+/**
+ * _renderAccessoryChips — Render each selected accessory as an individual
+ * removable chip below the outfit slots grid.
+ *
+ * Layout: [🖼 Kính ❌] [🖼 Túi ❌] [🖼 Đồng hồ ❌] [+ Thêm]
+ */
+function _renderAccessoryChips() {
+    const chipsRow = document.getElementById('accessory-chips-row');
+    if (!chipsRow) return;
+
+    const accessories = state.selectedItems.filter(i => i.category === 'accessories');
+
+    if (accessories.length === 0) {
+        chipsRow.classList.add('hidden');
+        chipsRow.innerHTML = '';
+        return;
+    }
+
+    chipsRow.classList.remove('hidden');
+
+    // Build chips HTML
+    const chipsHtml = accessories.map((item, idx) => {
+        const name = item.name || item.subCategory || item.sub_category || 'Phụ kiện';
+        const escapedName = name.replace(/"/g, '&quot;');
+        const itemId = item.id || item.imageUrl || `acc-${idx}`;
+        return `
+            <div class="accessory-chip" data-acc-id="${itemId}" data-acc-url="${item.imageUrl || ''}">
+                <img class="accessory-chip-thumb" src="${item.imageUrl || ''}" alt="${escapedName}" loading="lazy" referrerpolicy="no-referrer">
+                <span class="accessory-chip-name">${escapedName}</span>
+                <button type="button" class="accessory-chip-remove" title="Bỏ ${escapedName}" aria-label="Bỏ ${escapedName}">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+        `;
+    }).join('');
+
+    // "+ Thêm" button
+    const addChipHtml = `
+        <button type="button" class="accessory-chip-add" id="accessory-add-more-chip" title="Thêm phụ kiện">
+            <span class="material-symbols-outlined">add</span>
+            Thêm
+        </button>
+    `;
+
+    chipsRow.innerHTML = chipsHtml + addChipHtml;
+
+    // STEP 1: Attach remove handlers for each chip
+    chipsRow.querySelectorAll('.accessory-chip-remove').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const chip = btn.closest('.accessory-chip');
+            const accId = chip?.dataset.accId;
+            const accUrl = chip?.dataset.accUrl;
+            if (accId || accUrl) {
+                removeAccessoryItem(accId, accUrl);
+            }
+        });
+    });
+
+    // STEP 2: Attach "add more" handler
+    const addBtn = chipsRow.querySelector('#accessory-add-more-chip');
+    addBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openSlotDropdown('accessories');
+    });
+}
+
+/**
+ * removeAccessoryItem — Remove a single accessory from selection by ID or URL.
+ * Unlike removeItemFromSlot('accessories') which removes ALL accessories.
+ */
+function removeAccessoryItem(itemId, itemUrl) {
+    const idx = state.selectedItems.findIndex(i => {
+        if (i.category !== 'accessories') return false;
+        if (itemId && i.id && i.id === itemId) return true;
+        if (itemUrl && i.imageUrl && i.imageUrl === itemUrl) return true;
+        return false;
+    });
+
+    if (idx === -1) return;
+
+    const removed = state.selectedItems.splice(idx, 1)[0];
+
+    // FIX: Reset continueStylingMode to prevent updateUI from hiding
+    // the clothing container when clothingImage becomes null
+    if (state.continueStylingMode) {
+        state.continueStylingMode = false;
+        const clothingContainer = document.getElementById('clothing-image-container');
+        if (clothingContainer) clothingContainer.classList.remove('hidden');
+    }
+
+    // Update main display if needed
+    if (state.clothingImage === removed.imageUrl) {
+        const primaryCategories = ['dress', 'top'];
+        const newPrimary = state.selectedItems.find(i => primaryCategories.includes(i.category))
+            || state.selectedItems[0];
+        state.clothingImage = newPrimary?.imageUrl || null;
+        state.clothingSourceUrl = newPrimary?.sourceUrl || null;
+    }
+
+    const name = removed.name || 'Phụ kiện';
+    if (typeof showToast === 'function') {
+        showToast(`${name} — đã bỏ chọn`, 'info');
+    }
+    if (window.saveSelectedItems) saveSelectedItems();
+    if (window.updateUI) updateUI();
+
+    renderOutfitSlotsGrid();
+}
 
 function _syncActiveSlotUI(category = null) {
     const grid = document.getElementById('outfit-slots-grid');
@@ -52,16 +317,22 @@ function _syncActiveSlotUI(category = null) {
 // ==========================================
 
 /**
- * renderOutfitSlotsGrid — Sync 5 slot UI with state.selectedItems
+ * renderOutfitSlotsGrid — Sync 6 slot UI with state.selectedItems
  * Called after: toggleClothingSelection, loadSelectedItems, updateUI
+ *
+ * Key behavior: Mutual exclusion — Dress ↔ Top/Bottom.
+ * Conflicting slots are DISABLED (not hidden) with tooltip explanation.
  */
 function renderOutfitSlotsGrid() {
     const grid = document.getElementById('outfit-slots-grid');
     if (!grid) return;
 
     const slots = grid.querySelectorAll('.outfit-slot');
+    const conflicted = _getConflictedCategories();
+    const hiddenByHero = _getHiddenSlotsByHero();
 
     let filledCount = 0;
+    let availableSlots = 0;
 
     slots.forEach(slotEl => {
         const category = slotEl.dataset.slotCategory;
@@ -72,19 +343,55 @@ function renderOutfitSlotsGrid() {
         const emptyDiv = slotEl.querySelector('.outfit-slot-empty');
         const filledDiv = slotEl.querySelector('.outfit-slot-filled');
         const thumbImg = slotEl.querySelector('.slot-thumb');
+        const stackEl = slotEl.querySelector('.slot-thumb-stack');
+        const countBadge = slotEl.querySelector('.slot-count-badge');
+        const labelEl = slotEl.querySelector('.slot-label');
 
-        // Find selected item for this category
-        const selectedItem = state.selectedItems.find(i => i.category === category);
+        // STEP 0a: Hide slots that are irrelevant based on hero item type
+        const isHiddenByHero = hiddenByHero.has(category);
+        slotEl.classList.toggle('slot-hero-hidden', isHiddenByHero);
 
-        if (selectedItem && thumbImg) {
+        // STEP 0b: Handle mutual exclusion — disable conflicted slots (backup)
+        const isConflicted = conflicted.has(category) && !isHiddenByHero;
+        slotEl.classList.toggle('slot-conflicted', isConflicted);
+        if (btn) {
+            btn.disabled = isConflicted || isHiddenByHero;
+            btn.title = isConflicted
+                ? _getConflictReason(category)
+                : isHiddenByHero
+                    ? 'Không áp dụng với item chính hiện tại'
+                    : (CATEGORY_LABELS[category] || category);
+        }
+
+        if (!isConflicted && !isHiddenByHero) {
+            availableSlots++;
+        }
+
+        const selectedItems = _getSelectedItemsForCategory(category);
+        const selectedItem = selectedItems[0];
+
+        if (selectedItem && thumbImg && !isConflicted && !isHiddenByHero) {
             // Filled state
+            const isAccessorySlot = category === 'accessories';
             thumbImg.src = selectedItem.imageUrl;
-            thumbImg.alt = selectedItem.name || category;
+            thumbImg.alt = isAccessorySlot
+                ? selectedItems.map(item => item.name || 'Accessory').join(', ')
+                : (selectedItem.name || category);
+            thumbImg.classList.toggle('hidden', isAccessorySlot);
             filledDiv?.classList.remove('hidden');
             emptyDiv?.classList.add('hidden');
             btn?.classList.add('has-item');
             removeBtn?.classList.remove('hidden');
             filledCount++;
+
+            if (isAccessorySlot) {
+                _renderAccessoryStack(stackEl, countBadge, selectedItems);
+            } else {
+                stackEl?.classList.add('hidden');
+                if (stackEl) stackEl.innerHTML = '';
+                countBadge?.classList.add('hidden');
+                if (countBadge) countBadge.textContent = '';
+            }
 
             // Error fallback for broken images
             thumbImg.onerror = function () {
@@ -98,7 +405,7 @@ function renderOutfitSlotsGrid() {
                 }
             };
         } else {
-            // Empty state
+            // Empty state (or conflicted/hidden — force empty look)
             filledDiv?.classList.add('hidden');
             emptyDiv?.classList.remove('hidden');
             btn?.classList.remove('has-item');
@@ -106,17 +413,37 @@ function renderOutfitSlotsGrid() {
             if (thumbImg) {
                 thumbImg.src = '';
                 thumbImg.alt = '';
+                thumbImg.classList.remove('hidden');
                 delete thumbImg.dataset.retried;
+            }
+            if (stackEl) {
+                stackEl.innerHTML = '';
+                stackEl.classList.add('hidden');
+            }
+            if (countBadge) {
+                countBadge.textContent = '';
+                countBadge.classList.add('hidden');
             }
         }
     });
 
-    // Update counter
+    // Update counter — show filled / available (not always 6)
     const countEl = document.getElementById('outfit-slot-count');
+    const counterEl = document.getElementById('outfit-slot-counter');
     if (countEl) countEl.textContent = filledCount;
+    if (counterEl) {
+        // Update the "/N" part dynamically
+        counterEl.innerHTML = `<span id="outfit-slot-count">${filledCount}</span>/${availableSlots}`;
+    }
 
     // Keep active border in sync with currently opened dropdown
     _syncActiveSlotUI(_activeDropdownCategory);
+
+    // STEP: Render accessory chips row below grid
+    _renderAccessoryChips();
+
+    // STEP: Update hero category badge in header
+    _updateHeroBadge();
 }
 
 // ==========================================
@@ -129,6 +456,16 @@ function renderOutfitSlotsGrid() {
 function openSlotDropdown(category) {
     const panel = document.getElementById('slot-dropdown-panel');
     if (!panel) return;
+
+    // Block opening dropdown for conflicted slots
+    const conflicted = _getConflictedCategories();
+    if (conflicted.has(category)) {
+        const reason = _getConflictReason(category);
+        if (typeof showToast === 'function') {
+            showToast(reason, 'info');
+        }
+        return;
+    }
 
     _activeDropdownCategory = category;
     _syncActiveSlotUI(category);
@@ -165,19 +502,17 @@ function openSlotDropdown(category) {
         if (itemsContainer) {
             itemsContainer.classList.remove('hidden');
 
-            const selectedItem = state.selectedItems.find(i => i.category === category);
+            const selectedItems = _getSelectedItemsForCategory(category);
 
             itemsContainer.innerHTML = items.map(item => {
-                const isSelected = selectedItem && (
-                    selectedItem.imageUrl === item.imageUrl
-                    || selectedItem.id === item.id
-                );
+                const isSelected = selectedItems.some(selectedItem => _isSameItem(selectedItem, item));
                 return `
                     <div class="slot-dropdown-item ${isSelected ? 'selected' : ''}"
                          data-url="${item.imageUrl}"
                          data-id="${item.id || ''}"
                          data-source-url="${item.sourceUrl || ''}"
                          data-name="${item.name || 'Item'}"
+                         data-sub-category="${item.subCategory || item.sub_category || ''}"
                          title="${item.name || 'Item'}">
                         <img src="${item.imageUrl}" alt="${item.name || 'Item'}" loading="lazy"
                              referrerpolicy="no-referrer">
@@ -187,18 +522,27 @@ function openSlotDropdown(category) {
 
             // Click handlers for items
             itemsContainer.querySelectorAll('.slot-dropdown-item').forEach(el => {
-                el.addEventListener('click', () => {
+                el.addEventListener('click', async () => {
                     const url = el.dataset.url;
                     const id = el.dataset.id;
                     const sourceUrl = el.dataset.sourceUrl;
                     const name = el.dataset.name;
+                    const subCategory = el.dataset.subCategory;
+                    const slotItem = items.find(candidate =>
+                        String(candidate.id || '') === String(id || '')
+                        || candidate.imageUrl === url
+                    );
 
-                    selectItemFromSlot({
+                    await selectItemFromSlot({
                         id: id || `slot-${Date.now()}`,
                         imageUrl: url,
+                        originalUrl: slotItem?.originalUrl || slotItem?.original_image_url || url,
+                        _originalUrl: slotItem?.originalUrl || slotItem?.original_image_url || url,
                         name: name,
                         category: category,
-                        sourceUrl: sourceUrl
+                        sourceUrl: sourceUrl,
+                        subCategory: subCategory || undefined,
+                        sub_category: subCategory || undefined,
                     });
                 });
             });
@@ -252,16 +596,45 @@ function _closeDropdownOnOutsideClick(e) {
 // SELECT / REMOVE ITEM FROM SLOT
 // ==========================================
 
-function selectItemFromSlot(item) {
-    // First, remove any existing item of the same category
-    const existingIdx = state.selectedItems.findIndex(i => i.category === item.category);
-    if (existingIdx > -1) {
-        state.selectedItems.splice(existingIdx, 1);
+async function selectItemFromSlot(item) {
+    const isAccessorySlot = item.category === 'accessories';
+    if (!isAccessorySlot) {
+        // FIX #5: Warn before silently removing top/bottom when selecting a dress
+        if (item.category === 'dress') {
+            const hasTop = state.selectedItems.some(i => i.category === 'top');
+            const hasBottom = state.selectedItems.some(i => i.category === 'bottom');
+            if (hasTop || hasBottom) {
+                const removedLabels = [];
+                if (hasTop) removedLabels.push(CATEGORY_LABELS.top);
+                if (hasBottom) removedLabels.push(CATEGORY_LABELS.bottom);
+                const confirmed = await showConfirmDialog({
+                    type: 'warning',
+                    icon: '👗',
+                    title: 'Thay đổi trang phục?',
+                    message: `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`,
+                    confirmText: 'Đồng ý',
+                    cancelText: 'Giữ nguyên',
+                });
+                if (!confirmed) return;  // user cancelled — preserve current selection
+            }
+        }
+
+        // First, remove any existing item of the same category
+        const existingIdx = state.selectedItems.findIndex(i => i.category === item.category);
+        if (existingIdx > -1) {
+            state.selectedItems.splice(existingIdx, 1);
+        }
     }
 
     // Use toggleClothingSelection to add (it handles all the logic)
     if (window.toggleClothingSelection) {
         toggleClothingSelection(item);
+    }
+
+    if (isAccessorySlot) {
+        renderOutfitSlotsGrid();
+        openSlotDropdown(item.category);
+        return;
     }
 
     // Close dropdown
@@ -272,13 +645,22 @@ function selectItemFromSlot(item) {
 }
 
 function removeItemFromSlot(category) {
-    const idx = state.selectedItems.findIndex(i => i.category === category);
-    if (idx > -1) {
-        const removed = state.selectedItems[idx];
-        state.selectedItems.splice(idx, 1);
+    const removedItems = category === 'accessories'
+        ? state.selectedItems.filter(i => i.category === category)
+        : state.selectedItems.filter(i => i.category === category).slice(0, 1);
+
+    if (removedItems.length > 0) {
+        state.selectedItems = state.selectedItems.filter(i => i.category !== category);
+
+        // FIX: Reset continueStylingMode to prevent view collapse
+        if (state.continueStylingMode) {
+            state.continueStylingMode = false;
+            const clothingContainer = document.getElementById('clothing-image-container');
+            if (clothingContainer) clothingContainer.classList.remove('hidden');
+        }
 
         // Update main display image
-        if (state.clothingImage === removed.imageUrl) {
+        if (removedItems.some(item => state.clothingImage === item.imageUrl)) {
             const primaryCategories = ['dress', 'top'];
             const newPrimary = state.selectedItems.find(i => primaryCategories.includes(i.category))
                 || state.selectedItems[0];
@@ -308,21 +690,9 @@ function initOutfitSlots() {
         const removeBtn = slotEl.querySelector('.slot-remove-btn');
         if (!category || !btn) return;
 
-        // Slot button clicks → open dropdown
+        // Slot button clicks → always open dropdown first (even on "+" icon)
+        // User can click "Upload" inside dropdown to access upload form
         btn.addEventListener('click', (e) => {
-            // Quick upload shortcut: click "+" icon in an empty slot
-            if (e.target.closest('.slot-plus')) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (window.openUploadClothingModal) {
-                    openUploadClothingModal({
-                        presetCategory: category,
-                        autoSelectSlot: true,
-                    });
-                }
-                return;
-            }
-
             // Toggle dropdown
             if (_activeDropdownCategory === category) {
                 closeSlotDropdown();
@@ -384,4 +754,5 @@ window.openSlotDropdown = openSlotDropdown;
 window.closeSlotDropdown = closeSlotDropdown;
 window.selectItemFromSlot = selectItemFromSlot;
 window.removeItemFromSlot = removeItemFromSlot;
+window.removeAccessoryItem = removeAccessoryItem;
 window.initOutfitSlots = initOutfitSlots;

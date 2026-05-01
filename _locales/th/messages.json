@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - ลองเสื้อผ้าเสมือนจริง",
+        "description": "ชื่อส่วนขยายที่แสดงใน Chrome Web Store"
+    },
+    "extension_description": {
+        "message": "ลองเสื้อผ้าเสมือนจริงด้วย AI คลิกขวาที่รูปเสื้อผ้าเพื่อดูว่าใส่แล้วเป็นอย่างไร",
+        "description": "คำอธิบายส่วนขยายสำหรับ Chrome Web Store"
+    }
+}

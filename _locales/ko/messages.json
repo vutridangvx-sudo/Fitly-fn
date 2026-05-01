@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - 가상 피팅",
+        "description": "Chrome 웹 스토어에 표시되는 확장 프로그램 이름"
+    },
+    "extension_description": {
+        "message": "AI 기반 가상 피팅. 의류 이미지를 마우스 오른쪽 버튼으로 클릭하면 즉시 착용 모습을 확인할 수 있습니다.",
+        "description": "Chrome 웹 스토어 확장 프로그램 설명"
+    }
+}

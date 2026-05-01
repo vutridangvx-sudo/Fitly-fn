@@ -24,32 +24,155 @@ import { resolveTryOnAuth } from './resolve_tryon_auth.js';
 import { callEdgeWithRetry } from './call_edge_with_retry.js';
 import { uploadAndPersistResult } from './upload_tryon_result.js';
 
+const activeTryOnRequests = new Map();
+const CANCEL_RETRY_DELAYS_MS = [150, 300, 600, 1000, 1500, 2200];
+
+function _normalizeMetadataText(value) {
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.replace(/\s+/g, ' ').trim();
+    return normalized || undefined;
+}
+
+function _normalizeFitIntent(value) {
+    const normalized = _normalizeMetadataText(value)?.toLowerCase();
+    if (!normalized) return undefined;
+    if (['fitted', 'slim', 'tailored', 'body-hugging'].includes(normalized)) return 'fitted';
+    if (['regular', 'classic', 'standard'].includes(normalized)) return 'regular';
+    if (['relaxed', 'loose', 'flowy', 'boxy'].includes(normalized)) return 'relaxed';
+    if (['oversized', 'baggy', 'drop-shoulder'].includes(normalized)) return 'oversized';
+    return undefined;
+}
+
+function _normalizeClothingPayloadItem(item = {}) {
+    return {
+        ...item,
+        color: _normalizeMetadataText(item.color),
+        material: _normalizeMetadataText(item.material),
+        pattern: _normalizeMetadataText(item.pattern),
+        fit_intent: _normalizeFitIntent(item.fit_intent),
+        silhouette_notes: _normalizeMetadataText(item.silhouette_notes),
+    };
+}
+
+function _buildCancelledResponse(cancelResult = {}, tryonId = null) {
+    const alreadyFinished = cancelResult.already_finished === true;
+    return {
+        success: false,
+        cancelled: !alreadyFinished,
+        alreadyFinished,
+        error: cancelResult.message || (alreadyFinished
+            ? 'Ảnh đã hoàn tất nên không thể dừng nữa.'
+            : 'Đã dừng thử đồ. Token không bị trừ.'),
+        errorCode: 'USER_CANCELLED',
+        tryon_id: cancelResult.tryon_id || tryonId || null,
+        gems_remaining: cancelResult.gems_remaining,
+        refunded: cancelResult.refunded === true,
+    };
+}
+
+async function _cancelTryOnOnServer({ tryonId, accessToken }) {
+    for (let attempt = 0; attempt < CANCEL_RETRY_DELAYS_MS.length; attempt++) {
+        try {
+            const response = await fetch(`${SUPABASE_URL}/functions/v1/cancel-tryon`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${SUPABASE_AUTH_KEY}`,
+                    'X-User-Token': accessToken,
+                    'apikey': SUPABASE_AUTH_KEY,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ tryon_id: tryonId }),
+            });
+
+            const payload = await response.json().catch(() => ({}));
+
+            if (response.ok) {
+                return {
+                    success: true,
+                    tryon_id: payload.tryon_id || tryonId,
+                    status: payload.status || null,
+                    refunded: payload.refunded === true,
+                    gems_remaining: payload.gems_remaining,
+                    already_finished: payload.already_finished === true || payload.status === 'completed',
+                    message: payload.message || null,
+                };
+            }
+
+            if (response.status === 404 || payload.error === 'TRYON_NOT_FOUND') {
+                if (attempt < CANCEL_RETRY_DELAYS_MS.length - 1) {
+                    await new Promise(resolve => setTimeout(resolve, CANCEL_RETRY_DELAYS_MS[attempt]));
+                    continue;
+                }
+
+                return {
+                    success: true,
+                    tryon_id: tryonId,
+                    status: 'cancel_pending',
+                    refunded: false,
+                    message: 'Đã dừng thử đồ. Token sẽ không bị trừ.',
+                };
+            }
+
+            return {
+                success: false,
+                tryon_id: tryonId,
+                error: payload.message || payload.error || `Cancel try-on failed (${response.status})`,
+            };
+        } catch (error) {
+            if (attempt < CANCEL_RETRY_DELAYS_MS.length - 1) {
+                await new Promise(resolve => setTimeout(resolve, CANCEL_RETRY_DELAYS_MS[attempt]));
+                continue;
+            }
+
+            return {
+                success: false,
+                tryon_id: tryonId,
+                error: error.message || 'Không thể gửi yêu cầu dừng thử đồ.',
+            };
+        }
+    }
+
+    return {
+        success: true,
+        tryon_id: tryonId,
+        status: 'cancel_pending',
+        refunded: false,
+        message: 'Đã dừng thử đồ. Token sẽ không bị trừ.',
+    };
+}
+
 export async function handleProcessTryOn(data) {
     log('[TRYON] handleProcessTryOn START |', new Date().toISOString());
+    const tryonId = data.tryon_id || globalThis.crypto?.randomUUID?.() || `tryon-${Date.now()}`;
+    const requestState = {
+        tryonId,
+        controller: new AbortController(),
+        cancelRequested: false,
+        cancelPromise: null,
+    };
+    activeTryOnRequests.set(tryonId, requestState);
 
     // STEP 1: Resolve auth — may return demo response early
     let authResult;
     try {
         authResult = await resolveTryOnAuth(data);
     } catch (authErr) {
+        activeTryOnRequests.delete(tryonId);
         return { success: false, error: authErr.message, errorCode: authErr.errorCode };
     }
 
     if (authResult.demoResponse) {
+        activeTryOnRequests.delete(tryonId);
         return authResult.demoResponse;
     }
 
     const { accessToken } = authResult;
 
     // STEP 2: SW keep-alive — prevent Chrome from killing SW during long processing
-    let keepAliveTick = 0;
+    // Chrome MV3 gives 30s before termination; 25s keeps us safely within
     const keepAliveInterval = setInterval(() => {
-        keepAliveTick++;
         chrome.runtime.getPlatformInfo().catch(() => { });
-        if (keepAliveTick % 2 === 0) {
-            try { chrome.runtime.getManifest(); } catch (_) { }
-        }
-    }, 15000);
+    }, 25000);
 
     try {
         // STEP 3: Normalize + compress images
@@ -61,9 +184,12 @@ export async function handleProcessTryOn(data) {
             clothingImages: compressedClothing,
             quality: data.quality || 'standard',
             accessToken,
+            tryonId,
             tryOnMode: data.tryon_mode,
             providerPreference: data.provider_preference || 'auto',
             bypassCache: !!data.bypass_cache,
+            disableProviderFallback: !!data.disable_provider_fallback,
+            signal: requestState.controller.signal,
         });
 
         // STEP 5: Save recent clothing
@@ -94,17 +220,36 @@ export async function handleProcessTryOn(data) {
             success: true,
             result_image_url: finalImageUrl,
             result_image: result.result_image,
-            tryon_id: result.tryon_id,
+            tryon_id: result.tryon_id || tryonId,
             gems_used: result.gems_used,
             gems_remaining: result.gems_remaining,
+            quality: data.quality || 'standard',
             cached: result.cached || false,
             prompt_used: result.prompt_used || null,
             provider: result.provider || result.provider_used || null,
             model: result.model || null,
             mode_used: result.mode_used || data.tryon_mode || null,
             warning: result.warning || null,
+            warning_codes: result.warning_codes || [],
+            guard_results: result.guard_results || null,
         };
     } catch (error) {
+        if (error.errorCode === 'USER_CANCELLED' || (error.name === 'AbortError' && requestState.cancelRequested)) {
+            const cancelResult = await (requestState.cancelPromise || Promise.resolve({
+                success: true,
+                tryon_id: tryonId,
+                message: 'Đã dừng thử đồ. Token không bị trừ.',
+            }));
+            if (cancelResult?.success === false) {
+                return {
+                    success: false,
+                    error: cancelResult.error || 'Không thể dừng thử đồ.',
+                    errorCode: 'CANCEL_FAILED',
+                };
+            }
+            return _buildCancelledResponse(cancelResult, tryonId);
+        }
+
         // Typed errors from sub-modules
         if (error.errorCode) {
             return {
@@ -122,7 +267,67 @@ export async function handleProcessTryOn(data) {
         return { success: false, error: 'Lỗi kết nối AI service. Vui lòng kiểm tra mạng.', errorCode: 'NETWORK_ERROR' };
     } finally {
         clearInterval(keepAliveInterval);
+        activeTryOnRequests.delete(tryonId);
     }
+}
+
+export async function handleCancelTryOn(data = {}) {
+    const tryonId = data.tryon_id || data.tryonId;
+    if (!tryonId) {
+        return { success: false, error: 'Missing tryon_id' };
+    }
+
+    const accessToken = await getAuthToken();
+    if (!accessToken) {
+        return { success: false, error: 'Unauthorized' };
+    }
+
+    let requestState = activeTryOnRequests.get(tryonId);
+    if (!requestState) {
+        requestState = {
+            tryonId,
+            controller: null,
+            cancelRequested: true,
+            cancelPromise: null,
+        };
+        activeTryOnRequests.set(tryonId, requestState);
+    }
+
+    requestState.cancelRequested = true;
+
+    if (!requestState.cancelPromise) {
+        requestState.cancelPromise = _cancelTryOnOnServer({ tryonId, accessToken });
+    }
+
+    try {
+        requestState.controller?.abort(new DOMException('User cancelled try-on.', 'AbortError'));
+    } catch (_) {
+        // Ignore controller abort issues; server-side cancel still handles the request.
+    }
+
+    const cancelResult = await requestState.cancelPromise;
+    if (!cancelResult?.success) {
+        if (!requestState.controller) {
+            activeTryOnRequests.delete(tryonId);
+        }
+        return { success: false, error: cancelResult?.error || 'Không thể dừng thử đồ.' };
+    }
+
+    if (!requestState.controller) {
+        activeTryOnRequests.delete(tryonId);
+    }
+
+    return {
+        success: true,
+        cancelled: cancelResult.already_finished !== true,
+        alreadyFinished: cancelResult.already_finished === true,
+        tryon_id: cancelResult.tryon_id || tryonId,
+        gems_remaining: cancelResult.gems_remaining,
+        refunded: cancelResult.refunded === true,
+        message: cancelResult.message || (cancelResult.already_finished
+            ? 'Ảnh đã hoàn tất nên không thể dừng nữa.'
+            : 'Đã dừng thử đồ. Token không bị trừ.'),
+    };
 }
 
 /**
@@ -131,13 +336,18 @@ export async function handleProcessTryOn(data) {
 async function _prepareImages(data) {
     let clothingImages = [];
     if (data.clothing_images && Array.isArray(data.clothing_images)) {
-        clothingImages = data.clothing_images;
+        clothingImages = data.clothing_images.map(item => _normalizeClothingPayloadItem(item));
     } else if (data.clothing_image) {
         clothingImages = [{
             image: data.clothing_image,
             category: data.clothing_category || 'top',
             name: data.clothing_name || 'Item',
-            image_type: data.image_type || 'unknown'
+            image_type: data.image_type || 'unknown',
+            color: _normalizeMetadataText(data.color),
+            material: _normalizeMetadataText(data.material),
+            pattern: _normalizeMetadataText(data.pattern),
+            fit_intent: _normalizeFitIntent(data.fit_intent),
+            silhouette_notes: _normalizeMetadataText(data.silhouette_notes),
         }];
     }
 
@@ -211,6 +421,13 @@ export async function handleRefundGems(data) {
     const refundAmount = data.amount || 1;
 
     log('[Fitly] Processing gem refund:', data.reason, 'Amount:', refundAmount);
+
+    // FIX (LOW #15): Generate a refund audit ID so every refund operation is traceable.
+    // The RPC stores p_tryon_id; when data.tryonId is absent (e.g., satisfaction-bar refund),
+    // pass resultId. When neither is available, generate a UUID so the refund is still auditable.
+    const auditRefundId = data.tryonId
+        || data.resultId
+        || (globalThis.crypto?.randomUUID?.() || `refund-${Date.now()}`);
 
     // SECURITY: Validate refund amount — only allow standard gem cost
     if (refundAmount > _GEM_COST_STANDARD || refundAmount <= 0) {
@@ -292,7 +509,7 @@ export async function handleRefundGems(data) {
         const { data: newBalance, error: rpcError } = await supabase.rpc('refund_gems_atomic', {
             p_user_id: userId,
             p_amount: cappedAmount,
-            p_tryon_id: data.tryonId || null
+            p_tryon_id: auditRefundId || null
         });
 
         if (rpcError) {

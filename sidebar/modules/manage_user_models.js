@@ -14,6 +14,8 @@
  * 5. deleteUserModel / setDefaultModel → cập nhật state + re-render
  */
 
+let modelImagePanResizeObserver = null;
+
 async function loadUserModels() {
     console.log('[ModelLoad] ▶ START loadUserModels()');
     try {
@@ -42,7 +44,8 @@ async function loadUserModels() {
 
             if (realModels.length > 0) {
                 state.userModels = realModels;
-            } else if (state.userModels.length === 0) {
+            } else {
+                // API returned empty — user deleted all models, clear stale data
                 state.userModels = [];
             }
 
@@ -363,9 +366,8 @@ async function deleteUserModel(modelId) {
             // Loại trực tiếp khỏi mảng trong memory trước khi load lại db, ép render mượt
             state.userModels = state.userModels.filter(m => m.id !== modelId);
 
-            await loadUserModels(); // Load lại state từ DB (nếu default mới được chọn)
+            await loadUserModels(); // Load lại state từ DB — also renders internally
             updateUI();
-            renderUserModels(); // Ép render lại tab photos
             removeMainImageActions(); // Remove 2 nút Pin/Xóa trên hình đã bị xóa
             showToast(t('photo_deleted'), 'success');
         } else {
@@ -403,6 +405,172 @@ async function setDefaultModel(modelId) {
         console.error('Failed to set default model:', error);
         showToast(t('error_short'), 'error');
     }
+}
+
+function getActiveModelPanKey() {
+    return state.selectedModelId || state.modelImage || null;
+}
+
+function getStoredModelImageOffset() {
+    const key = getActiveModelPanKey();
+    if (!key) return 0;
+    return Number(state.modelImageOffsets?.[key]) || 0;
+}
+
+function setStoredModelImageOffset(offsetY) {
+    const key = getActiveModelPanKey();
+    if (!key) return 0;
+    if (!state.modelImageOffsets) state.modelImageOffsets = {};
+    state.modelImageOffsets[key] = offsetY;
+    return offsetY;
+}
+
+function getModelImagePanBounds() {
+    const modelImageContainer = elements.modelImageContainer;
+    const modelImage = elements.modelImage;
+
+    if (!modelImageContainer || !modelImage || !state.modelImage) {
+        return { maxOffset: 0, overflow: 0, renderedHeight: 0 };
+    }
+
+    const containerRect = modelImageContainer.getBoundingClientRect();
+    const naturalWidth = Number(modelImage.naturalWidth) || 0;
+    const naturalHeight = Number(modelImage.naturalHeight) || 0;
+
+    if (!containerRect.width || !containerRect.height || !naturalWidth || !naturalHeight) {
+        return { maxOffset: 0, overflow: 0, renderedHeight: 0 };
+    }
+
+    const renderedHeight = containerRect.width * (naturalHeight / naturalWidth);
+    const overflow = Math.max(0, renderedHeight - containerRect.height);
+
+    return {
+        maxOffset: overflow / 2,
+        overflow,
+        renderedHeight,
+    };
+}
+
+function clampModelImageOffset(offsetY) {
+    const safeOffset = Number.isFinite(offsetY) ? offsetY : 0;
+    const { maxOffset } = getModelImagePanBounds();
+
+    if (!maxOffset) return 0;
+
+    return Math.max(-maxOffset, Math.min(maxOffset, safeOffset));
+}
+
+function clearModelImagePanState() {
+    const modelImageContainer = elements.modelImageContainer;
+    if (!modelImageContainer) return;
+
+    modelImageContainer.style.setProperty('--model-image-offset-y', '0px');
+    modelImageContainer.classList.remove('model-pan-enabled', 'model-pan-dragging');
+    modelImageContainer.removeAttribute('data-pan-hint');
+    delete modelImageContainer.dataset.dragSuppressClick;
+}
+
+function syncModelImagePanState() {
+    const modelImageContainer = elements.modelImageContainer;
+    const modelImage = elements.modelImage;
+
+    if (!modelImageContainer || !modelImage || !state.modelImage || modelImage.classList.contains('hidden')) {
+        clearModelImagePanState();
+        return;
+    }
+
+    const clampedOffset = clampModelImageOffset(getStoredModelImageOffset());
+    setStoredModelImageOffset(clampedOffset);
+    modelImageContainer.style.setProperty('--model-image-offset-y', `${clampedOffset}px`);
+
+    const { maxOffset } = getModelImagePanBounds();
+    const canPan = maxOffset > 8;
+    modelImageContainer.classList.toggle('model-pan-enabled', canPan);
+    modelImageContainer.classList.remove('model-pan-dragging');
+
+    if (canPan) {
+        modelImageContainer.dataset.panHint = t('user_model.drag_preview_hint', {
+            default: 'Kéo lên/xuống để xem ảnh'
+        });
+    } else {
+        modelImageContainer.removeAttribute('data-pan-hint');
+    }
+}
+
+function setupModelImagePanHandlers() {
+    const modelImageContainer = document.getElementById('model-image-container');
+    const modelImage = document.getElementById('model-image');
+
+    if (!modelImageContainer || !modelImage) return;
+    if (modelImageContainer.dataset.panInitialized === 'true') return;
+    modelImageContainer.dataset.panInitialized = 'true';
+    modelImage.draggable = false;
+
+    let activePointerId = null;
+    let dragStartY = 0;
+    let dragStartOffset = 0;
+    let didDrag = false;
+
+    modelImageContainer.addEventListener('dragstart', (event) => event.preventDefault());
+
+    modelImageContainer.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        if (!state.modelImage || !modelImageContainer.classList.contains('model-pan-enabled')) return;
+        if (event.target.closest('.main-image-actions')) return;
+
+        activePointerId = event.pointerId;
+        dragStartY = event.clientY;
+        dragStartOffset = getStoredModelImageOffset();
+        didDrag = false;
+
+        modelImageContainer.classList.add('model-pan-dragging');
+        modelImageContainer.setPointerCapture?.(event.pointerId);
+    });
+
+    modelImageContainer.addEventListener('pointermove', (event) => {
+        if (activePointerId === null || event.pointerId !== activePointerId) return;
+
+        const deltaY = event.clientY - dragStartY;
+        if (!didDrag && Math.abs(deltaY) < 4) return;
+
+        didDrag = true;
+        const nextOffset = clampModelImageOffset(dragStartOffset + deltaY);
+        setStoredModelImageOffset(nextOffset);
+        modelImageContainer.style.setProperty('--model-image-offset-y', `${nextOffset}px`);
+
+        if (event.cancelable) event.preventDefault();
+    });
+
+    const stopDragging = (event) => {
+        if (activePointerId === null || event.pointerId !== activePointerId) return;
+
+        if (didDrag) {
+            modelImageContainer.dataset.dragSuppressClick = 'true';
+        }
+
+        modelImageContainer.classList.remove('model-pan-dragging');
+        modelImageContainer.releasePointerCapture?.(event.pointerId);
+        activePointerId = null;
+    };
+
+    modelImageContainer.addEventListener('pointerup', stopDragging);
+    modelImageContainer.addEventListener('pointercancel', stopDragging);
+
+    modelImage.addEventListener('load', () => {
+        const runOnFrame = window.requestAnimationFrame || ((callback) => setTimeout(callback, 0));
+        runOnFrame(() => {
+            syncModelImagePanState();
+        });
+    });
+
+    if (typeof ResizeObserver === 'function') {
+        modelImagePanResizeObserver?.disconnect();
+        modelImagePanResizeObserver = new ResizeObserver(() => syncModelImagePanState());
+        modelImagePanResizeObserver.observe(modelImageContainer);
+    }
+
+    window.addEventListener('resize', syncModelImagePanState);
+    syncModelImagePanState();
 }
 
 function renderMainImageActions() {
@@ -448,7 +616,12 @@ function setupMainImageClickHandler() {
     const modelUploadInput = document.getElementById('model-upload-input');
 
     if (modelImageContainer && modelImage && modelUploadInput) {
+        setupModelImagePanHandlers();
         modelImageContainer.addEventListener('click', (e) => {
+            if (modelImageContainer.dataset.dragSuppressClick === 'true') {
+                delete modelImageContainer.dataset.dragSuppressClick;
+                return;
+            }
             if (e.target.closest('.main-image-actions')) return;
             if (state.modelImage && !state.selectedModelId?.startsWith('mock')) {
                 openImagePopup(state.modelImage);
@@ -473,6 +646,13 @@ function openImagePopup(imageUrl) {
         max-width: 90%; max-height: 90%; object-fit: contain;
         border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
     `;
+    img.onerror = () => {
+        img.style.display = 'none';
+        const errMsg = document.createElement('p');
+        errMsg.textContent = 'Không thể tải ảnh — URL có thể đã hết hạn';
+        errMsg.style.cssText = 'color: rgba(255,255,255,0.7); font-size: 14px; text-align: center;';
+        overlay.appendChild(errMsg);
+    };
 
     const closeBtn = document.createElement('button');
     closeBtn.innerHTML = '<span class="material-symbols-outlined">close</span>';
@@ -519,6 +699,9 @@ window.deleteUserModel = deleteUserModel;
 window.setDefaultModel = setDefaultModel;
 window.renderMainImageActions = renderMainImageActions;
 window.removeMainImageActions = removeMainImageActions;
+window.getModelImagePanBounds = getModelImagePanBounds;
+window.syncModelImagePanState = syncModelImagePanState;
+window.setupModelImagePanHandlers = setupModelImagePanHandlers;
 window.setupMainImageClickHandler = setupMainImageClickHandler;
 window.openImagePopup = openImagePopup;
 window.setupInfiniteScrollForModels = setupInfiniteScrollForModels;

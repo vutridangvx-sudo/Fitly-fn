@@ -1,12 +1,13 @@
 {
     "name": "@fitly/extension",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "private": true,
     "description": "Fitly Chrome Extension",
     "scripts": {
         "dev": "echo 'Load extension từ thư mục này trong Chrome'",
         "build": "npm run build:vendor",
         "build:vendor": "npx --yes esbuild /Users/adm/Desktop/project/fitly-fn/virtual-tryon/node_modules/@supabase/supabase-js/dist/index.mjs --bundle --minify --format=esm --outfile=lib/supabase.min.js",
+        "control-server": "node control-server/server.mjs",
         "test": "vitest --run",
         "test:watch": "vitest",
         "test:tryon": "node tests/tryon_runner.mjs",

@@ -8,13 +8,13 @@
  * 
  * Flow:
  * 1. Lấy thông tin người dùng từ JWT (Authorization header).
- * 2. Join `gem_packages` để tìm `gateway_price_id` (Product/Price ID) của Polar.
- * 3. Gửi request đến Polar API tạo Checkout Session kèm theo metadata (user_id).
+ * 2. Join `gem_packages` để tìm `gateway_product_id` (ưu tiên) hoặc `gateway_price_id` legacy.
+ * 3. Gửi request đến Polar API tạo Checkout Session kèm metadata nội bộ (user/package/gems).
  * 4. Trả về Checkout URL cho Frontend.
  * 
  * Security Note:
- * - Yêu cầu xác thực JWT qua middleware Supabase.
- * - API Key Polar lấy từ môi trường `POLAR_API_KEY`.
+ * - Function tự xác thực user bằng Supabase Auth.
+ * - Polar token lấy từ DB encrypted key hoặc env (`POLAR_ACCESS_TOKEN` / `POLAR_API_KEY`).
  */
 
 // @ts-nocheck — Deno runtime file: deno.land và Deno.env không được VS Code TS server nhận dạng
@@ -24,6 +24,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 import { createCorsHeaders } from '../lib/security_headers.ts'
 import { getDecryptedKey } from '../lib/crypto_vault.ts'
+import { buildPolarCheckoutRequest, resolvePolarCheckoutEndpoint } from '../lib/polar.ts'
 
 serve(async (req) => {
     const origin = req.headers.get('Origin');
@@ -81,7 +82,9 @@ serve(async (req) => {
             })
         }
 
-        const { package_id } = await req.json()
+        const requestBody = await req.json()
+        const { package_id, locale: bodyLocale } = requestBody ?? {}
+        const locale = bodyLocale || req.headers.get('x-user-locale')
 
         if (!package_id) {
             return new Response(JSON.stringify({ error: 'Missing package_id' }), {
@@ -107,9 +110,7 @@ serve(async (req) => {
             })
         }
 
-        const priceId = gemPackage.gateway_price_id;
-
-        if (!priceId) {
+        if (!gemPackage.gateway_product_id && !gemPackage.gateway_price_id) {
             return new Response(JSON.stringify({ error: 'Package not configured for payment gateway' }), {
                 status: 500,
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -124,9 +125,15 @@ serve(async (req) => {
             console.warn('[create-polar-checkout] DB key read failed, trying env fallback:', err)
         }
         if (!apiKey) {
-            apiKey = Deno.env.get('POLAR_API_KEY') || null
+            apiKey =
+                Deno.env.get('POLAR_ACCESS_TOKEN') ||
+                Deno.env.get('POLAR_API_KEY') ||
+                null
         }
-        const polarUrl = Deno.env.get('POLAR_API_URL') || 'https://api.polar.sh/v1/checkouts/custom/'
+        const polarUrl = resolvePolarCheckoutEndpoint({
+            POLAR_API_BASE_URL: Deno.env.get('POLAR_API_BASE_URL'),
+            POLAR_API_URL: Deno.env.get('POLAR_API_URL'),
+        })
 
         if (!apiKey) {
             return new Response(JSON.stringify({ error: 'Payment gateway missing configuration' }), {
@@ -134,6 +141,17 @@ serve(async (req) => {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             })
         }
+
+        const checkoutBody = buildPolarCheckoutRequest({
+            gemPackage,
+            user: {
+                id: user.id,
+                email: user.email,
+            },
+            locale,
+            successUrl: Deno.env.get('POLAR_SUCCESS_URL'),
+            returnUrl: Deno.env.get('POLAR_RETURN_URL'),
+        })
 
         // Tạo custom checkout session trên Polar
         const polarResponse = await fetch(polarUrl, {
@@ -143,19 +161,16 @@ serve(async (req) => {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${apiKey}`
             },
-            body: JSON.stringify({
-                product_price_id: priceId,
-                success_url: "http://localhost:3000/profile?payment=success",
-                metadata: {
-                    user_id: user.id
-                }
-            })
+            body: JSON.stringify(checkoutBody)
         });
 
         if (!polarResponse.ok) {
             const errorText = await polarResponse.text();
-            console.error('Polar error:', errorText);
-            return new Response(JSON.stringify({ error: 'Failed to create checkout session' }), {
+            console.error('Polar checkout error:', errorText);
+            return new Response(JSON.stringify({
+                error: 'Failed to create checkout session',
+                details: errorText,
+            }), {
                 status: 500,
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             })
@@ -165,7 +180,10 @@ serve(async (req) => {
         const checkoutUrl = polarData.url;
 
         // 4. Trả về URLs cho Frontend
-        return new Response(JSON.stringify({ url: checkoutUrl }), {
+        return new Response(JSON.stringify({
+            url: checkoutUrl,
+            checkout_id: polarData.id || null,
+        }), {
             status: 200,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })

@@ -41,6 +41,14 @@ describe('PromptBuilder.ts — CORE_IDENTITY enhanced', () => {
         expect(src).toContain('cheekbone structure');
     });
 
+    it('locks torso silhouette details to the original person', () => {
+        expect(src).toContain('chest / bust / pectoral size');
+        expect(src).toContain('underbust line');
+        expect(src).toContain('Do NOT feminize or masculinize the torso');
+        expect(src).toContain('Do NOT idealize, standardize, athleticize');
+        expect(src).toContain('The person must not become fitter, more muscular');
+    });
+
     it('requires output person to be recognizable', () => {
         expect(src).toContain('recognizable as the SAME individual');
     });

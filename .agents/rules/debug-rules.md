@@ -1,76 +1,55 @@
-# 🔧 Fitly Extension — Debug Rules
+# Fitly Debug Rules
 
-> Áp dụng tự động khi context chứa: "lỗi", "bug", "error", "fail", "crash", "không hoạt động", "401", "500"
+> Áp dụng theo ngữ cảnh. Không ép mọi lỗi đi qua cùng một workflow.
 
-## Rule 1: Data Trước, Fix Sau
+## 1. Data Before Fix
 
-```
-KHÔNG BAO GIỜ sửa code khi chưa thu thập đủ data.
-Quy trình bắt buộc:
-  1. Decode JWT header → check `alg` (ES256? HS256?)
-  2. Decode JWT payload → check `sub`, `exp`, TTL
-  3. Chạy DEBUG_AUTH handler → thu thập 6-step diagnostic
-  4. Phân tích error format → xác định layer (Gateway vs App vs Client)
-  5. SAU KHI có data → mới bắt đầu fix
-```
+- Lấy ít nhất một tín hiệu lỗi cụ thể trước khi sửa: message, stack, HTTP status, `chrome.runtime.lastError`, hoặc bước tái hiện.
+- Trả lời trước câu hỏi: lỗi nằm ở browser/UI, extension runtime, network, Supabase gateway, hay Edge Function code.
 
-## Rule 2: Xác Định Layer Lỗi
+## 2. Map The Failure Layer
 
-```
-TRƯỚC KHI fix, phải trả lời: "Lỗi xảy ra ở layer nào?"
+| Dấu hiệu | Layer ưu tiên kiểm tra |
+|---|---|
+| `401` / `403` từ Supabase | Auth / Gateway / JWT |
+| JSON lỗi từ function hoặc `5xx` | Edge Function code |
+| CORS / request bị chặn / fetch fail | Browser / request construction |
+| `chrome.runtime.lastError`, service worker chết, message timeout | Extension runtime |
+| UI không render đúng, state rỗng, bubble/history sai | Client state / DOM |
 
-| Error signature | Layer | Action |
-|---|---|---|
-| {"code":401,"message":"..."} | Supabase Gateway | Check JWT alg, deploy flags |
-| {"error":"...","detail":"..."} | Edge Function code | Check index.ts logic |
-| Network/CORS error | Browser | Check CORS headers |
-| chrome.runtime.lastError | Extension | Check manifest, permissions |
-| Storage empty | Client state | Check auth flow, storage key |
+Không sửa sai layer chỉ vì đó là nơi dễ đụng nhất.
 
-KHÔNG FIX CLIENT khi lỗi ở SERVER.
-KHÔNG FIX SERVER khi lỗi ở CLIENT.
-```
+## 3. Use The Right Workflow
 
-## Rule 3: Loại Trừ Có Hệ Thống
+- Auth, token, refresh, `401`, `403`: xem `.agents/workflows/debug-auth.md`
+- Edge Function `500`, timeout, output sai: xem `.agents/workflows/debug-edge-function.md`
+- Sidebar, popup, content script, service worker: xem `.agents/workflows/debug-extension.md`
 
-```
-Khi JWT bị reject:
-  □ Token expired? → decode payload, check TTL
-  □ Fresh token vẫn fail? → KHÔNG PHẢI expiry
-  □ JWT alg match? → compare user token vs anon key header
-  □ apikey header đúng? → check fetch headers
-  □ CORS OK? → test OPTIONS request
-  □ Edge Function deployed? → check function list
-  
-KHÔNG ĐOÁN. Loại trừ từng khả năng.
-```
+Workflow là điểm bắt đầu. Chỉ đi sâu thêm khi lỗi thực tế yêu cầu.
 
-## Rule 4: Dùng Workflow Có Sẵn
+## 4. JWT Checks Are Conditional
 
-```
-Khi debug, KIỂM TRA .agents/workflows/ trước:
-  /debug-auth         → JWT, token, auth issues
-  /debug-edge-function → Edge Function 500, timeout, wrong output
-  /debug-extension     → UI, service worker, content scripts
+Chỉ chạy chuỗi decode JWT khi lỗi có dấu hiệu auth:
 
-Chạy workflow thay vì debug ad-hoc.
+1. Decode header để xem `alg`
+2. Decode payload để xem `sub`, `exp`, TTL
+3. So sánh với loại token/header đang gửi
+4. Kết luận lỗi do token, gateway verify, hay function logic
+
+Nếu lỗi là UI, DOM, storage, layout, hoặc extension runtime thì bỏ qua các bước JWT này.
+
+## 5. Supabase Deploy Guidance
+
+Với các Edge Function của Fitly tự xác thực user trong code, ưu tiên deploy bằng:
+
+```bash
+npx -y supabase functions deploy <name> --no-verify-jwt --project-ref lluidqwmyxuonvmcansp
 ```
 
-## Rule 5: Supabase Edge Function — Luôn `--no-verify-jwt`
+Chỉ dùng rule này khi thực sự đang làm việc với deploy/auth contract của function. Không dùng như phản xạ cho mọi bug.
 
-```
-Deploy command LUÔN dùng:
-  npx -y supabase functions deploy <name> --no-verify-jwt --project-ref lluidqwmyxuonvmcansp
+## 6. Fix Only After Narrowing The Cause
 
-Lý do: Supabase Auth có thể đổi JWT algorithm bất kỳ lúc nào.
-Edge Function tự verify bằng getUser() → an toàn hơn Gateway verify.
-```
-
-## Rule 6: Monitor JWT Algorithm
-
-```
-Khi auth thay đổi hoặc có lỗi 401 mới:
-  1. echo "<token_first_part>" | base64 -D → check "alg"
-  2. So sánh với anon key alg
-  3. Nếu mismatch → X-User-Token header pattern
-```
+- Loại trừ nguyên nhân theo dấu hiệu thật, không đoán.
+- Chỉ sửa sau khi đã thu hẹp được lớp lỗi và có giả thuyết kiểm chứng được.
+- Sau khi sửa, verify lại đúng bề mặt vừa thay đổi.

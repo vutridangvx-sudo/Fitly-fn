@@ -371,8 +371,22 @@ export async function backupSessionForLongOp() {
 }
 
 export async function makeAuthenticatedRequest(url, options = {}) {
-    const token = await getAuthToken();
+    // Pre‑flight: ensure token is fresh enough (>= 30 s) before making the request.
+    let token = await getAuthToken();
     if (!token) throw new Error('Unauthorized');
+
+    // If token is near expiry, force a refresh (bypass TTL check).
+    try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const expiresAtMs = session?.expires_at ? session.expires_at * 1000 : 0;
+        const ttl = Math.floor((expiresAtMs - Date.now()) / 1000);
+        if (ttl < 30) {
+            const refreshed = await forceRefreshToken(true);
+            if (refreshed) token = refreshed;
+        }
+    } catch (_) {
+        // Non-critical: proceed with existing token
+    }
 
     const response = await fetch(url, {
         ...options,

@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - バーチャル試着",
+        "description": "Chrome Web Storeに表示される拡張機能名"
+    },
+    "extension_description": {
+        "message": "AI搭載のバーチャル試着。洋服の画像を右クリックするだけで、着用イメージを即座に確認できます。",
+        "description": "Chrome Web Storeの拡張機能説明"
+    }
+}

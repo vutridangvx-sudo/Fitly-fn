@@ -2,6 +2,10 @@
  * File: identity_lock_guard.ts
  * Purpose: Verify and refine try-on outputs when generated body geometry drifts
  *          from the original person.
+ *
+ * Phase 1 Hardenings:
+ *  - Structured JSON output instead of free-form MATCH/MISMATCH regex parsing
+ *  - Face API (Face++ / Azure Face) as tiebreaker for ambiguous cases
  */
 
 import {
@@ -10,9 +14,21 @@ import {
   type OpenRouterContentPart,
 } from './openrouter_executor.ts'
 
+// ─── Face API Configuration ───────────────────────────────────────────────────
+// Set FACE_API_PROVIDER = 'facepp' | 'azure' and configure env vars below.
+// Face++ recommended for Phase 1 (better free tier).
+const FACE_API_PROVIDER = (Deno.env.get('FACE_API_PROVIDER') || 'facepp') as 'facepp' | 'azure'
+const FACEPP_API_KEY = Deno.env.get('FACEPP_API_KEY') || ''
+const FACEPP_API_SECRET = Deno.env.get('FACEPP_API_SECRET') || ''
+const AZURE_FACE_KEY = Deno.env.get('AZURE_FACE_KEY') || ''
+const AZURE_FACE_ENDPOINT = Deno.env.get('AZURE_FACE_ENDPOINT') || 'https://faceapi.cognitiveservices.azure.com/'
+
 export interface IdentityLockVerifyResult {
   match: boolean
-  verdict: string
+  verdict: 'MATCH' | 'MISMATCH' | 'UNCERTAIN'
+  confidence: number  // 0.0–1.0
+  reason: string
+  source: 'vision' | 'face_api' | 'error_assumed_match'
 }
 
 export interface IdentityLockRefineResult {
@@ -21,33 +37,277 @@ export interface IdentityLockRefineResult {
   success: boolean
 }
 
+/** Environment check for Face API availability */
+export function isFaceApiConfigured(): boolean {
+  if (FACE_API_PROVIDER === 'facepp') {
+    return Boolean(FACEPP_API_KEY && FACEPP_API_SECRET)
+  }
+  return Boolean(AZURE_FACE_KEY && AZURE_FACE_ENDPOINT)
+}
+
 const OPENROUTER_VISION_VERIFIER_MODEL = 'google/gemini-2.5-flash'
 
-const IDENTITY_LOCK_VERIFY_PROMPT = `Compare IMAGE A (original person) and IMAGE B (try-on result).
+// ─── Structured JSON Output Prompt ───────────────────────────────────────────
+
+function buildStructuredIdentityVerifyPrompt(allowHeadwearReplacement: boolean): string {
+  return `Compare IMAGE A (original person) and IMAGE B (try-on result).
+
+CRITICAL GOAL: Determine if IMAGE B shows the SAME person as IMAGE A.
+
+Respond with ONLY valid JSON (no markdown, no explanation outside the JSON):
+{
+  "verdict": "MATCH" | "MISMATCH" | "UNCERTAIN",
+  "confidence": 0.0–1.0,
+  "reason": "brief explanation of why"
+}
+
+${buildEyeVerificationRule(allowHeadwearReplacement)}
+${buildHeadwearVerificationRule(allowHeadwearReplacement)}
+
+Additional checks:
+- Face identity: eyes, nose, lips, jawline, cheekbone structure, facial proportions
+- Skin tone consistency across face, neck, arms, hands
+- Age / developmental stage must stay the same (child stays child, adult stays adult)
+- Head-to-body proportion: head size, neck, shoulders, torso width
+- Body geometry: arm length, leg length, stance, pose, camera framing
+- If IMAGE A is full-body and IMAGE B becomes waist-up or cropped => MISMATCH
+- If IMAGE B borrows body shape from the reference clothing photo => MISMATCH
+
+Return JSON only.`
+}
+
+// ─── Face API Comparison ─────────────────────────────────────────────────────
+
+export interface FaceCompareResult {
+  similarity: number  // 0.0–1.0
+  match: boolean
+  error?: string
+}
+
+/**
+ * Compare two image URLs using Face++ Compare API.
+ * Returns cosine similarity of face embeddings.
+ * Threshold: ≥ 0.68 → MATCH, < 0.68 → MISMATCH
+ */
+async function compareFacesFacePP(
+  imageUrl1: string,
+  imageUrl2: string,
+): Promise<FaceCompareResult> {
+  try {
+    const formData = new FormData()
+    formData.append('api_key', FACEPP_API_KEY)
+    formData.append('api_secret', FACEPP_API_SECRET)
+    formData.append('image_url1', imageUrl1)
+    formData.append('image_url2', imageUrl2)
+    formData.append('mode', 'one_face_in_one') // Compare one face vs one face
+
+    const response = await fetch('https://api-cn.faceplusplus.com/facepp/v3/compare', {
+      method: 'POST',
+      body: formData,
+      signal: AbortSignal.timeout(10000),
+    })
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      return { similarity: 0, match: false, error: `Face++ HTTP ${response.status}: ${text}` }
+    }
+
+    const data = await response.json() as { confidence?: number; thresholds?: number[] }
+
+    // Face++ returns confidence (0–100) and thresholds array (e1e-4, 1e-3, 1e-2)
+    // thresholds[2] = 1e-2 level = ~68% confidence = good match threshold
+    const confidence = (data.confidence ?? 0) / 100
+    const threshold = data.thresholds?.[2] ?? 68  // 1e-2 threshold as fraction
+
+    return {
+      similarity: confidence,
+      match: confidence >= (threshold / 100),
+    }
+  } catch (error) {
+    return {
+      similarity: 0,
+      match: false,
+      error: String(error instanceof Error ? error.message : error),
+    }
+  }
+}
+
+/**
+ * Compare two image URLs using Azure Face API.
+ * Returns face similarity score.
+ */
+async function compareFacesAzure(
+  imageUrl1: string,
+  imageUrl2: string,
+): Promise<FaceCompareResult> {
+  try {
+    // Step 1: Detect faces in both images
+    const detectFace = async (url: string): Promise<{ faceId: string } | null> => {
+      const response = await fetch(
+        `${AZURE_FACE_ENDPOINT}face/v1.0/detect?returnFaceId=true`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Ocp-Apim-Subscription-Key': AZURE_FACE_KEY,
+          },
+          body: JSON.stringify({ url }),
+          signal: AbortSignal.timeout(10000),
+        },
+      )
+      if (!response.ok) return null
+      const faces = await response.json() as Array<{ faceId: string }>
+      return faces[0] || null
+    }
+
+    const [face1, face2] = await Promise.all([
+      detectFace(imageUrl1),
+      detectFace(imageUrl2),
+    ])
+
+    if (!face1 || !face2) {
+      return { similarity: 0, match: false, error: 'No face detected in one or both images' }
+    }
+
+    // Step 2: Verify — compare the two face IDs
+    const verifyResponse = await fetch(
+      `${AZURE_FACE_ENDPOINT}face/v1.0/verify`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Ocp-Apim-Subscription-Key': AZURE_FACE_KEY,
+        },
+        body: JSON.stringify({
+          faceId1: face1.faceId,
+          faceId2: face2.faceId,
+        }),
+        signal: AbortSignal.timeout(5000),
+      },
+    )
+
+    if (!verifyResponse.ok) {
+      return { similarity: 0, match: false, error: `Azure verify HTTP ${verifyResponse.status}` }
+    }
+
+    const data = await verifyResponse.json() as { isIdentical: boolean; confidence: number }
+    return {
+      similarity: data.confidence ?? 0,
+      match: data.isIdentical,
+    }
+  } catch (error) {
+    return {
+      similarity: 0,
+      match: false,
+      error: String(error instanceof Error ? error.message : error),
+    }
+  }
+}
+
+export async function compareFaceEmbeddings(
+  imageUrl1: string,
+  imageUrl2: string,
+): Promise<FaceCompareResult> {
+  if (FACE_API_PROVIDER === 'facepp') {
+    return compareFacesFacePP(imageUrl1, imageUrl2)
+  } else {
+    return compareFacesAzure(imageUrl1, imageUrl2)
+  }
+}
+
+function buildHeadwearVerificationRule(allowHeadwearReplacement: boolean): string {
+  if (!allowHeadwearReplacement) {
+    return `8) ACCESSORY / HEADWEAR LOCK:
+   - if IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally`
+  }
+
+  return `8) ACCESSORY / HEADWEAR MODE:
+   - intentional headwear replacement is allowed for this request
+   - do NOT mark IMAGE B as mismatch just because IMAGE A's hardhat/helmet/hat is replaced by different reference headwear
+   - the face below the eyebrows, eye shape, nose, jawline, head-to-body ratio, neck/shoulder geometry, and natural seam alignment must still match IMAGE A
+   - the replacement headwear must sit naturally on top of the head and must NOT distort the face`
+}
+
+function buildEyeVerificationRule(allowHeadwearReplacement: boolean): string {
+  const headwearLine = allowHeadwearReplacement
+    ? '   - if replacement headwear is present, its lower edge must stay above the eyebrows and must NEVER alter any feature below the eyebrows'
+    : '   - any headwear, glasses, or safety gear must sit naturally without changing any feature below the eyebrows'
+
+  return `2) EYE REGION LOCK:
+   - eye shape, eyelid crease depth, iris color, pupil size, eyebrow position, eyebrow-to-eye spacing, inter-pupil distance, and under-eye texture must remain identical
+   - if IMAGE B makes the eyes larger, smaller, rounder, narrower, sharper, smoother, or more beautified than IMAGE A => MISMATCH
+   - treat the eyebrow-to-cheekbone region as frozen identity geometry copied from IMAGE A
+${headwearLine}`
+}
+
+function buildHeadwearRefinementRule(allowHeadwearReplacement: boolean): string {
+  if (!allowHeadwearReplacement) {
+    return `ACCESSORY / HEADWEAR LOCK:
+- If INPUT B includes a hardhat, helmet, hat, glasses, or safety gear, preserve it exactly and naturally.`
+  }
+
+  return `ACCESSORY / HEADWEAR MODE:
+- Intentional headwear replacement is enabled for this request.
+- If INPUT A or the clothing references clearly include replacement headwear, apply that headwear onto INPUT B and remove INPUT B's existing hardhat/helmet/hat.
+- Keep the face region from eyebrows to chin identical to INPUT B.
+- The replacement headwear must sit naturally on top of the head and must NOT distort eye shape, eyebrow position, nose, jawline, ethnicity, or head-to-body ratio.
+- If the references do NOT clearly include headwear, preserve INPUT B's original headwear instead of inventing one.`
+}
+
+function buildEyeRefinementRule(allowHeadwearReplacement: boolean): string {
+  const headwearLine = allowHeadwearReplacement
+    ? '- If replacement headwear is applied, its lower edge must stay above the eyebrows and must NEVER alter any feature below the eyebrows.'
+    : '- Any preserved headwear, glasses, or safety gear must sit naturally without changing any feature below the eyebrows.'
+
+  return `NON-NEGOTIABLE EYE / FACE LOCK:
+- Freeze the entire region from eyebrows to cheekbones from INPUT B.
+- Preserve EXACT eye shape, eyelid crease depth, iris color, pupil size, inter-pupil distance, eyebrow position, eyebrow-to-eye spacing, and under-eye texture from INPUT B.
+- Do NOT enlarge, shrink, round, narrow, sharpen, beautify, or smooth the eyes or under-eye area.
+${headwearLine}`
+}
+
+function buildIdentityLockVerifyPrompt(allowHeadwearReplacement: boolean): string {
+  return `Compare IMAGE A (original person) and IMAGE B (try-on result).
 
 CRITICAL GOAL: IMAGE B must be the SAME PERSON as IMAGE A, with the SAME body geometry.
 If IMAGE B looks like a different person OR the body proportions drift, return MISMATCH.
 
 Check strictly:
 1) Face identity: eyes, nose, lips, jawline, cheekbone structure, facial proportions
-2) Skin tone consistency: face, neck, arms, hands
-3) HEAD-TO-BODY PROPORTION LOCK:
+${buildEyeVerificationRule(allowHeadwearReplacement)}
+3) Skin tone consistency: face, neck, arms, hands
+4) AGE / DEVELOPMENT LOCK:
+   - apparent age group and developmental stage must stay the same
+   - if IMAGE A is a child, IMAGE B must remain the same child and must NOT look like a teen or adult
+   - if IMAGE A is a teen or adult, IMAGE B must not become childlike or otherwise shift age group
+5) HEAD-TO-BODY PROPORTION LOCK:
    - head size relative to shoulders must stay the same
    - neck thickness/length must stay the same
    - shoulder width and torso width must stay the same
-4) BODY GEOMETRY LOCK:
+6) BODY GEOMETRY LOCK:
    - torso length, arm length, hand size, leg length, waist position, stance width
    - pose, posture, camera angle, framing
-5) ACCESSORY / HEADWEAR LOCK:
-   - if IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally
-6) Background structure and perspective
+   - camera distance, crop tightness, headroom, footroom, and visible body coverage must stay the same
+   - if IMAGE A is full-body/head-to-toe and IMAGE B becomes waist-up, chest-up, or knee-up => MISMATCH
+   - if IMAGE B looks zoomed-in, auto-cropped, or reframed compared with IMAGE A => MISMATCH
+7) TORSO SILHOUETTE LOCK:
+   - chest / bust / pectoral size, projection, contour, spacing, and underbust line must stay the same
+   - ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width must stay the same
+   - if IMAGE B borrows the clothing model's bust/chest shape or changes feminine/masculine torso cues => MISMATCH
+   - if IMAGE B makes the same person look more athletic, more muscular, leaner, broader-chested, more toned, or more standardized than IMAGE A => MISMATCH
+   - if loose/baggy clothing hides the torso, compare shoulder line, clavicle zone, ribcage width, upper-arm spacing, and where fabric tension starts
+   - do NOT assume a fitter torso just because the outfit in IMAGE B looks cleaner or more fashionable
+${buildHeadwearVerificationRule(allowHeadwearReplacement)}
+9) Background structure and perspective
 
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:
 - MATCH
 - MISMATCH`
+}
 
-const IDENTITY_LOCK_REFINEMENT_PROMPT = `IDENTITY LOCK REFINEMENT (STRICT)
+function buildIdentityLockRefinementPrompt(allowHeadwearReplacement: boolean): string {
+  return `IDENTITY LOCK REFINEMENT (STRICT)
 
 INPUT A: Draft try-on result image (use this ONLY as the outfit / garment source)
 INPUT B: Original target person image (ABSOLUTE identity, body geometry, pose, and background source)
@@ -56,14 +316,29 @@ TASK:
 - Extract ONLY garment details from INPUT A: item type, color, pattern, logo, material, layering.
 - Re-apply those garments onto INPUT B.
 - Preserve INPUT B exactly for: face, hairline, ears, neck skin, arms, hands, body proportions, pose, camera framing, and background.
+- Preserve INPUT B exactly for camera distance, crop tightness, headroom, footroom, and the amount of body visible.
+- If INPUT B is full-body/head-to-toe, the output MUST remain full-body/head-to-toe. Do NOT zoom in or crop tighter.
+- Preserve INPUT B exactly for age group and developmental stage. If INPUT B is a child, the output must remain the same child.
 
 NON-NEGOTIABLE BODY GEOMETRY LOCK:
 - Head size relative to shoulders and torso MUST remain identical to INPUT B.
+- Age-specific facial maturity and child/adult proportions MUST remain identical to INPUT B.
 - Neck length/thickness, shoulder width, torso length, arm length, hand size, leg length, and waist position MUST remain identical to INPUT B.
+- Chest / bust / pectoral size, projection, contour, spacing, and underbust line MUST remain identical to INPUT B.
+- Ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width MUST remain identical to INPUT B.
+- For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust.
+- For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape.
+- Do NOT make the torso look fitter, more athletic, leaner, broader-chested, more toned, or more standardized than INPUT B.
+- Preserve natural non-idealized anatomy from INPUT B exactly, including flat chest, soft chest, asymmetric chest, narrow ribcage, or fuller chest.
+- Do NOT age-up, age-down, mature, infantilize, or convert the person into a generic fashion model.
 - Do NOT slim the body, enlarge the head, narrow the shoulders, shorten the torso, or lengthen the limbs.
+- Do NOT feminize or masculinize the torso or copy silhouette cues from INPUT A.
+- If the applied garment is loose, oversized, boxy, draped, or thick, preserve the same hidden torso volume from INPUT B under the fabric.
+- Use shoulder slope, clavicle width, arm-to-torso spacing, ribcage width, and drape tension from INPUT B when chest contour is obscured.
 
-ACCESSORY / HEADWEAR LOCK:
-- If INPUT B includes a hardhat, helmet, hat, glasses, or safety gear, preserve it exactly and naturally.
+${buildEyeRefinementRule(allowHeadwearReplacement)}
+
+${buildHeadwearRefinementRule(allowHeadwearReplacement)}
 
 STRICT RULES:
 - Never copy person identity from INPUT A.
@@ -72,13 +347,15 @@ STRICT RULES:
 - Keep clothing details photorealistic and faithful to references.
 
 OUTPUT: One corrected photorealistic image where person identity and body geometry are from INPUT B and outfit is preserved from INPUT A.`
+}
 
 export function buildIdentityVerificationContentParts(params: {
   originalPersonImageUrl: string
   candidateResultImageUrl: string
+  allowHeadwearReplacement?: boolean
 }): OpenRouterContentPart[] {
   return [
-    { type: 'text', text: IDENTITY_LOCK_VERIFY_PROMPT },
+    { type: 'text', text: buildIdentityLockVerifyPrompt(Boolean(params.allowHeadwearReplacement)) },
     { type: 'text', text: 'IMAGE A (original person):' },
     { type: 'image_url', image_url: { url: params.originalPersonImageUrl } },
     { type: 'text', text: 'IMAGE B (try-on result):' },
@@ -91,9 +368,10 @@ export function buildIdentityRefinementContentParts(params: {
   originalPersonImageUrl: string
   clothingReferenceImageUrls: string[]
   clothingReferenceLabels?: string[]
+  allowHeadwearReplacement?: boolean
 }): OpenRouterContentPart[] {
   const parts: OpenRouterContentPart[] = [
-    { type: 'text', text: IDENTITY_LOCK_REFINEMENT_PROMPT },
+    { type: 'text', text: buildIdentityLockRefinementPrompt(Boolean(params.allowHeadwearReplacement)) },
     { type: 'text', text: '=== INPUT A: DRAFT TRY-ON RESULT (extract garments only) ===' },
     { type: 'image_url', image_url: { url: params.draftResultImageUrl } },
     { type: 'text', text: '=== INPUT B: ORIGINAL TARGET PERSON (identity and body geometry source) ===' },
@@ -112,14 +390,91 @@ export function buildIdentityRefinementContentParts(params: {
   return parts
 }
 
+interface StructuredVerdict {
+  verdict: 'MATCH' | 'MISMATCH' | 'UNCERTAIN'
+  confidence: number
+  reason: string
+}
+
+function extractJsonObject(rawContent: string): string | null {
+  const match = rawContent.match(/\{[\s\S]*\}/)
+  return match ? match[0] : null
+}
+
+function parseStructuredVerdict(rawContent: string): StructuredVerdict {
+  const jsonText = extractJsonObject(rawContent)
+  if (!jsonText) {
+    // Fallback to old regex method
+    const normalized = String(rawContent || '').trim().toUpperCase().replace(/[^A-Z]/g, '')
+    if (normalized === 'MATCH') {
+      return { verdict: 'MATCH', confidence: 0.5, reason: 'Parsed via legacy regex (no JSON)' }
+    }
+    if (normalized === 'MISMATCH') {
+      return { verdict: 'MISMATCH', confidence: 0.5, reason: 'Parsed via legacy regex (no JSON)' }
+    }
+    return { verdict: 'UNCERTAIN', confidence: 0, reason: `Could not parse: ${rawContent.substring(0, 50)}` }
+  }
+
+  try {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>
+    const verdictRaw = String(parsed.verdict || '').toUpperCase()
+    const verdict: StructuredVerdict['verdict'] =
+      verdictRaw === 'MATCH' ? 'MATCH'
+      : verdictRaw === 'MISMATCH' ? 'MISMATCH'
+      : 'UNCERTAIN'
+    const confidence = typeof parsed.confidence === 'number'
+      ? Math.max(0, Math.min(1, parsed.confidence))
+      : verdict === 'MATCH' ? 0.75 : verdict === 'MISMATCH' ? 0.75 : 0.3
+    const reason = typeof parsed.reason === 'string' ? parsed.reason : ''
+
+    return { verdict, confidence, reason }
+  } catch {
+    return {
+      verdict: 'UNCERTAIN',
+      confidence: 0,
+      reason: `JSON parse failed for: ${jsonText.substring(0, 80)}`,
+    }
+  }
+}
+
+// Legacy function kept for backward compatibility
+export function parseIdentityLockVerdict(rawVerdict: string): { match: boolean; verdict: string } {
+  const structured = parseStructuredVerdict(rawVerdict)
+  return {
+    match: structured.verdict === 'MATCH',
+    verdict: structured.verdict,
+  }
+}
+
+/**
+ * Phase 1-hardened identity verification.
+ *
+ * Strategy:
+ *  1. Structured JSON vision check (Gemini Flash) — unambiguous parse, no regex
+ *  2. If verdict is UNCLEAR or confidence < 0.75 → Face API tiebreaker (Face++ / Azure)
+ *  3. Fail closed: any error defaults to NO_MATCH (refund) unless explicitly verified
+ */
 export async function verifyIdentityLock(
   apiKey: string,
   params: {
     originalPersonImageUrl: string
     candidateResultImageUrl: string
+    allowHeadwearReplacement?: boolean
   }
 ): Promise<IdentityLockVerifyResult> {
   try {
+    // Step 1 — Structured vision check
+    const structuredParts: OpenRouterContentPart[] = [
+      {
+        type: 'text',
+        text: buildStructuredIdentityVerifyPrompt(Boolean(params.allowHeadwearReplacement)),
+      },
+      { type: 'text', text: 'IMAGE A (original person):' },
+      { type: 'image_url', image_url: { url: params.originalPersonImageUrl } },
+      { type: 'text', text: 'IMAGE B (try-on result):' },
+      { type: 'image_url', image_url: { url: params.candidateResultImageUrl } },
+    ]
+
     const response = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -130,36 +485,106 @@ export async function verifyIdentityLock(
       },
       body: JSON.stringify({
         model: OPENROUTER_VISION_VERIFIER_MODEL,
-        messages: [
-          {
-            role: 'user',
-            content: buildIdentityVerificationContentParts(params),
-          },
-        ],
+        messages: [{ role: 'user', content: structuredParts }],
       }),
     })
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => '')
       console.error('[IdentityLockGuard] Verification HTTP error:', response.status, errorText)
-      return { match: true, verdict: `VERIFIER_HTTP_${response.status}` }
+      return {
+        match: false,
+        verdict: 'UNCERTAIN',
+        confidence: 0,
+        reason: `Vision API HTTP error ${response.status}`,
+        source: 'error_assumed_match',
+      }
     }
 
     const data = await response.json()
-    const rawVerdict = String(data.choices?.[0]?.message?.content || '').trim()
-    const normalized = rawVerdict.toUpperCase()
+    const rawContent = String(data.choices?.[0]?.message?.content || '').trim()
+    const structured = parseStructuredVerdict(rawContent)
+    console.log(
+      `[IdentityLockGuard] Structured verdict: ${structured.verdict} ` +
+      `(confidence=${structured.confidence}) | reason: ${structured.reason} | raw: ${rawContent.substring(0, 100)}`
+    )
 
-    if (normalized.includes('MISMATCH')) {
-      return { match: false, verdict: 'MISMATCH' }
+    // Step 2 — High-confidence cases: resolve immediately
+    if (structured.verdict === 'MATCH' && structured.confidence >= 0.85) {
+      return {
+        match: true,
+        verdict: 'MATCH',
+        confidence: structured.confidence,
+        reason: structured.reason,
+        source: 'vision',
+      }
     }
-    if (normalized.includes('MATCH')) {
-      return { match: true, verdict: 'MATCH' }
+    if (structured.verdict === 'MISMATCH' && structured.confidence >= 0.85) {
+      return {
+        match: false,
+        verdict: 'MISMATCH',
+        confidence: structured.confidence,
+        reason: structured.reason,
+        source: 'vision',
+      }
     }
 
-    return { match: true, verdict: rawVerdict || 'EMPTY_ASSUMED_MATCH' }
+    // Step 3 — Ambiguous cases: use Face API as tiebreaker
+    if (structured.confidence < 0.75 || structured.verdict === 'UNCERTAIN') {
+      const hasFaceApi = FACE_API_PROVIDER === 'facepp'
+        ? (FACEPP_API_KEY && FACEPP_API_SECRET)
+        : (AZURE_FACE_KEY && AZURE_FACE_ENDPOINT)
+
+      if (hasFaceApi) {
+        console.log('[IdentityLockGuard] Ambiguous verdict — calling Face API tiebreaker')
+        const faceResult = await compareFaceEmbeddings(
+          params.originalPersonImageUrl,
+          params.candidateResultImageUrl,
+        )
+        console.log(
+          `[IdentityLockGuard] Face API similarity=${faceResult.similarity.toFixed(3)} ` +
+          `match=${faceResult.match} error=${faceResult.error ?? 'none'}`
+        )
+
+        if (faceResult.error) {
+          console.warn('[IdentityLockGuard] Face API error, falling back to conservative decision:', faceResult.error)
+        } else if (faceResult.similarity >= 0.68) {
+          return {
+            match: true,
+            verdict: 'MATCH',
+            confidence: faceResult.similarity,
+            reason: `Face API confirmed match (similarity=${faceResult.similarity.toFixed(3)}) — vision was uncertain`,
+            source: 'face_api',
+          }
+        } else {
+          return {
+            match: false,
+            verdict: 'MISMATCH',
+            confidence: faceResult.similarity,
+            reason: `Face API similarity ${faceResult.similarity.toFixed(3)} below threshold 0.68 — vision was uncertain`,
+            source: 'face_api',
+          }
+        }
+      }
+    }
+
+    // Step 4 — Fallback: conservative — treat unclear as mismatch (refund)
+    return {
+      match: false,
+      verdict: structured.verdict || 'UNCERTAIN',
+      confidence: structured.confidence,
+      reason: `No Face API configured; conservative fallback. Vision: ${structured.reason}`,
+      source: 'error_assumed_match',
+    }
   } catch (error) {
     console.error('[IdentityLockGuard] Verification error:', error)
-    return { match: true, verdict: 'VERIFIER_ERROR_ASSUMED_MATCH' }
+    return {
+      match: false,
+      verdict: 'UNCERTAIN',
+      confidence: 0,
+      reason: `Unexpected error: ${error instanceof Error ? error.message : String(error)}`,
+      source: 'error_assumed_match',
+    }
   }
 }
 
@@ -170,6 +595,7 @@ export async function refineIdentityLock(
     originalPersonImageUrl: string
     clothingReferenceImageUrls: string[]
     clothingReferenceLabels?: string[]
+    allowHeadwearReplacement?: boolean
   }
 ): Promise<IdentityLockRefineResult> {
   try {

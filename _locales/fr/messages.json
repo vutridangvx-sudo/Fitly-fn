@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - Essayage Virtuel",
+        "description": "Nom de l'extension affiché sur le Chrome Web Store"
+    },
+    "extension_description": {
+        "message": "Essayage virtuel propulsé par l'IA. Faites un clic droit sur n'importe quelle image de vêtement pour voir comment il vous va instantanément.",
+        "description": "Description de l'extension pour le Chrome Web Store"
+    }
+}

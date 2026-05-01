@@ -54,6 +54,10 @@ global.chrome = {
       clear: vi.fn(() => {
         mockStorage.clear()
         return Promise.resolve()
+      }),
+      getBytesInUse: vi.fn(() => {
+        // Simulate ~100KB usage — well under the 10MB limit so quota checks always pass
+        return Promise.resolve(100 * 1024)
       })
     }
   },

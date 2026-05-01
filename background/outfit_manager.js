@@ -297,7 +297,7 @@ export async function handleSaveOutfit(data) {
  * 3. Demo/guest → local storage + demoState fallback
  */
 export async function handleGetOutfits(data = {}) {
-    const limit = Math.min(data?.limit || 20, 50);
+    const limit = Math.min(data?.limit || 20, 200);
     const demoMode = await isDemoMode();
     const { deletedIds, deletedUrls } = await loadDeletionTombstones();
 
@@ -393,7 +393,7 @@ export async function handleGetTryonHistory(data = {}) {
         const limit = Math.min(data?.limit || 50, 100);
 
         const response = await fetch(
-            `${SUPABASE_AUTH_URL}/rest/v1/tryon_history?status=eq.completed&order=created_at.desc&limit=${limit}&select=id,result_image_url,clothing_image_urls,gems_used,quality,status,created_at`,
+            `${SUPABASE_AUTH_URL}/rest/v1/tryon_history?status=eq.completed&order=created_at.desc&limit=${limit}&select=id,model_image_url,result_image_url,clothing_image_urls,gems_used,quality,status,created_at,completed_at`,
             {
                 method: 'GET',
                 headers: {

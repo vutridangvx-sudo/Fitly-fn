@@ -12,6 +12,9 @@
  * 4. Handle menu item actions (sidebar, wardrobe, web app, gems, logout)
  */
 
+// Web App Base URL
+const WEB_APP_BASE_URL = 'https://fitly.app';
+
 // State
 let state = {
     authenticated: false,
@@ -140,7 +143,7 @@ function showMainSection() {
     }
     if (elements.userEmail && state.user) {
         const email = state.user.email || '';
-        elements.userEmail.textContent = email.includes('@') ? email.split('@')[0] + '@fitly.ai' : email;
+        elements.userEmail.textContent = email;
     }
     if (elements.gemsCount && state.profile) {
         elements.gemsCount.textContent = state.profile.gems_balance || 0;
@@ -156,10 +159,19 @@ function showMainSection() {
     const initial = displayName.charAt(0).toUpperCase();
 
     if (avatarEl) {
+        avatarEl.textContent = '';
         if (avatarUrl) {
-            avatarEl.innerHTML = `<img src="${avatarUrl}" alt="Avatar" class="avatar-img" />`;
+            const img = document.createElement('img');
+            img.src = avatarUrl;
+            img.alt = 'Avatar';
+            img.className = 'avatar-img';
+            img.addEventListener('error', () => { img.style.display = 'none'; }, { once: true });
+            avatarEl.appendChild(img);
         } else {
-            avatarEl.innerHTML = `<div class="avatar-initial">${initial}</div>`;
+            const div = document.createElement('div');
+            div.className = 'avatar-initial';
+            div.textContent = initial;
+            avatarEl.appendChild(div);
         }
     }
 
@@ -168,14 +180,21 @@ function showMainSection() {
         elements.menuUsername.textContent = displayName;
     }
     if (elements.menuEmail) {
-        const email = state.user?.email || '';
-        elements.menuEmail.textContent = email.includes('@') ? email.split('@')[0] + '@fitly.ai' : email;
+        elements.menuEmail.textContent = state.user?.email || '';
     }
     if (elements.menuAvatar) {
+        elements.menuAvatar.textContent = '';
         if (avatarUrl) {
-            elements.menuAvatar.innerHTML = `<img src="${avatarUrl}" alt="Avatar" />`;
+            const menuImg = document.createElement('img');
+            menuImg.src = avatarUrl;
+            menuImg.alt = 'Avatar';
+            menuImg.addEventListener('error', () => { menuImg.style.display = 'none'; }, { once: true });
+            elements.menuAvatar.appendChild(menuImg);
         } else {
-            elements.menuAvatar.innerHTML = `<div class="avatar-initial">${initial}</div>`;
+            const menuDiv = document.createElement('div');
+            menuDiv.className = 'avatar-initial';
+            menuDiv.textContent = initial;
+            elements.menuAvatar.appendChild(menuDiv);
         }
     }
 }
@@ -209,39 +228,17 @@ function closeProfileMenu() {
 // ==========================================
 
 function setupEventListeners() {
-    // Login button - opens login popup
-    // Login button - triggers native Google Sign In
+    // Login button → mở sidebar, sidebar sẽ hiện form đăng nhập/đăng ký
     elements.loginBtn?.addEventListener('click', async () => {
-        // Visual feedback
-        const originalText = elements.loginBtn.textContent;
-        elements.loginBtn.textContent = 'Đang kết nối...';
-        elements.loginBtn.disabled = true;
-
-        try {
-            // Call service worker to handle Google Sign-In
-            const response = await chrome.runtime.sendMessage({ type: 'GOOGLE_SIGN_IN' });
-
-            if (response && response.success) {
-                // Success - UI will update via AUTH_STATE_CHANGED listener
-                // But we can also force a check
-                await checkAuthState();
-            } else {
-                // Failed
-                console.error('Login failed:', response?.error);
-                alert('Đăng nhập thất bại: ' + (response?.error || 'Lỗi không xác định'));
-
-                // Reset button
-                elements.loginBtn.textContent = originalText;
-                elements.loginBtn.disabled = false;
-            }
-        } catch (error) {
-            console.error('Login communication error:', error);
-            alert('Không thể kết nối tới Google Sign-In');
-
-            // Reset button
-            elements.loginBtn.textContent = originalText;
-            elements.loginBtn.disabled = false;
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab) {
+            await chrome.sidePanel.open({ tabId: tab.id });
+            // Đợi sidebar render xong rồi mới gửi message
+            setTimeout(() => {
+                chrome.runtime.sendMessage({ type: 'SHOW_AUTH_SECTION' }).catch(() => {});
+            }, 400);
         }
+        window.close();
     });
 
     // ==========================================
@@ -278,19 +275,19 @@ function setupEventListeners() {
 
     // Menu: Wardrobe
     elements.menuWardrobe?.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'http://localhost:3000/wardrobe' });
+        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/wardrobe` });
         window.close();
     });
 
     // Menu: Web App
     elements.menuWebapp?.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'http://localhost:3000' });
+        chrome.tabs.create({ url: WEB_APP_BASE_URL });
         window.close();
     });
 
     // Menu: Buy Gems
     elements.menuCredits?.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'http://localhost:3000/profile' });
+        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/profile` });
         window.close();
     });
 
@@ -364,20 +361,20 @@ function setupEventListeners() {
 
     // View wardrobe
     elements.viewWardrobe?.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'http://localhost:3000/wardrobe' });
+        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/wardrobe` });
         window.close();
     });
 
     // Open web app (footer link)
     elements.openWeb?.addEventListener('click', (e) => {
         e.preventDefault();
-        chrome.tabs.create({ url: 'http://localhost:3000' });
+        chrome.tabs.create({ url: WEB_APP_BASE_URL });
         window.close();
     });
 
     // Gems badge click - go to profile to buy gems
     elements.gemsBadge?.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'http://localhost:3000/profile' });
+        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/profile` });
         window.close();
     });
 

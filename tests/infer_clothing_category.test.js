@@ -110,13 +110,13 @@ describe('inferCategoryFromUrl', () => {
 
     // ── FALLBACK ──
     describe('fallback behavior', () => {
-        it('returns "top" for unrecognized text', () => {
-            expect(inferCategoryFromUrl('', '', 'random text here')).toBe('top')
+        it('returns "unknown" for unrecognized text (triggers QuickCategoryPicker)', () => {
+            expect(inferCategoryFromUrl('', '', 'random text here')).toBe('unknown')
         })
 
-        it('returns "top" for empty inputs', () => {
-            expect(inferCategoryFromUrl()).toBe('top')
-            expect(inferCategoryFromUrl('', '', '')).toBe('top')
+        it('returns "unknown" for empty inputs (triggers QuickCategoryPicker)', () => {
+            expect(inferCategoryFromUrl()).toBe('unknown')
+            expect(inferCategoryFromUrl('', '', '')).toBe('unknown')
         })
     })
 

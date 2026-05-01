@@ -94,6 +94,11 @@ CRITICAL REQUIREMENTS:
 - Keep the person's face EXACTLY the same (facial features, skin tone, expression)
 - Keep hair style, color, and length EXACTLY the same
 - Keep body proportions, height, and build EXACTLY the same
+- Keep chest / bust / pectoral size, projection, contour, spacing, and underbust line EXACTLY the same
+- Keep ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width EXACTLY the same
+- For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust
+- For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape
+- Do NOT copy torso silhouette from the clothing model/reference image
 - Keep the original pose and posture
 - Maintain natural lighting conditions
 
@@ -177,4 +182,3 @@ export function validateClothingItems(items: ClothingItem[]): {
 
   return { valid: true }
 }
-

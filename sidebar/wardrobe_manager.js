@@ -26,7 +26,7 @@ import { supabase, getAuthToken } from '../extension/config.js'
 
 const ALLOWED_CATEGORIES = ['top', 'bottom', 'dress', 'shoes', 'accessories']
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10MB
-const ALLOWED_FILE_TYPES = ['image/jpeg', 'image/jpg', 'image/png']
+const ALLOWED_FILE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']
 const MAX_WARDROBE_ITEMS = 50 // Limit query results
 
 // ============================================================================
@@ -367,7 +367,7 @@ function validateWardrobeInput(imageFile, category) {
   }
   
   if (!ALLOWED_FILE_TYPES.includes(imageFile.type)) {
-    return { valid: false, error: 'Ảnh phải là file JPG hoặc PNG.' }
+    return { valid: false, error: 'Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc GIF.' }
   }
   
   if (imageFile.size > MAX_FILE_SIZE) {

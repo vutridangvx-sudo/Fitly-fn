@@ -12,33 +12,108 @@
  * Reference: remix-of-style-try-on/edit-try-on-result
  */
 
+export type EditScope = 'auto' | 'general' | 'color' | 'accessory' | 'style' | 'scene'
+
+const VALID_EDIT_SCOPES = new Set<EditScope>(['auto', 'general', 'color', 'accessory', 'style', 'scene'])
+const SCENE_REQUEST_PATTERN = /\b(background|scene|setting|location|studio|office|street|coffee shop|cafe|sunset|minimalist)\b/i
+const COLOR_REQUEST_PATTERN = /\bcolor\b|\bwhite\b|\bblack\b|\bblue\b|\bred\b|\bbeige\b|\bnavy\b|\bgreen\b/i
+const ACCESSORY_REQUEST_PATTERN = /\b(sunglasses|watch|hat|handbag|belt|earrings)\b/i
+const STYLE_REQUEST_PATTERN = /\b(tuck|roll up|unbutton|blazer|neater|fitted|casual)\b/i
+
+export function resolveEditScope(
+    presetText: string,
+    editScope: EditScope = 'auto'
+): Exclude<EditScope, 'auto'> {
+    const normalizedScope = typeof editScope === 'string' ? editScope.trim().toLowerCase() as EditScope : 'auto'
+    if (VALID_EDIT_SCOPES.has(normalizedScope) && normalizedScope !== 'auto') {
+        return normalizedScope
+    }
+
+    const normalizedRequest = typeof presetText === 'string' ? presetText.replace(/\s+/g, ' ').trim() : ''
+    if (!normalizedRequest) return 'general'
+    if (SCENE_REQUEST_PATTERN.test(normalizedRequest)) return 'scene'
+    if (COLOR_REQUEST_PATTERN.test(normalizedRequest)) return 'color'
+    if (ACCESSORY_REQUEST_PATTERN.test(normalizedRequest)) return 'accessory'
+    if (STYLE_REQUEST_PATTERN.test(normalizedRequest)) return 'style'
+    return 'general'
+}
+
+function buildBackgroundRule(scope: Exclude<EditScope, 'auto'>): string {
+    if (scope === 'scene') {
+        return `BACKGROUND CHANGE MODE:
+- The request explicitly targets the background/environment, so you may replace only the scene behind the person.
+- Keep the person's size in frame, floor contact, perspective, shadows, clothing, and body geometry unchanged.
+- Do NOT change the person, pose, crop, or camera distance while replacing the environment.`
+    }
+
+    return `BACKGROUND ABSOLUTE LOCK:
+- Keep the background/environment from IMAGE 1 EXACTLY the same: same walls, floor, objects, colors, depth, and composition.
+- Do NOT move the person to a studio or new location.
+- Do NOT blur, simplify, replace, or restyle the background.`
+}
+
+function buildScopeRules(scope: Exclude<EditScope, 'auto'>): string {
+    switch (scope) {
+        case 'color':
+            return `ALLOWED CHANGE SCOPE:
+- Change only the garment color requested by the user.
+- Keep the same garment type, cut, fit, fabric texture, seams, pockets, logos, folds, and layering.
+- Recolor the existing garment only.`
+        case 'accessory':
+            return `ALLOWED CHANGE SCOPE:
+- Add, remove, or adjust only the requested accessory.
+- Keep the existing outfit unchanged except for the minimal natural interaction needed to place the accessory.
+- Do NOT redesign the clothing or body to fit the accessory.`
+        case 'style':
+            return `ALLOWED CHANGE SCOPE:
+- Make only the requested styling tweak, such as tucking, rolling sleeves, opening a button, or making the outfit look neater.
+- Keep the same clothing pieces, body silhouette, and garment proportions.
+- Do NOT reinterpret the entire look or replace the outfit.`
+        case 'scene':
+            return `ALLOWED CHANGE SCOPE:
+- Change only the environment behind the subject according to the request.
+- Keep the person's face, hair, body, clothing, pose, and framing unchanged.
+- The person must remain anchored naturally in the same position and scale.`
+        default:
+            return `ALLOWED CHANGE SCOPE:
+- Change only the specific detail requested by the user.
+- Leave all unrelated clothing details, person identity, body geometry, and scene unchanged.`
+    }
+}
+
+function buildSharedEditRules(scope: Exclude<EditScope, 'auto'>, identitySourceLabel: string): string {
+    return `GLOBAL RULES:
+- Treat this as a local correction to IMAGE 1. Do NOT regenerate a new person or a new composition from scratch.
+- The output person MUST be recognizable as the SAME individual from ${identitySourceLabel}.
+- Preserve exact face identity: eye shape, eyebrows, nose bridge width, lips, jawline, ears, skin tone, hairline, hairstyle, and expression.
+- Preserve exact body geometry from IMAGE 1: HEAD-TO-BODY ratio, shoulder width, chest / bust / pectoral size, ribcage width, waist curve, arm length, leg length, hand size, and overall silhouette.
+- Do NOT slim, widen, stretch, enlarge the head, shorten the torso, lengthen limbs, or make the person more athletic, toned, muscular, or fashion-model-like.
+- Preserve the exact pose, stance, camera angle, crop, distance, perspective, and lighting from IMAGE 1.
+- If the person wears a hardhat, helmet, glasses, or safety gear, preserve it exactly unless the request explicitly changes that item.
+
+${buildBackgroundRule(scope)}
+
+${buildScopeRules(scope)}
+
+OUTPUT:
+- Return one photorealistic corrected image.
+- If any instruction conflicts, preserve the original identity, body geometry, and framing first.`
+}
+
 // =============================================
 // STANDARD EDIT PROMPT (1 image — result only)
 // =============================================
 
-export function buildIsolatedEditPrompt(presetText: string): string {
-    return `IMAGE EDITING TASK - FIX VIRTUAL TRY-ON RESULT
+export function buildIsolatedEditPrompt(presetText: string, editScope: EditScope = 'auto'): string {
+    const scope = resolveEditScope(presetText, editScope)
+    return `IMAGE EDITING TASK - LOCAL CORRECTION ONLY
 
-CURRENT IMAGE: This is a virtual try-on result that needs correction.
+You will receive ONE image:
+- IMAGE 1: the current try-on result that needs a minimal edit
 
-USER FEEDBACK: "${presetText}"
+EDIT REQUEST: "${presetText}"
 
-INSTRUCTIONS:
-1. Fix the issues mentioned by the user
-2. Keep the person's face and identity EXACTLY the same
-3. Make the result look natural and photorealistic
-4. Shoes must be ON the feet, not beside the person
-5. Colors must match the original clothing reference images
-
-CRITICAL CONSTRAINTS:
-- FACE & IDENTITY: Keep PIXEL-IDENTICAL face. Do NOT alter face shape, skin color, or features.
-- BODY: Same shape, pose, proportions, skin tone.
-- BACKGROUND: Completely unchanged. Same camera angle and lighting.
-- SCOPE: ONLY change what the edit request specifically asks.
-- QUALITY: Photorealistic output, no AI artifacts, seamless blending.
-- SAFETY: Do NOT generate NSFW, violent, or harmful content.
-
-Apply the user's requested changes and output ONE corrected image.`
+${buildSharedEditRules(scope, 'IMAGE 1')}`
 }
 
 // =============================================
@@ -49,33 +124,18 @@ Apply the user's requested changes and output ONE corrected image.`
  * Build an edit prompt that uses a REFERENCE image for face identity preservation.
  * IMAGE 1 = current outfit to edit, IMAGE 2 = original person's photo (identity reference).
  */
-export function buildIsolatedEditPromptWithReference(presetText: string): string {
-    return `IMAGE EDITING TASK - FIX VIRTUAL TRY-ON RESULT
+export function buildIsolatedEditPromptWithReference(
+    presetText: string,
+    editScope: EditScope = 'auto'
+): string {
+    const scope = resolveEditScope(presetText, editScope)
+    return `IMAGE EDITING TASK - LOCAL CORRECTION ONLY
 
 You will receive TWO images:
-- IMAGE 1 (first image): The current outfit image that needs to be edited
-- IMAGE 2 (second image): The ORIGINAL person's unedited photo — this is the IDENTITY REFERENCE
+- IMAGE 1: the current try-on result. This is the authoritative source for body size, pose, framing, clothing placement, lighting, and background structure.
+- IMAGE 2: the original person's unedited photo. This is the authoritative source for face identity and hair details.
 
-USER FEEDBACK: "${presetText}"
+EDIT REQUEST: "${presetText}"
 
-INSTRUCTIONS:
-1. Fix the issues mentioned by the user in IMAGE 1
-2. Keep the person's face and identity EXACTLY matching IMAGE 2
-3. Make the result look natural and photorealistic
-4. Shoes must be ON the feet, not beside the person
-5. Colors must match the original clothing reference images
-
-CRITICAL CONSTRAINTS:
-- FACE & IDENTITY (SACRED — HIGHEST PRIORITY):
-  The person's face in the output MUST match IMAGE 2 EXACTLY.
-  Copy face pixel-perfectly from IMAGE 2: same eyes, nose, mouth, jawline, expression, skin tone.
-  Hair: same color, length, style as IMAGE 2 — ZERO changes.
-  When removing items near the face, reconstruct based on IMAGE 2.
-- BODY: Same shape, pose, proportions, skin tone as IMAGE 1.
-- BACKGROUND: Completely unchanged from IMAGE 1.
-- SCOPE: ONLY change what the edit request specifically asks.
-- QUALITY: Photorealistic output, no AI artifacts, seamless blending.
-- SAFETY: Do NOT generate NSFW, violent, or harmful content.
-
-Apply the user's requested changes and output ONE corrected image.`
+${buildSharedEditRules(scope, 'IMAGE 2')}`
 }

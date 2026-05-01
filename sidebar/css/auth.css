@@ -110,6 +110,19 @@
   display: flex;
   align-items: center;
   padding: 4px;
+  border-radius: 6px;
+  transition: color 0.15s, background 0.15s;
+  flex-shrink: 0;
+}
+
+.toggle-password:hover {
+  color: var(--color-foreground);
+  background: rgba(0,0,0,0.05);
+}
+
+/* Prevent text being hidden under toggle button */
+.input-group:has(.toggle-password) input {
+  padding-right: 44px;
 }
 
 /* Form Actions (Remember me & Forgot Pwd) */
@@ -136,6 +149,51 @@
   height: 16px;
   cursor: pointer;
   accent-color: var(--color-primary);
+}
+
+.register-confirmation-option {
+  align-items: flex-start;
+  margin-top: -4px;
+}
+
+.register-confirmation-option__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.register-confirmation-option__copy small {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--color-foreground-muted);
+}
+
+.auth-status-label {
+  margin-top: -4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid transparent;
+}
+
+.auth-status-label.is-error {
+  background: #fff3f2;
+  border-color: #f3c7c2;
+  color: #9f3a2d;
+}
+
+.auth-status-label.is-info {
+  background: #f5f6ff;
+  border-color: #d8dcff;
+  color: #4450a8;
+}
+
+.auth-status-label.is-success {
+  background: #f1fbf4;
+  border-color: #cfead7;
+  color: #22653a;
 }
 
 .forgot-password {
@@ -198,7 +256,7 @@
 /* Nút Google khi đứng một mình: full-width có text */
 .social-btn.google.solo {
   width: 100%;
-  border-radius: 14px;
+  border-radius: var(--radius-full);
   height: 52px;
   gap: 12px;
   padding: 0 20px;
@@ -267,4 +325,3 @@
 .terms a:hover {
   text-decoration: underline;
 }
-

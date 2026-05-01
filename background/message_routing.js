@@ -7,16 +7,18 @@
  */
 
 import { FEATURES, SUPABASE_AUTH_URL } from './ENVIRONMENT_CONFIG.js';
-import { handleGetAuthState, handleEnableGuestMode, handleEmailLogin, handleEmailRegister, handleSocialLogin, handleStoreAuthToken, handleGoogleSignIn, handleAuthSuccess, handleLogout } from './auth_handlers.js';
+import { handleGetAuthState, handleEnableGuestMode, handleEmailLogin, handleEmailRegister, handleSocialLogin, handleStoreAuthToken, handleGoogleSignIn, handleAuthSuccess, handleLogout, handleDeleteUserData } from './auth_handlers.js';
 import { forceRefreshToken } from './auth_state_manager.js';
 // MV3 race fix: session must be restored before processing messages
 import { sessionReady } from './session_ready_gate.js';
 import { handleFetchImage } from './fetch_image_proxy_bypass_cors.js';
-import { handleAddToWardrobe, handleGetWardrobe, handleUploadClothingToWardrobe } from './wardrobe_manager.js';
+import { handleAddToWardrobe, handleGetWardrobe, handleUploadClothingToWardrobe, handleUpdateWardrobeItem, handleToggleWardrobeFavorite } from './wardrobe_manager.js';
+import { handleCreateCollection, handleGetCollections, handleUpdateCollection, handleDeleteCollection, handleAddToCollection, handleRemoveFromCollection, handleGetCollectionItems } from './collection_manager.js';
 // NOTE: handleContextTryonImage, handleContextAddWardrobe are now handled
 // directly in service_worker.js to bypass sessionReady gate (see FIX comment there).
 import { handleGetRecentClothing, handleSaveRecentClothing, handleDeleteRecentClothing, handleSaveClothingToWardrobe, handleDeleteWardrobeItem } from './recent_clothing_manager.js';
-import { handleProcessTryOn, handleRefundGems } from './process_tryon.js';
+import { handleProcessTryOn, handleRefundGems, handleCancelTryOn } from './process_tryon.js';
+import { handleSubmitRefundReport } from './submit_refund_report.js';
 import { handleEditImage } from './process_edit.js';
 import { handleSaveOutfit, handleGetOutfits, handleGetTryonHistory, handleDeleteOutfit, handleGetDeletedOutfits, handleRestoreOutfit, handlePermanentDeleteOutfit, handleRenameOutfit } from './outfit_manager.js';
 import { handleGetUserModels, handleAddUserModel, handleDeleteUserModel, handleSetDefaultModel, handleGetDefaultModel, handleSaveModelImage, handleGetModelImage } from './user_model_manager.js';
@@ -55,14 +57,38 @@ export async function handleMessage(message, sender) {
                 return await handleSocialLogin(message.data);
             case 'LOGOUT':
                 return await handleLogout();
+            case 'DELETE_USER_DATA':
+                // [Domain:Privacy] GDPR Art.17 — Right to Erasure
+                // Xóa toàn bộ dữ liệu user từ Supabase storage + database
+                return await handleDeleteUserData(message.data);
             case 'PROCESS_TRYON':
                 return await handleProcessTryOn(message.data);
+            case 'CANCEL_TRYON':
+                return await handleCancelTryOn(message.data);
             case 'ADD_TO_WARDROBE':
                 return await handleAddToWardrobe(message.data);
             case 'UPLOAD_CLOTHING_TO_WARDROBE':
                 return await handleUploadClothingToWardrobe(message.data);
             case 'GET_WARDROBE':
                 return await handleGetWardrobe(message.data);
+            case 'UPDATE_WARDROBE_ITEM':
+                return await handleUpdateWardrobeItem(message.data);
+            case 'TOGGLE_WARDROBE_FAVORITE':
+                return await handleToggleWardrobeFavorite(message.data);
+            case 'CREATE_COLLECTION':
+                return await handleCreateCollection(message.data);
+            case 'GET_COLLECTIONS':
+                return await handleGetCollections();
+            case 'UPDATE_COLLECTION':
+                return await handleUpdateCollection(message.data);
+            case 'DELETE_COLLECTION':
+                return await handleDeleteCollection(message.data);
+            case 'ADD_TO_COLLECTION':
+                return await handleAddToCollection(message.data);
+            case 'REMOVE_FROM_COLLECTION':
+                return await handleRemoveFromCollection(message.data);
+            case 'GET_COLLECTION_ITEMS':
+                return await handleGetCollectionItems(message.data);
             case 'GET_GEMS_BALANCE':
                 return await handleGetGemsBalance();
             case 'GET_GEM_PACKAGES':
@@ -151,6 +177,8 @@ export async function handleMessage(message, sender) {
                 return await handleCheckPaymentStatus();
             case 'REFUND_GEMS':
                 return await handleRefundGems(message.data);
+            case 'SUBMIT_REFUND_REPORT':
+                return await handleSubmitRefundReport(message.data);
             case 'EMAIL_LOGIN':
                 return await handleEmailLogin(message.data);
             case 'EMAIL_REGISTER':
@@ -218,7 +246,13 @@ export async function handleMessage(message, sender) {
                 // Sidebar yêu cầu refresh token trước khi retry hoặc khi sidebar mở
                 try {
                     const freshToken = await forceRefreshToken();
-                    return { success: !!freshToken, token: freshToken ? 'exists' : null };
+                    if (freshToken) {
+                        return { success: true, token: 'exists' };
+                    }
+                    // forceRefreshToken() trả null = user chưa login hoặc session đã mất
+                    // Đây KHÔNG phải lỗi → trả success: true + notLoggedIn để sidebar
+                    // không hiện warning gây noise trong console
+                    return { success: true, notLoggedIn: true, token: null };
                 } catch (refreshErr) {
                     console.warn('[SW] ENSURE_FRESH_TOKEN failed:', refreshErr.message);
                     return { success: false, error: refreshErr.message, errorCode: refreshErr.errorCode || 'REFRESH_FAILED' };

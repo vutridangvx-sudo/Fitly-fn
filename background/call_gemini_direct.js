@@ -14,15 +14,15 @@
  * - Smart fallback: try models in priority order (newest + image-capable first)
  * - Cache working model to avoid repeated discovery
  *
- * NOTE: DEV/TESTING ONLY — API key hardcoded, bypasses auth/gems/rate-limit
+ * NOTE: DEV/TESTING ONLY — requires a locally configured API key and bypasses auth/gems/rate-limit
  */
 
 import { log } from './debug_logger.js';
 
 // ─── CONFIG ──────────────────────────────────────────
-const GEMINI_API_KEY = 'AIzaSyBBUO1kuRemIWI4sUQ2Ib0jz6H_iYANe_I';
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const DEV_GEMINI_API_KEY_STORAGE_KEY = 'fitly_dev_gemini_api_key';
 
 /**
  * Fallback model list — đồng bộ với model đang chạy ổn định trong edge functions.
@@ -72,6 +72,26 @@ function scoreModel(name) {
 let _cachedWorkingModel = null;
 let _cacheExpiry = 0;
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 phút
+let _cachedApiKey = null;
+
+async function getGeminiApiKey() {
+    if (_cachedApiKey) {
+        return _cachedApiKey;
+    }
+
+    const data = await chrome.storage.local.get([DEV_GEMINI_API_KEY_STORAGE_KEY]);
+    const apiKey = String(data[DEV_GEMINI_API_KEY_STORAGE_KEY] || '').trim();
+
+    if (!apiKey) {
+        throw {
+            errorCode: 'CONFIG_MISSING',
+            message: `Gemini direct mode is disabled until ${DEV_GEMINI_API_KEY_STORAGE_KEY} is set in chrome.storage.local.`
+        };
+    }
+
+    _cachedApiKey = apiKey;
+    return apiKey;
+}
 
 // ─── MODEL DISCOVERY ─────────────────────────────────
 
@@ -81,8 +101,9 @@ const CACHE_TTL_MS = 30 * 60 * 1000; // 30 phút
  */
 async function discoverAvailableModels() {
     try {
+        const apiKey = await getGeminiApiKey();
         log('[GEMINI-DIRECT] 🔍 Discovering available models...');
-        const resp = await fetch(`${API_BASE}/models?key=${GEMINI_API_KEY}`);
+        const resp = await fetch(`${API_BASE}/models?key=${apiKey}`);
         if (!resp.ok) {
             log('[GEMINI-DIRECT] ⚠️ Models list API failed:', resp.status);
             return null;
@@ -178,6 +199,11 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
 1. IDENTITY PRESERVATION (CRITICAL):
    - Keep the EXACT same face, hair, skin tone, body shape from the original photo
    - Keep the EXACT same pose and background
+   - Keep chest / bust / pectoral size, projection, contour, spacing, and underbust line EXACTLY the same
+   - Keep ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width EXACTLY the same
+   - For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust
+   - For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape
+   - Do NOT copy torso silhouette from the clothing model/reference image
 
 2. CLOTHING PLACEMENT (CRITICAL):
    - SHOES must be WORN ON THE FEET of the person, NOT floating or placed beside them
@@ -200,6 +226,7 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
 5. REALISM:
    - Natural fabric draping and shadows matching the actual material type
    - Proper perspective matching the body pose
+   - Garments must fit the original body without changing chest / bust / pectoral volume or torso silhouette
    - Seamless integration - should look like a real photo
 
 OUTPUT: Generate ONE photorealistic image showing the person WEARING all specified items correctly with EXACT fabric materials preserved.`;
@@ -298,7 +325,8 @@ function extractResultImage(responseData) {
  * Call a specific model. Returns result or throws.
  */
 async function callModelOnce(modelName, requestBody) {
-    const url = `${API_BASE}/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
+    const apiKey = await getGeminiApiKey();
+    const url = `${API_BASE}/models/${modelName}:generateContent?key=${apiKey}`;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
 

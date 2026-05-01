@@ -96,11 +96,14 @@
 .image-container.model-container.has-image {
   border: none;
   background: #2c2825;
-  /* Dark background khi contain để letterbox đẹp */
-  cursor: pointer;
+  /* Dark background behind the draggable preview */
   border-radius: 20px;
-  min-height: unset;
+  aspect-ratio: 3 / 4;
+  min-height: 220px;
   max-height: 280px;
+  align-items: stretch;
+  justify-content: stretch;
+  cursor: pointer;
 }
 
 .image-container.model-container.has-image:hover {
@@ -112,6 +115,60 @@
   height: 100%;
   object-fit: contain;
   /* contain thay vì cover để không cắt khuôn mặt */
+}
+
+.image-container.model-container.has-image .preview-image {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  transform: translateY(calc(-50% + var(--model-image-offset-y, 0px)));
+  transition: transform 0.18s ease-out;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.image-container.model-container.has-image.model-pan-enabled {
+  cursor: grab;
+  touch-action: none;
+}
+
+.image-container.model-container.has-image.model-pan-dragging {
+  cursor: grabbing;
+}
+
+.image-container.model-container.has-image.model-pan-dragging .preview-image {
+  transition: none;
+}
+
+.image-container.model-container.has-image.model-pan-enabled::after {
+  content: attr(data-pan-hint);
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.72);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  z-index: 1;
+}
+
+.image-container.model-container.has-image.model-pan-enabled:hover::after,
+.image-container.model-container.has-image.model-pan-dragging::after {
+  opacity: 1;
 }
 
 /* Horizontal Scrollable Thumbnails (Bottom) */
@@ -689,4 +746,3 @@
   color: white;
   box-shadow: var(--shadow-sm);
 }
-

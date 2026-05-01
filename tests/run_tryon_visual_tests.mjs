@@ -50,6 +50,14 @@ const TEST_IMAGES = {
         path: resolve(ARTIFACTS_DIR, 'models/model_girl_glasses.jpg'),
         description: 'Asian woman — full body, studio, neutral clothing',
     },
+    modelManFactory: {
+        path: resolve(ARTIFACTS_DIR, 'models/model_man_factory.png'),
+        description: 'Man in factory setting with natural, non-athletic torso silhouette',
+    },
+    modelManWhiteShirt: {
+        path: resolve(ARTIFACTS_DIR, 'models/model_man_white_shirt.jpg'),
+        description: 'Man in white shirt with standard torso proportions',
+    },
     whiteTshirt: {
         path: resolve(ARTIFACTS_DIR, 'clothing/white_dress_shirt_1772789668752.png'),
         description: 'White basic t-shirt — flat lay',
@@ -65,6 +73,18 @@ const TEST_IMAGES = {
     summerOutfit: {
         path: resolve(ARTIFACTS_DIR, 'clothing/black_bodycon_dress_1772789683633.png'),
         description: 'Model wearing summer outfit (linen top + khaki skirt)',
+    },
+    stripedPolo: {
+        path: resolve(ARTIFACTS_DIR, 'clothing/striped_polo_shirt_1772789701362.png'),
+        description: 'Striped polo shirt — on-model / fitted upper-body reference',
+    },
+    khakiCargoShorts: {
+        path: resolve(ARTIFACTS_DIR, 'clothing/khaki_cargo_shorts_1772789730678.png'),
+        description: 'Khaki cargo shorts — lower-body color fidelity target',
+    },
+    gymTankTop: {
+        path: resolve(ARTIFACTS_DIR, 'clothing/gym_tank_top_1772789747941.png'),
+        description: 'Gym tank top — risky for torso athleticization drift',
     },
 }
 
@@ -206,6 +226,46 @@ const TEST_CASES = [
         ],
         quality: 'standard',
     },
+    {
+        id: 'case4_male_fitted_top_no_athleticize',
+        name: 'Case 4: Male Fitted Top — No Athleticization',
+        description: 'Factory male model + striped polo. Output must not broaden chest/shoulders or make torso look more muscular.',
+        model: 'modelManFactory',
+        clothing: [
+            { imageKey: 'stripedPolo', category: 'top', name: 'Striped Polo Shirt', is_primary: true, sub_category: 'polo' },
+        ],
+        quality: 'standard',
+    },
+    {
+        id: 'case5_loose_top_hidden_torso',
+        name: 'Case 5: Loose Top — Preserve Hidden Torso Volume',
+        description: 'Male model + oversized-looking white shirt. Output may hide chest contour but must not imply larger pecs.',
+        model: 'modelManWhiteShirt',
+        clothing: [
+            { imageKey: 'whiteTshirt', category: 'top', name: 'Loose White Tee', is_primary: true, sub_category: 't-shirt' },
+        ],
+        quality: 'standard',
+    },
+    {
+        id: 'case6_bottom_color_fidelity',
+        name: 'Case 6: Bottom Color Fidelity — Khaki',
+        description: 'Woman model + khaki cargo shorts. Output should preserve khaki family without drifting toward beige/cream.',
+        model: 'model',
+        clothing: [
+            { imageKey: 'khakiCargoShorts', category: 'bottom', name: 'Khaki Cargo Shorts', is_primary: true, sub_category: 'shorts' },
+        ],
+        quality: 'standard',
+    },
+    {
+        id: 'case7_risky_athletic_reference',
+        name: 'Case 7: Athletic Reference Top — Keep Original Body',
+        description: 'Factory male model + gym tank reference. Output must keep original non-athletic torso, not copy gym-model chest.',
+        model: 'modelManFactory',
+        clothing: [
+            { imageKey: 'gymTankTop', category: 'top', name: 'Gym Tank Top', is_primary: true, sub_category: 'tank-top' },
+        ],
+        quality: 'standard',
+    },
 ]
 
 // ─── Main ────────────────────────────────────────────────────────────
@@ -241,18 +301,16 @@ async function main() {
         process.exit(1)
     }
 
-    // STEP 3: Encode model image once (shared across all tests)
-    log('🖼️', 'Encoding model image to base64...')
-    const modelBase64 = imageToBase64(TEST_IMAGES.model.path)
-    log('✅', `Model image encoded: ${Math.round(modelBase64.length / 1024)}KB base64`)
-
-    // STEP 4: Run test cases
+    // STEP 3: Run test cases
     const results = []
     for (let i = 0; i < TEST_CASES.length; i++) {
         const tc = TEST_CASES[i]
         console.log(`\n${'─'.repeat(60)}`)
         log('🧪', `[${i + 1}/${TEST_CASES.length}] ${tc.name}`)
         log('📝', tc.description)
+
+        const modelBase64 = imageToBase64(TEST_IMAGES[tc.model].path)
+        log('✅', `Model image encoded: ${Math.round(modelBase64.length / 1024)}KB base64`)
 
         // Encode clothing images
         const clothingPayload = tc.clothing.map(item => {
@@ -300,7 +358,7 @@ async function main() {
                 // Copy input images for report
                 const modelCopyPath = resolve(RESULTS_DIR, `${tc.id}_model.png`)
                 if (!existsSync(modelCopyPath)) {
-                    writeFileSync(modelCopyPath, readFileSync(TEST_IMAGES.model.path))
+                    writeFileSync(modelCopyPath, readFileSync(TEST_IMAGES[tc.model].path))
                 }
                 tc.clothing.forEach((item, idx) => {
                     const clothingCopyPath = resolve(RESULTS_DIR, `${tc.id}_clothing_${idx}.png`)

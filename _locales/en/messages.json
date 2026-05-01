@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - Virtual Try-On",
+        "description": "Extension name shown in Chrome Web Store and browser"
+    },
+    "extension_description": {
+        "message": "AI-powered virtual try-on. Right-click any clothing image to see how it looks on you instantly.",
+        "description": "Extension description for Chrome Web Store listing"
+    }
+}

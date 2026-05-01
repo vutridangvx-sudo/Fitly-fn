@@ -358,42 +358,69 @@ function showConfirmDialog(options = {}) {
     } = options;
 
     return new Promise((resolve) => {
-        // Build sparkles decoration for tryon type
-        const sparklesHTML = type === 'tryon' ? `
-            <span class="fitly-confirm-sparkle" style="top:10px;right:18px;animation-delay:0s">✦</span>
-            <span class="fitly-confirm-sparkle" style="top:20px;left:14px;animation-delay:0.8s;font-size:10px">✧</span>
-            <span class="fitly-confirm-sparkle" style="bottom:50px;right:12px;animation-delay:1.5s;font-size:10px">✦</span>
-        ` : '';
-
-        // Build gem badge — simple cost display
-        const gemBadgeHTML = (type === 'tryon' && gemCost !== null) ? `
-            <div class="fitly-confirm-gem-badge">
-                💎 ${gemCost} gem
-            </div>
-        ` : '';
-
         const backdropEl = document.createElement('div');
         backdropEl.className = 'fitly-confirm-backdrop';
-        backdropEl.innerHTML = `
-            <div class="fitly-confirm-dialog type-${type}" role="dialog" aria-modal="true">
-                ${sparklesHTML}
-                <div class="fitly-confirm-icon-wrap type-${type}">${icon}</div>
-                <div class="fitly-confirm-title">${title}</div>
-                <div class="fitly-confirm-message">${message}</div>
-                ${gemBadgeHTML}
-                <div class="fitly-confirm-buttons">
-                    <button class="fitly-confirm-btn fitly-confirm-btn-cancel" id="fitly-confirm-cancel">${cancelText}</button>
-                    <button class="fitly-confirm-btn fitly-confirm-btn-confirm type-${type}" id="fitly-confirm-ok">${confirmText}</button>
-                </div>
-            </div>
-        `;
+
+        // BUG #5 (HIGH): XSS prevention — user-supplied text must not be innerHTML'd raw.
+        // Use textContent for the title/message body so any HTML/JS in those strings is escaped.
+        const dialogEl = document.createElement('div');
+        dialogEl.className = `fitly-confirm-dialog type-${type}`;
+        dialogEl.setAttribute('role', 'dialog');
+        dialogEl.setAttribute('aria-modal', 'true');
+
+        const iconWrap = document.createElement('div');
+        iconWrap.className = `fitly-confirm-icon-wrap type-${type}`;
+        iconWrap.textContent = icon;
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'fitly-confirm-title';
+        titleEl.textContent = title;  // textContent escapes HTML/JS in user-supplied text
+
+        const msgEl = document.createElement('div');
+        msgEl.className = 'fitly-confirm-message';
+        msgEl.textContent = message;  // textContent escapes HTML/JS in user-supplied text
+
+        backdropEl.appendChild(dialogEl);
+        dialogEl.appendChild(iconWrap);
+        dialogEl.appendChild(titleEl);
+        dialogEl.appendChild(msgEl);
+        if (type === 'tryon' && gemCost !== null) {
+            const gemBadge = document.createElement('div');
+            gemBadge.className = 'fitly-confirm-gem-badge';
+            gemBadge.textContent = `💎 ${gemCost} gem`;
+            dialogEl.appendChild(gemBadge);
+        }
+        const buttonsDiv = document.createElement('div');
+        buttonsDiv.className = 'fitly-confirm-buttons';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'fitly-confirm-btn fitly-confirm-btn-cancel';
+        cancelBtn.id = 'fitly-confirm-cancel';
+        cancelBtn.textContent = cancelText;
+        const okBtn = document.createElement('button');
+        okBtn.className = `fitly-confirm-btn fitly-confirm-btn-confirm type-${type}`;
+        okBtn.id = 'fitly-confirm-ok';
+        okBtn.textContent = confirmText;
+        buttonsDiv.appendChild(cancelBtn);
+        buttonsDiv.appendChild(okBtn);
+        dialogEl.appendChild(buttonsDiv);
+
+        // Sparkles decoration for tryon type
+        if (type === 'tryon') {
+            [
+                { top: '10px', right: '18px', delay: '0s', fontSize: '14px' },
+                { top: '20px', left: '14px', delay: '0.8s', fontSize: '10px' },
+                { bottom: '50px', right: '12px', delay: '1.5s', fontSize: '10px' },
+            ].forEach(s => {
+                const sp = document.createElement('span');
+                sp.className = 'fitly-confirm-sparkle';
+                Object.assign(sp.style, s);
+                sp.style.animationDelay = s.delay;
+                sp.textContent = '✦';
+                dialogEl.appendChild(sp);
+            });
+        }
 
         document.body.appendChild(backdropEl);
-
-        // Auto-focus confirm button for keyboard accessibility
-        const okBtn = backdropEl.querySelector('#fitly-confirm-ok');
-        const cancelBtn = backdropEl.querySelector('#fitly-confirm-cancel');
-        const dialogEl = backdropEl.querySelector('.fitly-confirm-dialog');
 
         // Focus cancel by default (safer UX)
         setTimeout(() => cancelBtn?.focus(), 50);

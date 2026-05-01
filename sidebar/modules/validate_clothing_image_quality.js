@@ -614,12 +614,13 @@ function detectMultiplePeopleAndOverlay(imageData, width, height) {
                 let regionSize = 0;
                 let sumX = 0, sumY = 0;
 
-                // BFS flood-fill
+                // BFS flood-fill — use index pointer for O(1) dequeue
                 const queue = [idx];
+                let queueHead = 0;
                 labels[idx] = currentLabel;
 
-                while (queue.length > 0) {
-                    const cur = queue.shift();
+                while (queueHead < queue.length) {
+                    const cur = queue[queueHead++];
                     regionSize++;
                     const cx = cur % width;
                     const cy = Math.floor(cur / width);
@@ -842,15 +843,16 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
     const hasExplicitFullOutfit = items.some(item =>
         (item.transferMode || item.transfer_mode) === 'full_outfit'
     );
-    const shouldPromoteOnModelToOutfit = !hasExplicitFullOutfit && items.length === 1 && (onModelItems?.length || 0) > 0;
-    const modeProbeItems = items.map(item => ({ ...item }));
-    if (shouldPromoteOnModelToOutfit && modeProbeItems[0]) {
-        modeProbeItems[0].transferMode = 'full_outfit';
-    }
-    const fallbackMode = (hasExplicitFullOutfit || shouldPromoteOnModelToOutfit) ? 'copy_outfit' : 'style_items';
+    const fallbackMode = items.length > 1
+        ? 'style_items'
+        : (hasExplicitFullOutfit ? 'copy_outfit' : 'style_items');
     const activeTryOnMode = typeof window.resolveTryOnModeForSelection === 'function'
-        ? window.resolveTryOnModeForSelection(modeProbeItems)
+        ? window.resolveTryOnModeForSelection(items)
         : fallbackMode;
+    const canChooseCopyOutfit = items.length === 1 && Array.isArray(onModelItems) && onModelItems.length > 0;
+    let selectedTryOnMode = canChooseCopyOutfit
+        ? (hasExplicitFullOutfit ? 'copy_outfit' : 'copy_outfit')
+        : activeTryOnMode;
 
     // Build warnings HTML
     let warningsHtml = '';
@@ -870,10 +872,37 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
         `;
     }
 
+    const singleItemCategoryLabel = typeof getCategoryLabel === 'function'
+        ? getCategoryLabel(items[0]?.category || 'item')
+        : (items[0]?.category || 'item');
+
+    const transferChoiceHtml = canChooseCopyOutfit
+        ? `
+            <div style="background:rgba(141,110,99,0.08);border-radius:10px;padding:10px 12px;margin-top:8px">
+                <div style="font-size:11px;font-weight:600;color:#8d6e63;margin-bottom:6px">👕 ${t('tryon_mode_title') || 'Chế độ thử đồ'}</div>
+                <div style="font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45;margin-bottom:8px">
+                    ${t('quality_warning.outfit_transfer_title') || '📸 Ảnh này có người đang mặc đồ'}
+                </div>
+                <div style="display:grid;gap:8px">
+                    <button type="button" data-tryon-mode="copy_outfit" style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;border:1px solid rgba(141,110,99,0.18);border-radius:10px;background:#fff;padding:10px 12px;text-align:left;cursor:pointer">
+                        <strong style="font-size:12px;color:#4a4a4a">${t('quality_warning.outfit_transfer_full') || '🔄 Chuyển toàn bộ outfit'}</strong>
+                        <span style="font-size:11px;color:var(--color-foreground-secondary,#777)">${t('quality_warning.outfit_transfer_full_desc') || 'Lấy toàn bộ outfit từ ảnh này mặc vào bạn'}</span>
+                    </button>
+                    <button type="button" data-tryon-mode="style_items" style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;border:1px solid rgba(141,110,99,0.18);border-radius:10px;background:#fff;padding:10px 12px;text-align:left;cursor:pointer">
+                        <strong style="font-size:12px;color:#4a4a4a">${t('quality_warning.outfit_transfer_single', { category: singleItemCategoryLabel }) || `👕 Chỉ lấy 1 món (${singleItemCategoryLabel})`}</strong>
+                        <span style="font-size:11px;color:var(--color-foreground-secondary,#777)">${t('quality_warning.outfit_transfer_single_desc', { category: singleItemCategoryLabel }) || `Chỉ lấy đúng ${singleItemCategoryLabel} từ ảnh này`}</span>
+                    </button>
+                </div>
+                <div style="font-size:11px;color:#8d6e63;margin-top:8px">${t('quality_warning.outfit_transfer_tip') || '💡 Ảnh sản phẩm (nền trắng) cho kết quả chính xác hơn!'}</div>
+                <div data-role="tryon-mode-summary" style="font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45;margin-top:8px"></div>
+            </div>
+        `
+        : '';
+
     const transferHtml = `
         <div style="background:rgba(141,110,99,0.08);border-radius:10px;padding:10px 12px;margin-top:8px">
             <div style="font-size:11px;font-weight:600;color:#8d6e63;margin-bottom:6px">👕 ${t('tryon_mode_title') || 'Chế độ thử đồ'}</div>
-            <div style="font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45">
+            <div data-role="tryon-mode-summary" style="font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45">
                 ${activeTryOnMode === 'copy_outfit'
                     ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
                     : (state.mixMatchMode
@@ -882,6 +911,15 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
             </div>
         </div>
     `;
+    const headwearReplaceHtml = `
+            <label style="display:flex;gap:10px;align-items:flex-start;background:rgba(79,70,229,0.08);border-radius:10px;padding:10px 12px;margin-top:8px;cursor:pointer">
+                <input type="checkbox" data-action="replace-headwear" style="margin-top:2px">
+                <span style="display:block;font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45">
+                    <strong style="display:block;color:#4338ca;margin-bottom:2px">🧕 ${t('tryon_replace_headwear_title', { default: 'Thay headwear hiện có' })}</strong>
+                    ${t('tryon_replace_headwear_desc', { default: 'Nếu outfit tham chiếu có khăn trùm đầu, mũ, turban hoặc headwear tương tự, hãy thay luôn mũ/helmet hiện tại của người mẫu bằng headwear đó.' })}
+                </span>
+            </label>
+        `;
 
     const overlay = document.createElement('div');
     overlay.className = 'unified-tryon-dialog fitly-confirm-backdrop';
@@ -900,7 +938,8 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
                 ${isLowBalance ? '<span style="font-size:10px;color:#f44336"> (⚠️ sắp hết)</span>' : ''}
             </div>
             ${warningsHtml}
-            ${transferHtml}
+            ${transferChoiceHtml || transferHtml}
+            <div data-role="headwear-wrap">${headwearReplaceHtml}</div>
             <div class="fitly-confirm-buttons" style="margin-top:14px">
                 <button class="fitly-confirm-btn fitly-confirm-btn-cancel" data-action="cancel">${t('close') || 'Để sau'}</button>
                 <button class="fitly-confirm-btn fitly-confirm-btn-confirm type-tryon" data-action="proceed">${t('tryon_confirm_btn') || '✨ Thử ngay'}</button>
@@ -914,6 +953,42 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
     document.body.appendChild(overlay);
 
     const dialogEl = overlay.querySelector('.fitly-confirm-dialog');
+    const summaryEls = overlay.querySelectorAll('[data-role="tryon-mode-summary"]');
+    const headwearWrap = overlay.querySelector('[data-role="headwear-wrap"]');
+    const modeButtons = overlay.querySelectorAll('[data-tryon-mode]');
+
+    function syncTryOnModeUi() {
+        const summaryText = selectedTryOnMode === 'copy_outfit'
+            ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
+            : (state.mixMatchMode
+                ? (t('mix_match_on') || 'Phối đồ') + ' - dùng flow chọn từng món cho toàn bộ items'
+                : (t('mix_match_off') || 'Item đơn') + ' - dùng flow thay từng món (giống bản web)');
+
+        summaryEls.forEach((el) => {
+            el.textContent = summaryText;
+        });
+
+        modeButtons.forEach((button) => {
+            const isActive = button.dataset.tryonMode === selectedTryOnMode;
+            button.dataset.active = isActive ? 'true' : 'false';
+            button.style.borderColor = isActive ? 'rgba(79,70,229,0.55)' : 'rgba(141,110,99,0.18)';
+            button.style.boxShadow = isActive ? '0 0 0 2px rgba(79,70,229,0.12)' : 'none';
+            button.style.background = isActive ? 'rgba(79,70,229,0.06)' : '#fff';
+        });
+
+        if (headwearWrap) {
+            headwearWrap.style.display = selectedTryOnMode === 'copy_outfit' ? '' : 'none';
+        }
+    }
+
+    modeButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+            selectedTryOnMode = button.dataset.tryonMode || 'style_items';
+            syncTryOnModeUi();
+        });
+    });
+    syncTryOnModeUi();
+
     function closeDialog(result) {
         overlay.classList.add('closing');
         dialogEl?.classList.add('closing');
@@ -922,11 +997,21 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
 
     overlay.querySelector('[data-action="proceed"]').addEventListener('click', () => {
         const outfitTargetItem = items.find(item => onModelItems?.includes(item)) || items[0];
+        const replaceHeadwear = !!overlay.querySelector('[data-action="replace-headwear"]')?.checked;
         items.forEach(item => {
-            if (activeTryOnMode === 'copy_outfit') {
+            if (selectedTryOnMode === 'copy_outfit') {
                 item.transferMode = item === outfitTargetItem ? 'full_outfit' : 'single_item';
+                if (item === outfitTargetItem) {
+                    item.headwearMode = replaceHeadwear ? 'replace_reference' : 'preserve_original';
+                    item.headwear_mode = item.headwearMode;
+                } else {
+                    delete item.headwearMode;
+                    delete item.headwear_mode;
+                }
             } else {
                 item.transferMode = 'single_item';
+                delete item.headwearMode;
+                delete item.headwear_mode;
             }
         });
         // Dismiss all quality warning URLs

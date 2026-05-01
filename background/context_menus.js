@@ -9,6 +9,43 @@
 import { inferCategoryFromUrl } from './infer_clothing_category_from_url.js';
 import { log } from './debug_logger.js';
 
+const AGGREGATOR_DOMAINS = [
+    'google.', 'gstatic.com', 'googleapis.com', 'googleusercontent.com',
+    'pinterest.', 'bing.com', 'yandex.', 'duckduckgo.com',
+    'yahoo.com', 'facebook.com', 'instagram.com',
+];
+
+const NON_MERCHANT_CDNS = [
+    'cloudinary.com', 'imgix.net', 'amazonaws.com', 'cloudfront.net', 'akamaized.net'
+];
+
+const CDN_TO_MERCHANT = {
+    'cf.shopee.vn': 'shopee.vn',
+    'cf.shopee.co.id': 'shopee.co.id',
+    'cf.shopee.com.my': 'shopee.com.my',
+    'cf.shopee.sg': 'shopee.sg',
+    'cf.shopee.ph': 'shopee.ph',
+    'cf.shopee.co.th': 'shopee.co.th',
+    'cf.shopee.com.br': 'shopee.com.br',
+    'down-vn.img.susercontent.com': 'shopee.vn',
+    'down-id.img.susercontent.com': 'shopee.co.id',
+    'down-my.img.susercontent.com': 'shopee.com.my',
+    'img.lazcdn.com': 'lazada.vn',
+    'lzd-img-global.slatic.net': 'lazada.vn',
+    'vn-live.slatic.net': 'lazada.vn',
+    'vn-live-01.slatic.net': 'lazada.vn',
+    'salt.tikicdn.com': 'tiki.vn',
+    'filebroker-cdn.lazada.vn': 'lazada.vn',
+    'image.uniqlo.com': 'uniqlo.com',
+    'static.zara.net': 'zara.com',
+    'lp.hm.com': 'hm.com',
+    'lp2.hm.com': 'hm.com',
+    'image.hm.com': 'hm.com',
+    'assets.adidas.com': 'adidas.com',
+    'static.nike.com': 'nike.com',
+    'images.asos-media.com': 'asos.com',
+};
+
 export function createContextMenus() {
     chrome.contextMenus.removeAll(() => {
         // Parent menu - xuất hiện khi right-click vào ảnh, link, video, hoặc bất kỳ đâu trên trang
@@ -41,8 +78,239 @@ export function createContextMenus() {
     });
 }
 
+function isAggregatorDomain(hostname) {
+    if (!hostname) return false;
+    return AGGREGATOR_DOMAINS.some(agg => hostname.includes(agg));
+}
+
+function normalizeCandidateUrl(rawValue) {
+    if (typeof rawValue !== 'string') return '';
+
+    let value = rawValue.trim();
+    if (!value) return '';
+    if (value.startsWith('//')) value = `https:${value}`;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const url = new URL(value);
+            const nestedKeys = ['q', 'url', 'imgrefurl', 'adurl', 'dest', 'source', 'u'];
+            let nestedUrl = '';
+
+            if (isAggregatorDomain(url.hostname)) {
+                for (const key of nestedKeys) {
+                    const nested = url.searchParams.get(key);
+                    if (nested && nested.startsWith('http')) {
+                        nestedUrl = nested;
+                        break;
+                    }
+                }
+            }
+
+            if (nestedUrl) {
+                value = nestedUrl;
+                continue;
+            }
+
+            return url.toString();
+        } catch (_) {
+            try {
+                const decoded = decodeURIComponent(value);
+                if (decoded === value) return '';
+                value = decoded;
+            } catch (_decodeErr) {
+                return '';
+            }
+        }
+    }
+
+    return '';
+}
+
+function collectUrlCandidatesFromUrl(rawUrl) {
+    const candidates = new Set();
+    if (typeof rawUrl !== 'string' || !rawUrl.trim().startsWith('http')) {
+        return candidates;
+    }
+
+    candidates.add(rawUrl.trim());
+
+    try {
+        const url = new URL(rawUrl);
+        const interestingParamNames = new Set(['q', 'url', 'imgrefurl', 'adurl', 'dest', 'source', 'u']);
+
+        for (const [key, value] of url.searchParams.entries()) {
+            if (!value) continue;
+            if (interestingParamNames.has(key) || key.toLowerCase().includes('url')) {
+                candidates.add(value);
+            }
+        }
+    } catch (_) { /* invalid URL */ }
+
+    return candidates;
+}
+
+function extractUrlCandidatesFromText(text) {
+    const candidates = new Set();
+    if (typeof text !== 'string' || !text.trim()) return candidates;
+
+    const matches = text.match(/https?:\/\/[^\s"'<>]+|(?:www\.)?[\w.-]+\.[a-z]{2,}(?:\/[^\s"'<>]*)?/gi) || [];
+    for (const match of matches) {
+        const cleaned = match
+            .replace(/[),.;]+$/, '')
+            .replace(/^(?!https?:\/\/)(www\.)/i, 'https://$1');
+        if (cleaned.includes('.') && !cleaned.startsWith('http')) {
+            candidates.add(`https://${cleaned}`);
+        } else {
+            candidates.add(cleaned);
+        }
+    }
+
+    return candidates;
+}
+
+function extractMerchantHostFromImageUrl(imageUrl) {
+    if (typeof imageUrl !== 'string' || !imageUrl.startsWith('http')) return '';
+
+    try {
+        const imgHost = new URL(imageUrl).hostname.replace(/^www\./, '');
+
+        if (CDN_TO_MERCHANT[imgHost]) return CDN_TO_MERCHANT[imgHost];
+
+        for (const [cdnDomain, merchant] of Object.entries(CDN_TO_MERCHANT)) {
+            if (imgHost.endsWith(cdnDomain) || imgHost.includes(cdnDomain.split('.')[0])) {
+                return merchant;
+            }
+        }
+
+        if (!isAggregatorDomain(imgHost) && !imgHost.includes('encrypted-tbn')) {
+            const isGenericCdn = NON_MERCHANT_CDNS.some(cdn => imgHost.includes(cdn));
+            if (!isGenericCdn) {
+                const parts = imgHost.split('.');
+                if (parts.length >= 2) {
+                    return parts.slice(-2).join('.');
+                }
+            }
+        }
+    } catch (_) { /* invalid image URL */ }
+
+    return '';
+}
+
+function scoreSourceUrl(urlString) {
+    try {
+        const url = new URL(urlString);
+        const hostname = url.hostname.replace(/^www\./, '');
+        if (isAggregatorDomain(hostname)) return Number.NEGATIVE_INFINITY;
+
+        const path = url.pathname.toLowerCase();
+        let score = 0;
+
+        if (/\/products?\//.test(path)) score += 120;
+        if (/\/(item|shop|dp|p)\//.test(path)) score += 60;
+        if (path && path !== '/') {
+            score += Math.min(path.split('/').filter(Boolean).length * 12, 36);
+        }
+        if (/\.(avif|bmp|gif|heic|heif|ico|jpe?g|jfif|png|svg|webp)$/i.test(path)) {
+            score -= 80;
+        }
+        if (url.search) score += 5;
+        if (url.hash) score -= 2;
+
+        return score;
+    } catch (_) {
+        return Number.NEGATIVE_INFINITY;
+    }
+}
+
+function extractRealSourceUrl(data) {
+    const candidates = new Set();
+
+    [
+        data?.productUrl,
+        data?.pageUrl,
+        data?.srcUrl,
+        data?.originalUrl,
+    ].forEach((value) => {
+        collectUrlCandidatesFromUrl(value).forEach(candidate => candidates.add(candidate));
+    });
+
+    extractUrlCandidatesFromText(data?.nearbyText || '').forEach(candidate => candidates.add(candidate));
+
+    let bestUrl = '';
+    let bestScore = Number.NEGATIVE_INFINITY;
+
+    for (const candidate of candidates) {
+        const normalized = normalizeCandidateUrl(candidate);
+        if (!normalized) continue;
+
+        const score = scoreSourceUrl(normalized);
+        if (score > bestScore) {
+            bestUrl = normalized;
+            bestScore = score;
+        }
+    }
+
+    if (bestUrl) {
+        return bestUrl;
+    }
+
+    const merchantHost = extractMerchantHostFromImageUrl(data?.originalUrl || data?.srcUrl || '');
+    if (merchantHost && !isAggregatorDomain(merchantHost)) {
+        return `https://${merchantHost}`;
+    }
+
+    return '';
+}
+
+function getEffectiveSourceUrl(data) {
+    return extractRealSourceUrl(data) || data?.pageUrl || '';
+}
+
+/**
+ * Extract the REAL source name from context data.
+ * Aggregator domains (Google, Pinterest, Bing…) are NEVER returned.
+ *
+ * Priority:
+ * 1. data.productUrl (anchor href → actual merchant link from content script)
+ * 2. Parse Google redirect URL params from data.pageUrl (q, url, imgrefurl, adurl, dest)
+ * 2.5. Parse imgrefurl/source params from data.srcUrl / data.originalUrl
+ * 3. Map image CDN domain (data.originalUrl) to known merchants
+ * 3.5. Extract base domain from non-aggregator image host
+ * 4. data.pageUrl hostname (only if NOT an aggregator)
+ * 5. Fallback: "Web import" (never returns aggregator domain)
+ *
+ * @param {{ productUrl?: string, pageUrl?: string, originalUrl?: string, srcUrl?: string }} data
+ * @returns {string} Human-readable source name (e.g., "shopee.vn", "lazada.vn", "Web import")
+ */
+function extractRealSourceName(data) {
+    const realSourceUrl = extractRealSourceUrl(data);
+    if (realSourceUrl) {
+        try {
+            return new URL(realSourceUrl).hostname.replace(/^www\./, '');
+        } catch (_) { /* invalid URL */ }
+    }
+
+    const merchantHost = extractMerchantHostFromImageUrl(data.originalUrl || data.srcUrl || '');
+    if (merchantHost && !isAggregatorDomain(merchantHost)) {
+        return merchantHost;
+    }
+
+    try {
+        if (data.pageUrl) {
+            const hostname = new URL(data.pageUrl).hostname.replace(/^www\./, '');
+            if (hostname && !isAggregatorDomain(hostname)) {
+                return hostname;
+            }
+        }
+    } catch (_) { /* invalid pageUrl */ }
+
+    return 'Web import';
+}
+
 export async function handleContextTryonImage(data, tab, skipOpen = false) {
     if (!tab) return { success: false, error: 'No tab context' };
+
+    const effectiveSourceUrl = getEffectiveSourceUrl(data);
 
     // STEP 1: Mở sidePanel — bỏ qua nếu đã mở inline từ service_worker.js
     // Khi gọi từ hover button, service_worker.js đã gọi sidePanel.open() inline
@@ -82,10 +350,28 @@ export async function handleContextTryonImage(data, tab, skipOpen = false) {
         console.log('[Fitly][DEBUG-CTX-HANDLER] pendingImage:', pendingImage?.substring(0, 100) || 'NULL');
         console.log('[Fitly][DEBUG-CTX-HANDLER] originalUrl:', originalUrl?.substring(0, 100) || 'NULL');
         console.log('[Fitly][DEBUG-CTX-HANDLER] pageUrl:', data.pageUrl?.substring(0, 80) || 'NULL');
+
+        // STEP 2b: Infer category from metadata (altText, productTitle, nearbyText, URL)
+        let detectedCategory = null;
+        if (typeof inferCategoryFromUrl === 'function') {
+            const combinedText = [
+                data.productTitle || '',
+                data.altText || '',
+                data.nearbyText || '',
+                effectiveSourceUrl || data.pageUrl || ''
+            ].filter(Boolean).join(' ');
+            const inferred = inferCategoryFromUrl(combinedText);
+            if (inferred && inferred !== 'unknown') {
+                detectedCategory = inferred;
+                console.log('[Fitly][DEBUG-CTX-HANDLER] Category inferred:', detectedCategory);
+            }
+        }
+
         await chrome.storage.session.set({
             pending_clothing_image: pendingImage,
             pending_original_url: originalUrl,
-            pending_source_url: data.pageUrl
+            pending_source_url: effectiveSourceUrl || null,
+            pending_detected_category: detectedCategory || '',
         });
         console.log('[Fitly][DEBUG-CTX-HANDLER] ✅ Session storage set successfully');
     } catch (e) {
@@ -95,11 +381,26 @@ export async function handleContextTryonImage(data, tab, skipOpen = false) {
     // STEP 3: Gửi message đến tab content script (nếu đang lắng nghe)
     const captureImage = data.previewDataUrl || data.srcUrl;
     const originalUrl = data.originalUrl || data.srcUrl;
+    // Re-read detectedCategory from what we computed above by inferring again (or read from closure)
+    let detectedCategoryForMsg = null;
+    if (typeof inferCategoryFromUrl === 'function') {
+        const combinedText = [
+            data.productTitle || '',
+            data.altText || '',
+            data.nearbyText || '',
+            effectiveSourceUrl || data.pageUrl || ''
+        ].filter(Boolean).join(' ');
+        const inferred = inferCategoryFromUrl(combinedText);
+        if (inferred && inferred !== 'unknown') {
+            detectedCategoryForMsg = inferred;
+        }
+    }
     chrome.tabs.sendMessage(tab.id, {
         type: 'CAPTURE_IMAGE',
         imageUrl: captureImage,
         originalUrl: originalUrl,
-        sourceUrl: data.pageUrl
+        sourceUrl: effectiveSourceUrl || null,
+        detectedCategory: detectedCategoryForMsg || null,
     }).catch(() => { });
 
     // STEP 3b: Gửi CAPTURE_IMAGE qua chrome.runtime.sendMessage — đến sidebar trực tiếp
@@ -109,7 +410,8 @@ export async function handleContextTryonImage(data, tab, skipOpen = false) {
         type: 'CAPTURE_IMAGE',
         imageUrl: captureImage,
         originalUrl: originalUrl,
-        sourceUrl: data.pageUrl
+        sourceUrl: effectiveSourceUrl || null,
+        detectedCategory: detectedCategoryForMsg || null,
     }).catch(() => { });
 
     // STEP 4: Gửi SHOW_PENDING_CLOTHING đến sidebar với retry
@@ -138,6 +440,8 @@ export async function handleContextAddWardrobe(data, tab, skipOpen = false) {
     if (!tab) return { success: false, error: 'No tab context' };
 
     try {
+        const effectiveSourceUrl = getEffectiveSourceUrl(data);
+
         // STEP 1: Mở sidebar — bỏ qua nếu đã mở inline từ service_worker.js
         let sidebarOpened = skipOpen;
         if (!skipOpen) {
@@ -166,37 +470,37 @@ export async function handleContextAddWardrobe(data, tab, skipOpen = false) {
             return { success: false, error: 'Could not open side panel' };
         }
 
-        // STEP 2: Extract source name
-        let sourceName = 'Web';
-        try {
-            if (data.pageUrl) {
-                sourceName = new URL(data.pageUrl).hostname;
-            }
-        } catch (e) {
-            console.warn('[Fitly] Could not parse pageUrl:', data.pageUrl);
-        }
+        // STEP 2: Extract REAL source name — not just current page hostname
+        // FIX #10: On aggregator pages (Google Shopping, Google Images, Pinterest),
+        // data.pageUrl is the aggregator domain. data.productUrl (from anchor href)
+        // contains the actual merchant URL.
+        const sourceName = extractRealSourceName(data);
 
         // STEP 3: Build context text to detect category
         let contextText = '';
         if (data.altText) contextText += ' ' + data.altText;
         if (data.productTitle) contextText += ' ' + data.productTitle;
         if (data.nearbyText) contextText += ' ' + data.nearbyText;
+        if (effectiveSourceUrl) contextText += ' ' + effectiveSourceUrl;
 
         // STEP 4: Auto-detect category
-        const detectedCategory = inferCategoryFromUrl(data.srcUrl, data.pageUrl, contextText);
+        const detectedCategory = inferCategoryFromUrl(data.srcUrl, effectiveSourceUrl || data.pageUrl, contextText);
         log('[Fitly] Detected category:', detectedCategory, '| context:', contextText.trim().slice(0, 80));
 
         // STEP 5: Store pending wardrobe item vào session storage để sidebar đọc
+        const originalUrl = data.originalUrl || data.srcUrl;
         await chrome.storage.session.set({
             pending_wardrobe_item: {
                 imageUrl: data.srcUrl,
-                pageUrl: data.pageUrl || '',
+                originalUrl: originalUrl,
+                pageUrl: effectiveSourceUrl,
                 detectedCategory: detectedCategory,
                 sourceName: sourceName,
+                productTitle: data.productTitle || '',
                 altText: data.altText || '',
             }
         });
-        log('[Fitly] Stored pending wardrobe item');
+        log('[Fitly] Stored pending wardrobe item | source:', sourceName, '| productUrl:', data.productUrl?.slice(0, 60) || 'N/A');
 
         // STEP 6: Gửi message đến sidebar để mở modal — retry nhiều lần
         const sendWardrobeModal = () => {

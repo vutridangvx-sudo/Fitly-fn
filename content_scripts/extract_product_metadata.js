@@ -328,7 +328,73 @@
             }
         }
 
-        // 2. Find product card container
+        // 1.5. Google-specific extraction: extract real product title + merchant from Google's DOM
+        const isGooglePage = window.location.hostname.includes('google.');
+        if (isGooglePage) {
+            const googleContainer = (anchorElement || sourceElement)
+                ?.closest?.('[data-id], [data-ri], [data-ci], [jscontroller], [data-docid], [data-ved]');
+
+            if (googleContainer) {
+                // Product title on Google Shopping/Images cards
+                const googleTitleSelectors = [
+                    'h3',                          // Primary heading in Google cards
+                    '[role="heading"]',            // ARIA heading
+                    'a[aria-label]',               // Labeled product links
+                    '[class*="DKV0Md"]',           // Google Shopping title class
+                    '[class*="rgm3e"]',            // Google Images title
+                    '[data-snhf="0"] span',        // Shopping results span
+                ];
+                for (const sel of googleTitleSelectors) {
+                    try {
+                        const el = googleContainer.querySelector(sel);
+                        if (el) {
+                            const text = cleanText(
+                                el.getAttribute('aria-label') || el.textContent || ''
+                            );
+                            if (text && text.length >= 3 && text.length <= 200) {
+                                result.productTitle = text;
+                                break;
+                            }
+                        }
+                    } catch (_) { /* skip */ }
+                }
+
+                // Merchant name from Google's merchant labels
+                const merchantSelectors = [
+                    '[data-merchant-name]',        // Direct data attribute
+                    'cite',                         // Merchant URL as text
+                    '.aULzUe',                     // Google Shopping merchant label
+                    '.LbUacb',                     // Alternative label
+                    '.Ca4pJd',                     // Merchant name class
+                    '.zPEcGd',                     // Another merchant label variant
+                ];
+                for (const sel of merchantSelectors) {
+                    try {
+                        const el = googleContainer.querySelector(sel);
+                        if (el) {
+                            let merchantName = el.getAttribute('data-merchant-name')
+                                || cleanText(el.textContent || '');
+                            // Clean cite text: "shopee.vn › ..." → "shopee.vn"
+                            if (merchantName) {
+                                merchantName = merchantName.split('›')[0].split('»')[0].trim();
+                                if (merchantName.length >= 3 && merchantName.length <= 80) {
+                                    result.nearbyText = (result.nearbyText ? result.nearbyText + ' ' : '')
+                                        + merchantName;
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (_) { /* skip */ }
+                }
+            }
+
+            // On Google pages, skip generic extraction if we found Google-specific data
+            if (result.productTitle || result.nearbyText) {
+                return result;
+            }
+        }
+
+        // 2. Find product card container (standard e-commerce sites)
         const container = findProductCardContainer(anchorElement || sourceElement);
 
         if (container) {
@@ -340,7 +406,8 @@
         }
 
         // 5. Fallback: global page metadata (useful on single product pages)
-        if (!result.productTitle) {
+        // Skip on Google pages — we don't want Google's page title
+        if (!result.productTitle && !isGooglePage) {
             const global = extractGlobalProductMetadata();
             result.productTitle = global.title;
             if (!result.nearbyText) {

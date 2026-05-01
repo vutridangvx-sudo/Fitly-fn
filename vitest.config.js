@@ -10,6 +10,11 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    environmentOptions: {
+      jsdom: {
+        url: 'https://fitly.app',
+      },
+    },
     setupFiles: ['./tests/setup.js'],
     testTimeout: 30000,
     hookTimeout: 30000,

@@ -592,6 +592,10 @@
                 canvas.height = img.naturalHeight;
 
                 const ctx = canvas.getContext('2d');
+                // BUG #4 (LOW): Defensive crossOrigin — blob: URLs are same-origin by
+                // definition but setting this defensively prevents future breakage if
+                // the caller ever passes a cross-origin URL to this function.
+                img.crossOrigin = 'anonymous';
                 ctx.drawImage(img, 0, 0);
 
                 canvas.toBlob((pngBlob) => {

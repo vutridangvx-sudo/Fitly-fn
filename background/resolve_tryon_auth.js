@@ -88,26 +88,45 @@ export async function resolveTryOnAuth(data) {
 /**
  * Build a mock/demo try-on response for guest and demo modes.
  */
+const _DEMO_TRYON_LOCK_KEY = 'fitly_demo_tryon_pending';
+
 async function _buildDemoResponse(data, guestMode, demoMode) {
     await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 1000));
 
-    let currentBalance = demoState.gemsBalance;
-    if (guestMode) {
+    // FIX (MEDIUM #11): Acquire a storage-backed lock to prevent concurrent deductions.
+    // Without this, rapid double-click or SW restart during demo try-on can cause both
+    // requests to read the same balance → double deduction → negative or wrong balance.
+    const lockData = await chrome.storage.local.get(_DEMO_TRYON_LOCK_KEY);
+    const now = Date.now();
+    if (lockData[_DEMO_TRYON_LOCK_KEY] && (now - lockData[_DEMO_TRYON_LOCK_KEY]) < 30_000) {
+        // Another demo try-on is in flight (started < 30s ago) — refuse to deduct again.
+        console.warn('[DemoAuth] Demo try-on already in progress, waiting for result...');
+        // Wait for the in-flight request to complete by polling (max 25s).
+        for (let i = 0; i < 25; i++) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            const cleared = await chrome.storage.local.get(_DEMO_TRYON_LOCK_KEY);
+            if (!cleared[_DEMO_TRYON_LOCK_KEY]) break;
+        }
+    }
+    await chrome.storage.local.set({ [_DEMO_TRYON_LOCK_KEY]: now });
+
+    try {
+        // Atomic read-write to prevent race conditions
         const storageData = await chrome.storage.local.get('guest_gems_balance');
-        currentBalance = storageData.guest_gems_balance ?? demoState.gemsBalance;
-    }
+        let currentBalance = storageData.guest_gems_balance ?? demoState.gemsBalance;
 
-    const gemCost = data.quality === 'hd' ? 10 : 5;
-    if (currentBalance < gemCost) {
-        return { success: false, error: 'Không đủ gems. Đăng nhập để mua thêm gems!' };
-    }
+        // Gem cost aligned with frontend GEM_COST_STANDARD = 10
+        const gemCost = 10;
+        if (currentBalance < gemCost) {
+            await chrome.storage.local.remove(_DEMO_TRYON_LOCK_KEY);
+            return { success: false, error: 'Không đủ gems. Đăng nhập để mua thêm gems!' };
+        }
 
-    const newBalance = currentBalance - gemCost;
-    demoState.gemsBalance = newBalance;
+        const newBalance = currentBalance - gemCost;
+        demoState.gemsBalance = newBalance;
 
-    if (guestMode) {
+        // Always persist for both guest and demo mode
         await chrome.storage.local.set({ guest_gems_balance: newBalance });
-    }
 
     if (data.person_image && !data.person_image.startsWith('data:')) {
         await handleAddUserModel({ imageUrl: data.person_image, source: 'tryon', label: 'Ảnh thử đồ' });
@@ -129,6 +148,10 @@ async function _buildDemoResponse(data, guestMode, demoMode) {
         provider_used: data.use_mock ? 'mock-dev' : (guestMode ? 'guest-demo' : 'demo'),
         gems_remaining: newBalance,
     };
+    } finally {
+        // Always release the demo try-on lock so the next request can proceed
+        chrome.storage.local.remove(_DEMO_TRYON_LOCK_KEY).catch(() => {});
+    }
 }
 
 /**
@@ -154,11 +177,14 @@ async function _resolveAccessToken() {
                 try {
                     const jwtParts = session.access_token.split('.');
                     if (jwtParts.length === 3) {
-                        const jwtPayload = JSON.parse(atob(jwtParts[1]));
-                        const jwtTtl = (jwtPayload.exp || 0) - Math.floor(Date.now() / 1000);
-                        if (jwtTtl > 30) {
-                            isActuallyValid = true;
-                            log('[TRYON-AUTH] ✅ Fallback: JWT valid, TTL:', jwtTtl, 's');
+                        // BUG-033: Safe base64 decode with error handling
+                        const jwtPayload = _safeDecodeJwtPayload(jwtParts[1]);
+                        if (jwtPayload && typeof jwtPayload.exp === 'number') {
+                            const jwtTtl = jwtPayload.exp - Math.floor(Date.now() / 1000);
+                            if (jwtTtl > 30) {
+                                isActuallyValid = true;
+                                log('[TRYON-AUTH] ✅ Fallback: JWT valid, TTL:', jwtTtl, 's');
+                            }
                         }
                     }
                 } catch (_) { /* Can't decode JWT */ }
@@ -188,8 +214,13 @@ function _validateJwtExpiry(token) {
     try {
         const parts = token.split('.');
         if (parts.length === 3) {
-            const payload = JSON.parse(atob(parts[1]));
-            const ttlSec = (payload.exp || 0) - Math.floor(Date.now() / 1000);
+            // BUG-033: Safe base64 decode
+            const payload = _safeDecodeJwtPayload(parts[1]);
+            if (!payload || typeof payload.exp !== 'number') {
+                console.warn('[TRYON-AUTH] ⚠️ JWT payload missing exp field');
+                return; // Don't throw — let the API validate the token
+            }
+            const ttlSec = payload.exp - Math.floor(Date.now() / 1000);
             log('[TRYON-AUTH] JWT TTL:', ttlSec, 's | expired:', ttlSec <= 0);
             if (ttlSec <= 0) {
                 const expiredError = new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
@@ -204,5 +235,24 @@ function _validateJwtExpiry(token) {
     } catch (err) {
         if (err.errorCode) throw err;
         console.error('[TRYON-AUTH] ⚠️ JWT decode failed:', err.message);
+    }
+}
+
+/**
+ * Safely decode a JWT base64url payload.
+ * Handles both standard base64 and base64url encoding.
+ * @returns {object|null} parsed payload or null if decode fails
+ */
+function _safeDecodeJwtPayload(base64Payload) {
+    try {
+        // Convert base64url to standard base64
+        const base64 = base64Payload.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = base64 + '='.repeat((4 - base64.length % 4) % 4);
+        const decoded = atob(padded);
+        const parsed = JSON.parse(decoded);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch (err) {
+        console.warn('[TRYON-AUTH] JWT base64 decode failed:', err.message);
+        return null;
     }
 }

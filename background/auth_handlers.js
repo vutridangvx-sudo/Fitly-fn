@@ -13,6 +13,7 @@ import { startAutoSync, stopAutoSync, syncFromCloud } from './cloud_sync.js';
 import { getAuthToken } from './auth_state_manager.js';
 import { supabase } from '../extension/config.js';
 import { log } from './debug_logger.js';
+import { handleSocialLogin as handleSharedSocialLogin } from './auth_social.js';
 
 /**
  * Shared auth finalization — called after any successful login/token acquisition.
@@ -105,126 +106,9 @@ export async function handleStoreAuthToken(payload) {
 export async function handleGoogleSignIn() {
     log('[AUTH] handleGoogleSignIn called');
     try {
-        const redirectUrl = chrome.identity.getRedirectURL();
-
-        const oauthUrl = `${SUPABASE_URL}/auth/v1/authorize?provider=google` +
-            `&redirect_to=${encodeURIComponent(redirectUrl)}` +
-            `&access_type=offline` +
-            `&prompt=consent` +
-            `&query_params=${encodeURIComponent('access_type=offline&prompt=consent')}`;
-
-        const responseUrl = await new Promise((resolve, reject) => {
-            chrome.identity.launchWebAuthFlow(
-                { url: oauthUrl, interactive: true },
-                (callbackUrl) => {
-                    if (chrome.runtime.lastError) {
-                        reject(new Error(chrome.runtime.lastError.message));
-                    } else if (!callbackUrl) {
-                        reject(new Error('Không nhận được callback URL'));
-                    } else {
-                        resolve(callbackUrl);
-                    }
-                }
-            );
-        });
-
-        const urlObj = new URL(responseUrl);
-        const hashParams = new URLSearchParams(urlObj.hash.replace('#', ''));
-        const queryParams = new URLSearchParams(urlObj.search);
-
-        const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
-        let refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
-        const expiresIn = parseInt(hashParams.get('expires_in') || queryParams.get('expires_in') || '3600');
-        log('[AUTH] OAuth callback parsed: accessToken:', !!accessToken, '| refreshToken:', !!refreshToken, '| expiresIn:', expiresIn, 's');
-
-        if (!accessToken) {
-            const code = hashParams.get('code') || queryParams.get('code');
-            if (code) {
-                const resp = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=pkce`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'apikey': SUPABASE_AUTH_KEY,
-                    },
-                    body: JSON.stringify({ auth_code: code, redirect_to: redirectUrl })
-                });
-                if (!resp.ok) {
-                    const errText = await resp.text();
-                    throw new Error(`Token exchange failed: ${errText}`);
-                }
-                const sessionData = await resp.json();
-                if (sessionData.access_token) {
-                    await _saveOAuthSession(sessionData, SUPABASE_URL, SUPABASE_AUTH_KEY);
-                    return { success: true };
-                }
-            }
-            throw new Error('Không tìm thấy access_token trong OAuth response');
-        }
-
-        const expiresAt = (Date.now() / 1000 + expiresIn) * 1000;
-        log('[AUTH] Saving token | TTL:', expiresIn, 's | refreshToken:', !!refreshToken);
-
-        // GUARD: OAuth có thể không trả refresh_token (khi prompt=consent fail)
-        if (!refreshToken) {
-            console.warn('[AUTH] ⚠️ Missing refresh_token from OAuth!');
-            // Fallback: check existing session
-            try {
-                const { data: { session: existingSession } } = await supabase.auth.getSession();
-                if (existingSession?.refresh_token) {
-                    refreshToken = existingSession.refresh_token;
-                    log('[AUTH] ✅ Got refresh_token from existing Supabase session');
-                }
-            } catch (e) {
-                console.warn('[AUTH] Supabase session fallback failed:', e.message);
-            }
-            if (!refreshToken) {
-                console.error('[AUTH] ❌ CRITICAL: No refresh_token available!');
-            }
-        }
-
-        // CRITICAL: Sync OAuth tokens INTO Supabase client — single source of truth
-        try {
-            const { error: setErr } = await supabase.auth.setSession({
-                access_token: accessToken,
-                refresh_token: refreshToken,
-            });
-            if (setErr) {
-                console.warn('[AUTH] supabase.auth.setSession error:', setErr.message);
-            } else {
-                log('[AUTH] ✅ Synced OAuth tokens into Supabase client');
-            }
-        } catch (e) {
-            console.warn('[AUTH] setSession exception:', e.message);
-        }
-
-        // Store non-auth user data only
-        const userResp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-            headers: {
-                'Authorization': `Bearer ${accessToken}`,
-                'apikey': SUPABASE_AUTH_KEY,
-            }
-        });
-        if (userResp.ok) {
-            const userData = await userResp.json();
-            await chrome.storage.local.set({ user: userData });
-        }
-
-        await updateCachedAuthState();
-        startAutoSync();
-
-        setTimeout(() => syncFromCloud(), 1000);
-
-        chrome.runtime.sendMessage({ type: 'AUTH_STATE_CHANGED', authenticated: true })
-            .catch(() => { });
-
-        chrome.tabs.query({}, (tabs) => {
-            tabs.forEach(tab => {
-                chrome.tabs.sendMessage(tab.id, { type: 'AUTH_STATE_CHANGED', authenticated: true }).catch(() => { });
-            });
-        });
-
-        return { success: true };
-
+        // MV3 service workers do not allow dynamic import() at runtime.
+        // Keep Google OAuth on the shared, statically imported code path.
+        return await handleSharedSocialLogin({ provider: 'google' });
     } catch (error) {
         console.error('[Fitly] Google Sign In exception:', error);
         if (error.message?.includes('canceled') || error.message?.includes('closed')) {
@@ -321,6 +205,12 @@ export async function handleLogout() {
         'user_models',
         'default_model_id',
         'model_image',
+        // Model picker visibility/tombstone state must not bleed across accounts.
+        'hidden_public_models',
+        'hidden_public_model_urls',
+        'fitly_deleted_model_ids',
+        'fitly_deleted_model_urls',
+        'hide_all_public_models',
         ...supabaseKeys,
     ]);
 
@@ -507,4 +397,87 @@ export async function handleEnableGuestMode() {
 export async function isGuestMode() {
     const data = await chrome.storage.local.get('guest_mode');
     return data.guest_mode === true;
+}
+
+/**
+ * [Domain:Privacy] GDPR Art.17 — Right to Erasure
+ * Gọi Edge Function delete-user-data để xóa toàn bộ dữ liệu server-side.
+ * Sau đó xóa local storage và logout.
+ */
+export async function handleDeleteUserData() {
+    // STEP 1: Validate auth
+    let accessToken = null;
+    let userId = null;
+    try {
+        const { data: { session } } = await supabase.auth.getSession();
+        accessToken = session?.access_token;
+        userId = session?.user?.id;
+    } catch (_) { }
+
+    if (!accessToken || !userId) {
+        return { success: false, error: 'NOT_AUTHENTICATED' };
+    }
+
+    // STEP 2: Call Edge Function delete-user-data
+    let serverSuccess = false;
+    try {
+        const resp = await fetch(`${SUPABASE_URL}/functions/v1/delete-user-data`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${accessToken}`,
+                'apikey': SUPABASE_AUTH_KEY,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ user_id: userId }),
+        });
+        const result = await resp.json().catch(() => ({}));
+        serverSuccess = resp.ok && result.success !== false;
+        if (!serverSuccess) {
+            console.warn('[DELETE_USER_DATA] Edge function error:', result.error || resp.status);
+        }
+    } catch (networkErr) {
+        console.warn('[DELETE_USER_DATA] Edge function unreachable (offline?):', networkErr.message);
+    }
+
+    // STEP 3: Xóa toàn bộ local storage (bất kể server thành công hay không)
+    try {
+        const allData = await chrome.storage.local.get(null);
+        const supabaseKeys = Object.keys(allData).filter(k => k.startsWith('sb-'));
+        await chrome.storage.local.clear();
+        log('[DELETE_USER_DATA] Local storage cleared');
+    } catch (storageErr) {
+        console.warn('[DELETE_USER_DATA] Local clear failed:', storageErr.message);
+    }
+
+    // STEP 4: Reset demo state
+    Object.assign(demoState, {
+        gemsBalance: 0,
+        wardrobe: [],
+        outfits: [],
+        modelImage: null,
+        recentClothing: [],
+        userModels: [],
+        defaultModelId: null,
+    });
+    await saveDemoState();
+    stopAutoSync();
+
+    // STEP 5: Sign out from Supabase
+    try {
+        await supabase.auth.signOut();
+    } catch (_) { }
+
+    // STEP 6: Broadcast auth change
+    chrome.runtime.sendMessage({ type: 'AUTH_STATE_CHANGED', authenticated: false }).catch(() => { });
+    chrome.tabs.query({}, (tabs) => {
+        tabs.forEach(tab => {
+            chrome.tabs.sendMessage(tab.id, { type: 'AUTH_STATE_CHANGED', authenticated: false }).catch(() => { });
+        });
+    });
+
+    return {
+        success: true,
+        serverSuccess,
+        partial: !serverSuccess,
+    };
 }

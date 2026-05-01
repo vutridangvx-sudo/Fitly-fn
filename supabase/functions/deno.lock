@@ -1,0 +1,16 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:imagescript@1.3.0": "1.3.0"
+  },
+  "npm": {
+    "imagescript@1.3.0": {
+      "integrity": "sha512-lCYzQrWzdnA68K03oMj/BUlBJrVBnslzDOgGFymAp49NmdGEJxGeN7sHh5mCva0nQkq+kkKSuru2zLf1m04+3A=="
+    }
+  },
+  "workspace": {
+    "dependencies": [
+      "npm:imagescript@1.3.0"
+    ]
+  }
+}

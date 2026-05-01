@@ -151,9 +151,18 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
+# Manual email/password auth in the extension depends on this for confirmation / recovery links.
+# Keep this pointed at the companion web app or local auth landing page that can explain the next step
+# to the user after they click an email link.
 site_url = "http://127.0.0.1:3000"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# Include both http/https localhost variants for local testing of confirmation and recovery flows.
+additional_redirect_urls = [
+  "http://127.0.0.1:3000",
+  "https://127.0.0.1:3000",
+  "http://localhost:3000",
+  "https://localhost:3000",
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -206,7 +215,10 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# This matches the extension register UI, which defaults to "Gửi email xác nhận".
+# Users can still bypass confirmation through the optional register-email-user edge function when
+# the checkbox is turned off and the server explicitly allows instant signup.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
@@ -359,6 +371,15 @@ allow_dynamic_registration = false
 # HS256 JWT secret → "Invalid JWT" cho mọi user token. Tắt Gateway verify ở đây.
 # An toàn vì Edge Function tự verify bằng userClient.auth.getUser() (gọi Auth server).
 [functions.process-tryon]
+verify_jwt = false
+
+[functions.create-polar-checkout]
+verify_jwt = false
+
+[functions.register-email-user]
+verify_jwt = false
+
+[functions.polar-webhook]
 verify_jwt = false
 
 [edge_runtime]

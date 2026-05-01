@@ -18,6 +18,8 @@ import { log } from './debug_logger.js';
 import { fetchProfileFromSupabase } from './auth_handlers.js';
 import { supabase } from '../extension/config.js';
 
+const INSTANT_EMAIL_REGISTER_FUNCTION = 'register-email-user';
+
 /**
  * checkEmailOAuthProvider - Đoán OAuth provider dựa trên email domain
  *
@@ -40,6 +42,289 @@ async function checkEmailOAuthProvider(email) {
     // Không xác định được provider cụ thể, nhưng email đã tồn tại
     // → trả null để hiện thông báo generic
     return null;
+}
+
+async function _mapRegisterError(email, errCode = '', errMsg = '') {
+    if (errCode === 'email_address_invalid' || errMsg.includes('is invalid')) {
+        return { success: false, error: await getT('invalid_email_format') };
+    }
+    if (
+        errCode === 'user_already_exists'
+        || errCode === 'email_exists'
+        || errMsg.includes('User already registered')
+        || errMsg.includes('already been registered')
+        || errMsg.includes('already exists')
+    ) {
+        const oauthHint = await checkEmailOAuthProvider(email);
+        if (oauthHint) {
+            return { success: false, error: await getT('email_exists_oauth', { provider: oauthHint }) };
+        }
+        return { success: false, error: await getT('email_exists_login') };
+    }
+    if (errMsg.includes('Password should be at least') || errCode === 'weak_password') {
+        return { success: false, error: await getT('password_too_short') };
+    }
+    if (errCode === 'over_email_send_rate_limit') {
+        return { success: false, error: await getT('system_busy') };
+    }
+    if (errCode === 'over_request_rate_limit' || errCode === 'rate_limited' || errMsg.includes('Too many requests')) {
+        return { success: false, error: await getT('system_busy') };
+    }
+    if (errCode === 'validation_failed') {
+        return { success: false, error: await getT('invalid_register_info') };
+    }
+    if (errCode === 'instant_signup_disabled') {
+        return {
+            success: false,
+            error: await getT('instant_signup_disabled', {
+                default: 'Tính năng đăng ký không cần email xác nhận hiện chưa được bật.',
+            }),
+        };
+    }
+    if (errCode === 'instant_signup_domain_not_allowed') {
+        return {
+            success: false,
+            error: await getT('instant_signup_domain_not_allowed', {
+                default: 'Email này chưa được cho phép dùng chế độ đăng ký kích hoạt ngay.',
+            }),
+        };
+    }
+
+    return { success: false, error: errMsg || await getT('register_failed') };
+}
+
+async function _readResponsePayload(response) {
+    const rawText = await response.text().catch(() => '');
+    if (!rawText) {
+        return { data: {}, rawText: '' };
+    }
+
+    try {
+        return {
+            data: JSON.parse(rawText),
+            rawText,
+        };
+    } catch (_) {
+        return {
+            data: {},
+            rawText,
+        };
+    }
+}
+
+async function _buildAuthNetworkError(error) {
+    const technicalError = error?.message || String(error || 'Unknown network error');
+    const configuredHost = (() => {
+        try {
+            return new URL(SUPABASE_URL).host;
+        } catch (_) {
+            return '';
+        }
+    })();
+    const normalizedError = technicalError.toLowerCase();
+    const hostLookupFailed = (
+        normalizedError.includes('enotfound')
+        || normalizedError.includes('err_name_not_resolved')
+        || normalizedError.includes('could not resolve host')
+        || normalizedError.includes('unknown host')
+        || normalizedError.includes('dns')
+    );
+
+    if (configuredHost && hostLookupFailed) {
+        return {
+            success: false,
+            error: await getT('auth_backend_host_unreachable', {
+                host: configuredHost,
+                default: `The configured Supabase host (${configuredHost}) could not be resolved. Check whether the project is active and the backend URL is correct.`,
+            }),
+            code: 'backend_host_unreachable',
+            technicalError,
+        };
+    }
+
+    return {
+        success: false,
+        error: await getT('auth_backend_unreachable', {
+            default: 'Không thể kết nối máy chủ đăng ký. Vui lòng kiểm tra cấu hình Supabase/backend rồi thử lại.',
+        }),
+        code: 'network_error',
+        technicalError,
+    };
+}
+
+function _buildHttpStatusError(response, rawText = '') {
+    const trimmedText = rawText.trim();
+    if (response.status === 404) {
+        return {
+            errCode: 'instant_signup_unavailable',
+            errMsg: 'Instant signup endpoint is unavailable',
+        };
+    }
+
+    if (response.status >= 500) {
+        return {
+            errCode: 'instant_signup_unavailable',
+            errMsg: trimmedText || 'Instant signup service is temporarily unavailable',
+        };
+    }
+
+    return {
+        errCode: '',
+        errMsg: trimmedText,
+    };
+}
+
+function _shouldFallbackToConfirmation(result = {}) {
+    const loweredError = (result?.error || '').toLowerCase();
+    return [
+        result?.code === 'instant_signup_disabled',
+        result?.code === 'instant_signup_domain_not_allowed',
+        result?.code === 'instant_signup_unavailable',
+        // Network error khi gọi edge function → fallback sang Supabase Auth REST
+        // (edge function unreachable nhưng Auth REST có thể vẫn hoạt động)
+        result?.code === 'network_error',
+        loweredError.includes('instant signup'),
+        loweredError.includes('unexpected response from signup service'),
+        loweredError.includes('failed to fetch'),
+    ].some(Boolean);
+}
+
+async function registerEmailWithoutConfirmation({ email, password, fullName } = {}) {
+    try {
+        const response = await fetch(`${SUPABASE_URL}/functions/v1/${INSTANT_EMAIL_REGISTER_FUNCTION}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'apikey': SUPABASE_AUTH_KEY,
+                'Authorization': `Bearer ${SUPABASE_AUTH_KEY}`,
+            },
+            body: JSON.stringify({
+                email,
+                password,
+                fullName: fullName || '',
+            }),
+        });
+
+        const { data, rawText } = await _readResponsePayload(response);
+        if (!response.ok || data?.error) {
+            const errorText = typeof data?.error === 'string' ? data.error : '';
+            const statusError = _buildHttpStatusError(response, rawText);
+            const errMsg = data?.error_description
+                || data?.message
+                || data?.msg
+                || errorText
+                || statusError.errMsg
+                || 'Đăng ký thất bại.';
+            const errCode = data?.error_code || data?.code || statusError.errCode || '';
+            const mappedError = await _mapRegisterError(email, errCode, errMsg);
+            return { ...mappedError, code: errCode };
+        }
+
+        return {
+            success: true,
+            user: data?.user || null,
+        };
+    } catch (error) {
+        console.error('[AUTH-EMAIL] registerEmailWithoutConfirmation exception:', error);
+        return await _buildAuthNetworkError(error);
+    }
+}
+
+async function registerEmailWithConfirmation({ email, password, fullName } = {}) {
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'apikey': SUPABASE_AUTH_KEY,
+            },
+            body: JSON.stringify({
+                email,
+                password,
+                data: { full_name: fullName || '' },
+            }),
+        });
+
+        const { data, rawText } = await _readResponsePayload(response);
+
+        if (!response.ok || data.error) {
+            const errorText = typeof data.error === 'string' ? data.error : '';
+            const errMsg = data.error_description || data.message || data.msg || errorText || rawText || 'Đăng ký thất bại.';
+            const errCode = data.error_code || data.code || '';
+            if (errCode === 'over_email_send_rate_limit') {
+                // User có thể đã được tạo nhưng email xác nhận không gửi được
+                // → Thử đăng nhập trực tiếp luôn (auto-confirm workaround)
+                console.warn('[Fitly] Email rate limit hit, attempting direct login as fallback...');
+                try {
+                    const loginResult = await handleEmailLogin({ email, password });
+                    if (loginResult?.success) {
+                        log('[Fitly] Fallback login after rate limit succeeded');
+                        return loginResult;
+                    }
+                } catch (loginErr) {
+                    console.warn('[Fitly] Fallback login failed:', loginErr);
+                }
+                return { success: false, error: await getT('system_busy') };
+            }
+
+            console.error('[Fitly] Register API error:', { errCode, errMsg, status: response.status });
+            return await _mapRegisterError(email, errCode, errMsg);
+        }
+
+        // STEP 4: Kiểm tra xem cần xác nhận email không
+        // Supabase trả về identities=[] nếu email đã tồn tại (ví dụ đã login Google) hoặc để chống email enumeration
+        const userObj = data.user || data;
+        if (userObj.identities && userObj.identities.length === 0) {
+            const oauthHint = await checkEmailOAuthProvider(email);
+            if (oauthHint) {
+                return { success: false, error: await getT('email_exists_oauth', { provider: oauthHint }) };
+            }
+            return { success: false, error: await getT('email_exists_login') };
+        }
+
+        // STEP 5: Nếu có access_token → Supabase auto-confirm đã bật → đăng nhập luôn
+        if (data.access_token) {
+            // Lưu user data only — Supabase client quản lý fitly-auth-token qua setSession()
+            await chrome.storage.local.set({ user: data.user });
+            // Sync session vào Supabase client để refresh hoạt động đúng
+            try {
+                await supabase.auth.setSession({
+                    access_token: data.access_token,
+                    refresh_token: data.refresh_token,
+                });
+            } catch (_) { /* non-fatal */ }
+
+            const profileData = await fetchProfileFromSupabase(data.access_token);
+            log('[Fitly] Email register auto-confirmed, logged in:', email);
+            return {
+                success: true,
+                needsVerification: false,
+                email,
+                authenticated: true,
+                user: data.user,
+                profile: profileData?.profile || { email: data.user?.email, gems_balance: 100 },
+                gemsBalance: profileData?.profile?.gems_balance || 100,
+            };
+        }
+
+        const needsVerification = !data.user?.email_confirmed_at;
+
+        log('[Fitly] Email register success:', email, '| needsVerification:', needsVerification);
+
+        // STEP 6: Nếu Supabase không yêu cầu xác nhận email (auto-confirm ON), lưu user data
+        if (!needsVerification && data.access_token) {
+            await chrome.storage.local.set({ user: data.user });
+        }
+
+        return {
+            success: true,
+            needsVerification,
+            email,
+        };
+    } catch (error) {
+        console.error('[AUTH-EMAIL] registerEmailWithConfirmation exception:', error);
+        return await _buildAuthNetworkError(error);
+    }
 }
 
 /**
@@ -81,7 +366,8 @@ export async function handleEmailLogin({ email, password } = {}) {
 
         // STEP 3: Handle errors
         if (!response.ok || data.error) {
-            const errMsg = data.error_description || data.msg || data.error || 'Đăng nhập thất bại.';
+            const errorText = typeof data.error === 'string' ? data.error : '';
+            const errMsg = data.error_description || data.message || data.msg || errorText || 'Đăng nhập thất bại.';
             const errCode = data.error_code || data.code || '';
             console.error('[AUTH-EMAIL] ❌ Login failed:', { errCode, errMsg, status: response.status });
             // Map lỗi Supabase sang tiếng Việt
@@ -156,10 +442,10 @@ export async function handleEmailLogin({ email, password } = {}) {
 
 /**
  * handleEmailRegister - Đăng ký tài khoản mới qua Supabase REST API
- * Input: { email, password, fullName }
+ * Input: { email, password, fullName, sendConfirmationEmail }
  * Output: { success, needsVerification } hoặc { success: false, error }
  */
-export async function handleEmailRegister({ email, password, fullName } = {}) {
+export async function handleEmailRegister({ email, password, fullName, sendConfirmationEmail = true } = {}) {
     try {
         // STEP 1: Validate input
         if (!email || !password) {
@@ -175,116 +461,43 @@ export async function handleEmailRegister({ email, password, fullName } = {}) {
             return { success: false, error: await getT('password_too_short') };
         }
 
-        // STEP 2: Gọi Supabase Auth REST API signup
-        const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_AUTH_KEY,
-            },
-            body: JSON.stringify({
-                email,
-                password,
-                data: { full_name: fullName || '' },
-            }),
-        });
-
-        const data = await response.json();
-
-        // STEP 3: Handle errors
-        if (!response.ok || data.error) {
-            const errMsg = data.error_description || data.msg || data.error || 'Đăng ký thất bại.';
-            const errCode = data.error_code || data.code || '';
-
-            // Map error codes/messages sang tiếng Việt thân thiện
-            if (errCode === 'email_address_invalid' || errMsg.includes('is invalid')) {
-                return { success: false, error: await getT('invalid_email_format') };
-            }
-            if (errMsg.includes('User already registered') || errMsg.includes('already been registered')) {
-                const oauthHint = await checkEmailOAuthProvider(email);
-                if (oauthHint) {
-                    return { success: false, error: await getT('email_exists_oauth', { provider: oauthHint }) };
+        // [Domain:Auth] STEP 2 — Nếu user bỏ chọn "Gửi email xác nhận", thử instant signup
+        // trước rồi fallback sang confirmation flow. Nhưng KHÔNG chạy 2 sequential fetch
+        // vì tổng thời gian có thể khiến SW bị kill → message port đóng → sidebar nhận
+        // "Connection error". Thay vào đó, gọi trực tiếp confirmation flow khi fallback
+        // cần thiết, vì nó nhanh hơn (chỉ 1 fetch).
+        if (sendConfirmationEmail === false) {
+            const createResult = await registerEmailWithoutConfirmation({ email, password, fullName });
+            if (!createResult?.success) {
+                if (_shouldFallbackToConfirmation(createResult)) {
+                    console.warn('[AUTH-EMAIL] Instant signup unavailable, falling back to confirmation flow');
+                    return await registerEmailWithConfirmation({ email, password, fullName });
                 }
-                return { success: false, error: await getT('email_exists_login') };
-            }
-            if (errMsg.includes('Password should be at least') || errCode === 'weak_password') {
-                return { success: false, error: await getT('password_too_short') };
-            }
-            if (errCode === 'over_email_send_rate_limit') {
-                // User có thể đã được tạo nhưng email xác nhận không gửi được
-                // → Thử đăng nhập trực tiếp luôn (auto-confirm workaround)
-                console.warn('[Fitly] Email rate limit hit, attempting direct login as fallback...');
-                try {
-                    const loginResult = await handleEmailLogin({ email, password });
-                    if (loginResult?.success) {
-                        log('[Fitly] Fallback login after rate limit succeeded');
-                        return loginResult;
-                    }
-                } catch (loginErr) {
-                    console.warn('[Fitly] Fallback login failed:', loginErr);
-                }
-                return { success: false, error: await getT('system_busy') };
-            }
-            if (errCode === 'over_request_rate_limit' || errMsg.includes('Too many requests')) {
-                return { success: false, error: await getT('system_busy') };
-            }
-            if (errCode === 'validation_failed') {
-                return { success: false, error: await getT('invalid_register_info') };
+                return { success: false, error: createResult.error || await getT('register_failed') };
             }
 
-            console.error('[Fitly] Register API error:', { errCode, errMsg, status: response.status });
-            return { success: false, error: errMsg };
-        }
-
-        // STEP 4: Kiểm tra xem cần xác nhận email không
-        // Supabase trả về identities=[] nếu email đã tồn tại (ví dụ đã login Google)
-        if (data.identities && data.identities.length === 0) {
-            const oauthHint = await checkEmailOAuthProvider(email);
-            if (oauthHint) {
-                return { success: false, error: await getT('email_exists_oauth', { provider: oauthHint }) };
+            const loginResult = await handleEmailLogin({ email, password });
+            if (loginResult?.success) {
+                log('[Fitly] Instant email register success:', email);
+                return {
+                    ...loginResult,
+                    success: true,
+                    authenticated: true,
+                    needsVerification: false,
+                    email,
+                    registeredWithoutConfirmation: true,
+                };
             }
-            return { success: false, error: await getT('email_exists_login') };
-        }
 
-        // STEP 5: Nếu có access_token → Supabase auto-confirm đã bật → đăng nhập luôn
-        if (data.access_token) {
-            // Lưu user data only — Supabase client quản lý fitly-auth-token qua setSession()
-            await chrome.storage.local.set({ user: data.user });
-            // Sync session vào Supabase client để refresh hoạt động đúng
-            try {
-                await supabase.auth.setSession({
-                    access_token: data.access_token,
-                    refresh_token: data.refresh_token,
-                });
-            } catch (_) { /* non-fatal */ }
-
-            const profileData = await fetchProfileFromSupabase(data.access_token);
-            log('[Fitly] Email register auto-confirmed, logged in:', email);
             return {
-                success: true,
-                needsVerification: false,
-                email,
-                authenticated: true,
-                user: data.user,
-                profile: profileData?.profile || { email: data.user?.email, gems_balance: 100 },
-                gemsBalance: profileData?.profile?.gems_balance || 100,
+                success: false,
+                error: loginResult?.error || await getT('register_created_login_failed', {
+                    default: 'Tài khoản đã được tạo nhưng chưa thể đăng nhập ngay. Vui lòng thử đăng nhập lại.',
+                }),
             };
         }
 
-        const needsVerification = !data.user?.email_confirmed_at;
-
-        log('[Fitly] Email register success:', email, '| needsVerification:', needsVerification);
-
-        // STEP 6: Nếu Supabase không yêu cầu xác nhận email (auto-confirm ON), lưu user data
-        if (!needsVerification && data.access_token) {
-            await chrome.storage.local.set({ user: data.user });
-        }
-
-        return {
-            success: true,
-            needsVerification,
-            email,
-        };
+        return await registerEmailWithConfirmation({ email, password, fullName });
     } catch (error) {
         console.error('[Fitly] handleEmailRegister error:', error);
         return { success: false, error: await getT('auth_network_error') };

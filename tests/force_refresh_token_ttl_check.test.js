@@ -133,7 +133,7 @@ describe('forceRefreshToken() TTL Check', () => {
   /**
    * Test Case 5: Token expired và refresh fail → throw error
    */
-  it('SHOULD throw error with errorCode when refresh fails', async () => {
+  it('SHOULD return null when refresh fails and no rescue session exists', async () => {
     // TTL = -120s → well beyond CLOCK_SKEW_TOLERANCE_S (60s) → truly expired
     setMockToken(-120)
 
@@ -143,15 +143,10 @@ describe('forceRefreshToken() TTL Check', () => {
       error: { message: 'Invalid refresh token' }
     })
 
-    try {
-      await forceRefreshToken()
-      expect(true).toBe(false) // Should not reach here
-    } catch (error) {
-      expect(error.errorCode).toBe('REFRESH_FAILED')
-      expect(error.message).toContain('Token refresh failed')
+    const result = await forceRefreshToken()
 
-      console.log('✅ Error Handling PASSED: Throw error với errorCode = REFRESH_FAILED')
-    }
+    expect(result).toBeNull()
+    console.log('✅ Error Handling PASSED: Refresh irrecoverable → return null')
   })
 
   /**

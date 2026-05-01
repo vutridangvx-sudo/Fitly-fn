@@ -373,6 +373,7 @@
 
 /* Magic Progress Bar */
 .magic-progress-container {
+  --loading-progress: 0%;
   width: 100%;
   height: 8px;
   background: #f0ebe9;
@@ -396,8 +397,24 @@
   background: linear-gradient(90deg, #ffcc80, #ff8a80, #81d4fa);
   background-size: 200% 100%;
   border-radius: 10px;
-  transition: width 0.3s ease-out;
+  transition: width 0.35s ease-out;
   animation: gradientFlow 2s linear infinite;
+}
+
+.magic-sparkle-follower {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--loading-progress) - 10px);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.3) 45%, rgba(255, 255, 255, 0) 72%),
+    radial-gradient(circle, rgba(255, 201, 144, 0.9) 0%, rgba(255, 201, 144, 0) 65%);
+  box-shadow: 0 0 18px rgba(255, 172, 130, 0.45);
+  transition: left 0.35s ease-out, opacity 0.2s ease-out;
 }
 
 @keyframes gradientFlow {
@@ -417,17 +434,110 @@
   color: #bcaaa4;
 }
 
+.loading-stage-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.loading-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #b9aca5;
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.loading-stage-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(188, 170, 164, 0.35);
+  box-shadow: 0 0 0 4px rgba(188, 170, 164, 0.08);
+  transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.loading-stage-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.loading-stage.is-active {
+  color: var(--color-primary-dark);
+  transform: translateY(-1px);
+}
+
+.loading-stage.is-active .loading-stage-dot {
+  background: linear-gradient(135deg, #ffb26b, #ff8a80);
+  box-shadow: 0 0 0 5px rgba(255, 178, 107, 0.16);
+  transform: scale(1.08);
+}
+
+.loading-stage.is-complete {
+  color: #8d6e63;
+}
+
+.loading-stage.is-complete .loading-stage-dot {
+  background: #8d6e63;
+  box-shadow: 0 0 0 4px rgba(141, 110, 99, 0.12);
+}
+
+.anime-stage-note {
+  font-family: var(--font-family-body);
+  font-size: 11px;
+  font-weight: 600;
+  color: #8d6e63;
+  margin-top: 10px;
+  line-height: 1.4;
+}
+
 .anime-tip {
   font-family: var(--font-family-body);
   font-size: 11px;
   color: #a1887f;
-  margin-top: 12px;
+  margin-top: 10px;
   opacity: 0.9;
   font-style: italic;
   line-height: 1.4;
   padding: 8px 12px;
   background: rgba(255, 255, 255, 0.5);
   border-radius: 12px;
+}
+
+.loading-cancel-btn {
+  margin-top: 12px;
+  min-width: 140px;
+  padding: 10px 16px;
+  border: 1px solid rgba(141, 110, 99, 0.22);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 248, 244, 0.98), rgba(244, 230, 223, 0.96));
+  color: #7b5c50;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 20px rgba(141, 110, 99, 0.12);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.loading-cancel-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(141, 110, 99, 0.16);
+}
+
+.loading-cancel-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+@media (max-width: 380px) {
+  .loading-stage-label {
+    font-size: 9px;
+  }
 }
 
 /* ===========================================
@@ -513,4 +623,3 @@
   margin: 0;
   opacity: 0.6;
 }
-

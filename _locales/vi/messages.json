@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - Thử Đồ Ảo",
+        "description": "Tên extension hiển thị trên Chrome Web Store"
+    },
+    "extension_description": {
+        "message": "Fitly AI - Thử đồ ảo trực tiếp trên trình duyệt. Chuột phải vào ảnh quần áo để thử đồ ngay!",
+        "description": "Mô tả extension cho Chrome Web Store"
+    }
+}

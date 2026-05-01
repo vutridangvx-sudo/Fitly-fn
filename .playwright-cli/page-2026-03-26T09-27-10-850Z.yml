@@ -1,0 +1,807 @@
+- generic [active] [ref=e1]:
+  - link "Skip to content" [ref=e2] [cursor=pointer]:
+    - /url: "#MainContent"
+  - generic [ref=e5]:
+    - list [ref=e6]:
+      - listitem [ref=e7]:
+        - link "Facebook" [ref=e8] [cursor=pointer]:
+          - /url: https://www.facebook.com/profile.php?id=61583586423854
+          - img [ref=e10]
+          - generic [ref=e12]: Facebook
+      - listitem [ref=e13]:
+        - link "Instagram" [ref=e14] [cursor=pointer]:
+          - /url: https://www.instagram.com/selfwhoofficial/shopify
+          - img [ref=e16]
+          - generic [ref=e18]: Instagram
+      - listitem [ref=e19]:
+        - link "YouTube" [ref=e20] [cursor=pointer]:
+          - /url: https://www.youtube.com/@selfwho622/featured/shopify
+          - img [ref=e22]
+          - generic [ref=e24]: YouTube
+      - listitem [ref=e25]:
+        - link "TikTok" [ref=e26] [cursor=pointer]:
+          - /url: https://www.tiktok.com/@selfwho_official
+          - img [ref=e28]
+          - generic [ref=e30]: TikTok
+      - listitem [ref=e31]:
+        - link "X (Twitter)" [ref=e32] [cursor=pointer]:
+          - /url: .
+          - img [ref=e34]
+          - generic [ref=e36]: X (Twitter)
+      - listitem [ref=e37]:
+        - link "Pinterest" [ref=e38] [cursor=pointer]:
+          - /url: https://www.pinterest.com/selfwho/_created/
+          - img [ref=e40]
+          - generic [ref=e42]: Pinterest
+    - region "Announcement bar" [ref=e43]:
+      - generic [ref=e44]:
+        - button "Previous announcement" [ref=e45] [cursor=pointer]:
+          - img [ref=e47]
+        - generic [ref=e49]:
+          - group "1 of 2" [ref=e50]:
+            - region "Announcement" [ref=e51]:
+              - paragraph [ref=e52]: Free worldwide, customs shipping fee waived
+          - group [ref=e53]:
+            - region [ref=e54]:
+              - paragraph [ref=e55]: "Holiday Offer: Free Shipping on All Items"
+        - button "Next announcement" [ref=e56] [cursor=pointer]:
+          - img [ref=e58]
+  - banner [ref=e62]:
+    - navigation [ref=e63]:
+      - list [ref=e64]:
+        - listitem [ref=e65]:
+          - link "NEW" [ref=e66] [cursor=pointer]:
+            - /url: /collections/6-6
+            - generic [ref=e67]: NEW
+        - listitem [ref=e68]:
+          - group [ref=e70]:
+            - button "SHOP" [ref=e71] [cursor=pointer]:
+              - generic [ref=e72]: SHOP
+              - img [ref=e73]
+        - listitem [ref=e75]:
+          - group [ref=e77]:
+            - button "COLLECTIONS" [ref=e78] [cursor=pointer]:
+              - generic [ref=e79]: COLLECTIONS
+              - img [ref=e80]
+        - listitem [ref=e82]:
+          - group [ref=e84]:
+            - button "ABOUT" [ref=e85] [cursor=pointer]:
+              - generic [ref=e86]: ABOUT
+              - img [ref=e87]
+        - listitem [ref=e89]:
+          - link "HOME" [ref=e90] [cursor=pointer]:
+            - /url: /
+            - generic [ref=e91]: HOME
+    - link "SELFWHO" [ref=e92] [cursor=pointer]:
+      - /url: /
+      - img "SELFWHO" [ref=e94]
+    - generic [ref=e95]:
+      - generic [ref=e99]:
+        - heading "Country/region" [level=2] [ref=e100]
+        - button "Canada | USD $" [ref=e102] [cursor=pointer]:
+          - generic [ref=e103]: Canada | USD $
+          - img [ref=e104]
+      - group [ref=e107]:
+        - button "Search" [ref=e108] [cursor=pointer]:
+          - img [ref=e111]
+      - link "Log in" [ref=e113] [cursor=pointer]:
+        - /url: https://selfwhostudio.com/customer_authentication/redirect?locale=en&region_country=CA
+        - img [ref=e116]
+        - generic [ref=e118]: Log in
+      - link "Cart" [ref=e119] [cursor=pointer]:
+        - /url: /cart
+        - img [ref=e121]
+        - generic [ref=e123]: Cart
+  - main [ref=e124]:
+    - generic [ref=e128]:
+      - region "Gallery Viewer" [ref=e130]:
+        - generic [ref=e131]:
+          - link "Skip to product information" [ref=e132] [cursor=pointer]:
+            - /url: "#ProductInfo-template--18054411452468__main"
+          - generic [ref=e134]:
+            - img [ref=e137]
+            - button "Open media 1 in modal":
+              - generic [ref=e142]: Open media 1 in modal
+        - generic [ref=e143]:
+          - button "Slide left" [disabled] [ref=e144] [cursor=pointer]:
+            - img [ref=e146]
+          - list [ref=e148]:
+            - listitem [ref=e149]:
+              - button "Load image 1 in gallery view" [ref=e150] [cursor=pointer]:
+                - img "Striped knitted long sleeve top"
+            - listitem [ref=e151]:
+              - button "Load image 2 in gallery view" [ref=e152] [cursor=pointer]:
+                - img "Striped knitted long sleeve top"
+            - listitem [ref=e153]:
+              - button "Load image 4 in gallery view" [ref=e154] [cursor=pointer]:
+                - img "Striped knitted long sleeve top"
+            - listitem [ref=e155]:
+              - button "Load image 5 in gallery view" [ref=e156] [cursor=pointer]:
+                - img "Striped knitted long sleeve top"
+            - listitem [ref=e157]:
+              - button "Load image 6 in gallery view" [ref=e158] [cursor=pointer]:
+                - img "Striped knitted long sleeve top"
+            - listitem [ref=e159]:
+              - button "Load image 7 in gallery view" [ref=e160] [cursor=pointer]:
+                - img "Striped knitted long sleeve top"
+          - button "Slide right" [ref=e161] [cursor=pointer]:
+            - img [ref=e163]
+      - generic [ref=e166]:
+        - heading "Striped knitted long sleeve top" [level=1] [ref=e168]
+        - generic [ref=e171] [cursor=pointer]:
+          - button "4.86 stars" [ref=e172]:
+            - generic [ref=e173]: 
+            - generic [ref=e174]: 
+            - generic [ref=e175]: 
+            - generic [ref=e176]: 
+            - generic [ref=e177]: 
+          - text: 21 reviews
+        - status [ref=e178]:
+          - generic [ref=e179]:
+            - generic [ref=e181]:
+              - generic [ref=e182]: Regular price
+              - generic [ref=e184]: $119.00 USD
+              - generic [ref=e185]: Sale price
+              - generic [ref=e186]: $109.00 USD
+            - generic [ref=e187]: Sale
+        - generic [ref=e188]:
+          - link "Shipping" [ref=e189] [cursor=pointer]:
+            - /url: /policies/shipping-policy
+          - text: calculated at checkout.
+        - generic [ref=e190]:
+          - 'group "Color: Dark blue" [ref=e191]':
+            - generic [ref=e192]: "Color: Dark blue"
+            - radio "Dark blue" [checked] [ref=e193]
+            - generic "Dark blue" [ref=e194] [cursor=pointer]:
+              - generic [ref=e196]: Dark blue
+            - radio "White" [ref=e197]
+            - generic "White" [ref=e198] [cursor=pointer]:
+              - generic [ref=e200]: White
+          - group "Size" [ref=e201]:
+            - generic [ref=e202]: Size
+            - radio "S" [checked] [ref=e203]
+            - generic [ref=e204] [cursor=pointer]: S
+            - radio "M" [ref=e205]
+            - generic [ref=e206] [cursor=pointer]: M
+            - radio "L" [ref=e207]
+            - generic [ref=e208] [cursor=pointer]: L
+        - button "Size Guide" [ref=e210] [cursor=pointer]
+        - generic [ref=e211]:
+          - generic [ref=e212]: Quantity
+          - generic [ref=e214]:
+            - button "Decrease quantity for Striped knitted long sleeve top" [ref=e215]:
+              - generic [ref=e216]: Decrease quantity for Striped knitted long sleeve top
+              - generic:
+                - img
+            - spinbutton "Quantity" [ref=e217]: "1"
+            - button "Increase quantity for Striped knitted long sleeve top" [ref=e218] [cursor=pointer]:
+              - generic [ref=e219]: Increase quantity for Striped knitted long sleeve top
+              - generic:
+                - img
+        - generic [ref=e220]:
+          - generic [ref=e223]:
+            - button "Add to cart" [ref=e224] [cursor=pointer]:
+              - generic [ref=e225]: Add to cart
+            - generic [ref=e227]:
+              - generic [ref=e230]:
+                - iframe [ref=e231]:
+                  - generic "PayPal" [ref=f11e2]:
+                    - link "Pay with PayPal" [ref=f11e5] [cursor=pointer]:
+                      - generic [ref=f11e7]: Pay with
+                - iframe [ref=e232]
+              - link "More payment options" [ref=e234] [cursor=pointer]:
+                - /url: "#"
+          - generic [ref=e236]:
+            - img [ref=e238]
+            - generic [ref=e240]:
+              - paragraph [ref=e241]: Pickup available at 中国仓库1
+              - paragraph [ref=e242]: Usually ready in 24 hours
+              - button "View store information" [ref=e243] [cursor=pointer]
+        - generic [ref=e246]:
+          - generic [ref=e247]:
+            - heading "Let customers speak for us" [level=2] [ref=e248]
+            - generic [ref=e249]:
+              - img "4.24 stars" [ref=e250]:
+                - generic [ref=e251]: 
+                - generic [ref=e252]: 
+                - generic [ref=e253]: 
+                - generic [ref=e254]: 
+                - generic [ref=e255]: 
+              - generic [ref=e256]:
+                - text: from 165 reviews
+                - img [ref=e257]
+          - generic [ref=e261]:
+            - generic [ref=e262]:
+              - generic [ref=e263]:
+                - img "5 stars" [ref=e264]:
+                  - generic [ref=e265]: 
+                  - generic [ref=e266]: 
+                  - generic [ref=e267]: 
+                  - generic [ref=e268]: 
+                  - generic [ref=e269]: 
+                - generic [ref=e270]:
+                  - generic [ref=e271]: The trousers are so chick and confy
+                  - paragraph [ref=e273]: The trousers are so chick and confy, I adore to waer them with a pair of sneakers or flats. Worth every penny!
+              - generic [ref=e275]: Elena Nikitina
+              - link "SELFWHO Merino wool blend drawstring casual pants" [ref=e276] [cursor=pointer]:
+                - /url: /products/selfwho-merino-wool-blend-wide-leg-drawstring-casual-pants#judgeme_product_reviews
+                - img "SELFWHO Merino wool blend drawstring casual pants" [ref=e277]
+            - generic [ref=e278]:
+              - generic [ref=e279]:
+                - img "5 stars" [ref=e280]:
+                  - generic [ref=e281]: 
+                  - generic [ref=e282]: 
+                  - generic [ref=e283]: 
+                  - generic [ref=e284]: 
+                  - generic [ref=e285]: 
+                - paragraph [ref=e288]: Thin, sheer top. Seamlessly knit sleeves are cosy on the body, but the top itself is less soft than I expected. Works perfectly as a layering piece, but I wouldn’t wear it on its own since it’s quite see-through. At 180 cm tall, the sleeve length in size L fits well.
+              - generic [ref=e290]: Alena
+              - link "SELFWHO Merino Wool Half Turtleneck Sweater" [ref=e291] [cursor=pointer]:
+                - /url: /products/selfwho-merino-wool-half-turtleneck-sweater#judgeme_product_reviews
+                - img "SELFWHO Merino Wool Half Turtleneck Sweater" [ref=e292]
+            - generic [ref=e293]:
+              - generic [ref=e294]:
+                - img "5 stars" [ref=e295]:
+                  - generic [ref=e296]: 
+                  - generic [ref=e297]: 
+                  - generic [ref=e298]: 
+                  - generic [ref=e299]: 
+                  - generic [ref=e300]: 
+                - generic [ref=e301]:
+                  - generic [ref=e302]: Awesome Skirt
+                  - paragraph [ref=e304]:
+                    - text: Absolutely love the skirt❤️
+                    - text: The texture is great, and it fits perfectly
+              - generic [ref=e306]: Anonymous
+              - link "SELFWHO Wool Blend Gray Pleated Skirt" [ref=e307] [cursor=pointer]:
+                - /url: /products/selfwho-wool-blend-gray-pleated-skirt#judgeme_product_reviews
+                - img "SELFWHO Wool Blend Gray Pleated Skirt" [ref=e308]
+            - generic [ref=e309]:
+              - generic [ref=e310]:
+                - img "5 stars" [ref=e311]:
+                  - generic [ref=e312]: 
+                  - generic [ref=e313]: 
+                  - generic [ref=e314]: 
+                  - generic [ref=e315]: 
+                  - generic [ref=e316]: 
+                - generic [ref=e317]:
+                  - generic [ref=e318]: Love it.
+                  - paragraph [ref=e320]: A well-fitting, versatile, and high-quality dress.
+              - generic [ref=e322]: ChangAndrea
+              - link "SELFWHO Wool Blend Gray Pleated Skirt" [ref=e323] [cursor=pointer]:
+                - /url: /products/selfwho-wool-blend-gray-pleated-skirt#judgeme_product_reviews
+                - img "SELFWHO Wool Blend Gray Pleated Skirt" [ref=e324]
+            - generic [ref=e325]:
+              - generic [ref=e326]:
+                - img "5 stars" [ref=e327]:
+                  - generic [ref=e328]: 
+                  - generic [ref=e329]: 
+                  - generic [ref=e330]: 
+                  - generic [ref=e331]: 
+                  - generic [ref=e332]: 
+                - generic [ref=e333]:
+                  - generic [ref=e334]: good
+                  - paragraph [ref=e336]: This striped design is timeless and unique; every photo taken with it is stunning!
+              - generic [ref=e338]: AnXiuyuan
+              - link "Black Openwork Knit Sweater Long Sleeve T-shirt" [ref=e339] [cursor=pointer]:
+                - /url: /products/black-openwork-knit-sweater-long-sleeve-t-shirt#judgeme_product_reviews
+                - img "Black Openwork Knit Sweater Long Sleeve T-shirt" [ref=e340]
+            - generic [ref=e341]:
+              - generic [ref=e342]:
+                - img "5 stars" [ref=e343]:
+                  - generic [ref=e344]: 
+                  - generic [ref=e345]: 
+                  - generic [ref=e346]: 
+                  - generic [ref=e347]: 
+                  - generic [ref=e348]: 
+                - generic [ref=e349]:
+                  - generic [ref=e350]: Great set! Runs small
+                  - paragraph [ref=e352]: I love this set - edgy, classic, good quality fabric, and well made - indeed great addition to my wardrobe. The thing to keep in mind is sizing - it’s East Asian sizing NOT US sizing - for ur reference, I’m 5’4 128 pounds, L fits me well.
+              - generic [ref=e354]: JWW
+              - link "SELFWHO High Waist Casual Half-Length Pleated Skirt+Vest" [ref=e355] [cursor=pointer]:
+                - /url: /products/selfwho-high-waist-casual-half-length-pleated-skirt#judgeme_product_reviews
+                - img "SELFWHO High Waist Casual Half-Length Pleated Skirt+Vest" [ref=e356]
+            - generic [ref=e357]:
+              - generic [ref=e358]:
+                - img "5 stars" [ref=e359]:
+                  - generic [ref=e360]: 
+                  - generic [ref=e361]: 
+                  - generic [ref=e362]: 
+                  - generic [ref=e363]: 
+                  - generic [ref=e364]: 
+                - generic [ref=e365]:
+                  - generic [ref=e366]: Nice.
+                  - paragraph [ref=e368]: I like the design, it has a high-quality feel.
+              - generic [ref=e370]: LiaoHong
+              - link "SELFWHO Double-faced Wool Mid-Length Coat" [ref=e371] [cursor=pointer]:
+                - /url: /products/double-faced-wool-mid-length-coat#judgeme_product_reviews
+                - img "SELFWHO Double-faced Wool Mid-Length Coat" [ref=e372]
+            - generic [ref=e373]:
+              - generic [ref=e374]:
+                - img "5 stars" [ref=e375]:
+                  - generic [ref=e376]: 
+                  - generic [ref=e377]: 
+                  - generic [ref=e378]: 
+                  - generic [ref=e379]: 
+                  - generic [ref=e380]: 
+                - generic [ref=e381]:
+                  - generic [ref=e382]: Beautiful made
+                  - paragraph [ref=e384]: Beautiful made.
+              - generic [ref=e386]: Anonymous
+              - link "SELFWHO 100% Wool Blend Embroidered Lace Scarf Collar Sweater" [ref=e387] [cursor=pointer]:
+                - /url: /products/selfwho-100-wool-blend-embroidered-lace-scarf-collar-sweater#judgeme_product_reviews
+                - img "SELFWHO 100% Wool Blend Embroidered Lace Scarf Collar Sweater" [ref=e388]
+            - generic [ref=e389]:
+              - generic [ref=e390]:
+                - img "5 stars" [ref=e391]:
+                  - generic [ref=e392]: 
+                  - generic [ref=e393]: 
+                  - generic [ref=e394]: 
+                  - generic [ref=e395]: 
+                  - generic [ref=e396]: 
+                - generic [ref=e397]:
+                  - generic [ref=e398]: Good item.
+                  - paragraph [ref=e400]: It fits perfectly, and I love the color.
+              - generic [ref=e402]: WhelanBonnie
+              - link "Alpaca Blend Cropped Cardigan Sweater" [ref=e403] [cursor=pointer]:
+                - /url: /products/alpaca-blend-cropped-cardigan-sweater#judgeme_product_reviews
+                - img "Alpaca Blend Cropped Cardigan Sweater" [ref=e404]
+            - generic [ref=e405]:
+              - generic [ref=e406]:
+                - img "5 stars" [ref=e407]:
+                  - generic [ref=e408]: 
+                  - generic [ref=e409]: 
+                  - generic [ref=e410]: 
+                  - generic [ref=e411]: 
+                  - generic [ref=e412]: 
+                - generic [ref=e413]:
+                  - generic [ref=e414]: good
+                  - paragraph [ref=e416]: "Fabric material: Soft and holds its shape well, loose design, just my style, very versatile~"
+              - generic [ref=e418]: AnXiuyuan
+              - link "Retro old money style suit for women loose versatile suit" [ref=e419] [cursor=pointer]:
+                - /url: /products/retro-old-money-style-suit-jacket-for-women-loose-versatile-suit#judgeme_product_reviews
+                - img "Retro old money style suit for women loose versatile suit" [ref=e420]
+            - generic [ref=e421]:
+              - generic [ref=e422]:
+                - img "5 stars" [ref=e423]:
+                  - generic [ref=e424]: 
+                  - generic [ref=e425]: 
+                  - generic [ref=e426]: 
+                  - generic [ref=e427]: 
+                  - generic [ref=e428]: 
+                - generic [ref=e429]:
+                  - generic [ref=e430]: Love it.
+                  - paragraph [ref=e432]: This cardigan fits perfectly and is very comfortable to wear.
+              - generic [ref=e434]: BrailovskaInna
+              - link "SELFWHO Angora rabbit hair and wool blend gray V-neck knitted cardigan" [ref=e435] [cursor=pointer]:
+                - /url: /products/selfwho-angora-rabbit-hair-and-wool-blend-gray-v-neck-knitted-cardigan#judgeme_product_reviews
+                - img "SELFWHO Angora rabbit hair and wool blend gray V-neck knitted cardigan" [ref=e436]
+            - generic [ref=e437]:
+              - generic [ref=e438]:
+                - img "5 stars" [ref=e439]:
+                  - generic [ref=e440]: 
+                  - generic [ref=e441]: 
+                  - generic [ref=e442]: 
+                  - generic [ref=e443]: 
+                  - generic [ref=e444]: 
+                - generic [ref=e445]:
+                  - generic [ref=e446]: good
+                  - paragraph [ref=e448]: The cut is great, it feels really comfortable, it's a versatile style, and it makes my skin look brighter.
+              - generic [ref=e450]: AnXiuyuan
+              - link "Pink Alpaca Blend Sweater Knit Top" [ref=e451] [cursor=pointer]:
+                - /url: /products/new-style-loose-style-alpaca-wool-blend-pink-sweater-knitted-top#judgeme_product_reviews
+                - img "Pink Alpaca Blend Sweater Knit Top" [ref=e452]
+            - generic [ref=e453]:
+              - generic [ref=e454]:
+                - img "5 stars" [ref=e455]:
+                  - generic [ref=e456]: 
+                  - generic [ref=e457]: 
+                  - generic [ref=e458]: 
+                  - generic [ref=e459]: 
+                  - generic [ref=e460]: 
+                - generic [ref=e461]:
+                  - generic [ref=e462]: Love it.
+                  - paragraph [ref=e464]: This garment is designed to be form-fitting and slimming, and it's suitable for wearing alone or layering with a jacket.
+              - generic [ref=e466]: CainAlex
+              - link "SELFWHO Merino Wool Half Turtleneck Sweater" [ref=e467] [cursor=pointer]:
+                - /url: /products/selfwho-merino-wool-half-turtleneck-sweater#judgeme_product_reviews
+                - img "SELFWHO Merino Wool Half Turtleneck Sweater" [ref=e468]
+            - generic [ref=e469]:
+              - generic [ref=e470]:
+                - img "5 stars" [ref=e471]:
+                  - generic [ref=e472]: 
+                  - generic [ref=e473]: 
+                  - generic [ref=e474]: 
+                  - generic [ref=e475]: 
+                  - generic [ref=e476]: 
+                - generic [ref=e477]:
+                  - generic [ref=e478]: Excellent!
+                  - paragraph [ref=e480]: Excellent!
+              - generic [ref=e482]: Anonymous
+              - link "Striped knitted long sleeve top" [ref=e483] [cursor=pointer]:
+                - /url: /products/striped-knitted-long-sleeve-top#judgeme_product_reviews
+                - img "Striped knitted long sleeve top" [ref=e484]
+            - generic [ref=e485]:
+              - generic [ref=e486]:
+                - img "5 stars" [ref=e487]:
+                  - generic [ref=e488]: 
+                  - generic [ref=e489]: 
+                  - generic [ref=e490]: 
+                  - generic [ref=e491]: 
+                  - generic [ref=e492]: 
+                - generic [ref=e493]:
+                  - generic [ref=e494]: Like it.
+                  - paragraph [ref=e496]: This sweater is very nice; the green color is versatile and easy to wear.
+              - generic [ref=e498]: liSerena
+              - link "SELFWHO Wool Blend Knitted Woolen Coat" [ref=e499] [cursor=pointer]:
+                - /url: /products/selfwho-wool-blend-knitted-woolen-coat#judgeme_product_reviews
+                - img "SELFWHO Wool Blend Knitted Woolen Coat" [ref=e500]
+        - group [ref=e505]:
+          - button "No customs fees" [ref=e506] [cursor=pointer]:
+            - generic [ref=e507]:
+              - img [ref=e509]
+              - heading "No customs fees" [level=2] [ref=e512]
+            - img [ref=e513]
+        - group [ref=e516]:
+          - button "Detail" [ref=e517] [cursor=pointer]:
+            - generic [ref=e518]:
+              - img [ref=e520]
+              - heading "Detail" [level=2] [ref=e522]
+            - img [ref=e523]
+        - group [ref=e526]:
+          - button "Shipping" [ref=e527] [cursor=pointer]:
+            - generic [ref=e528]:
+              - img [ref=e530]
+              - heading "Shipping" [level=2] [ref=e532]
+            - img [ref=e533]
+        - paragraph [ref=e536]:
+          - strong [ref=e537]: "Design Description:"
+          - text: A slightly loose fit creates a slimming effect without feeling tight. The contrasting blue and white and white and black stripes create a classic and enduring look, exuding a stylish elegance in its simplicity. Double contrasting cuffs break the monotony, while the elongated cuffs and asymmetrical design visually elongate the arm and add a sense of layering. In the slightly cool early spring weather, this top is a warm and stylish choice whether worn alone or as a base layer.
+        - group [ref=e539]:
+          - button "Share" [ref=e540] [cursor=pointer]:
+            - img [ref=e542]
+            - text: Share
+    - generic [ref=e551]:
+      - generic [ref=e552]:
+        - heading "Customer Reviews" [level=2] [ref=e553]
+        - generic [ref=e554]:
+          - generic [ref=e556]:
+            - img "Average rating is 4.86 stars" [ref=e557]:
+              - generic [ref=e558]: 
+              - generic [ref=e559]: 
+              - generic [ref=e560]: 
+              - generic [ref=e561]: 
+              - generic [ref=e562]: 
+              - text: 4.86 out of 5
+            - generic [ref=e563]:
+              - text: Based on 21 reviews
+              - img "Verified Checkmark" [ref=e564]
+          - generic [ref=e565]:
+            - generic [ref=e566] [cursor=pointer]:
+              - button "95% (20) reviews with 5 star rating" [ref=e567]:
+                - generic [ref=e568]: 
+                - generic [ref=e569]: 
+                - generic [ref=e570]: 
+                - generic [ref=e571]: 
+                - generic [ref=e572]: 
+              - generic [ref=e575]: "20"
+            - generic:
+              - button "0% (0) reviews with 4 star rating":
+                - generic: 
+                - generic: 
+                - generic: 
+                - generic: 
+                - generic: 
+              - generic: "0"
+            - generic:
+              - button "0% (0) reviews with 3 star rating":
+                - generic: 
+                - generic: 
+                - generic: 
+                - generic: 
+                - generic: 
+              - generic: "0"
+            - generic [ref=e576] [cursor=pointer]:
+              - button "5% (1) reviews with 2 star rating" [ref=e577]:
+                - generic [ref=e578]: 
+                - generic [ref=e579]: 
+                - generic [ref=e580]: 
+                - generic [ref=e581]: 
+                - generic [ref=e582]: 
+              - generic [ref=e585]: "1"
+            - generic:
+              - button "0% (0) reviews with 1 star rating":
+                - generic: 
+                - generic: 
+                - generic: 
+                - generic: 
+                - generic: 
+              - generic: "0"
+        - generic [ref=e589]:
+          - generic [ref=e590]:
+            - generic "Diamond Authentic Shop. 100% of published reviews are verified reviews" [ref=e591]:
+              - link "Judge.me Diamond Authentic Shop medal 100.0" [ref=e592] [cursor=pointer]:
+                - /url: https://app.judge.me/reviews/medals
+                - img "Judge.me Diamond Authentic Shop medal" [ref=e594]
+                - generic [ref=e595]: "100.0"
+            - generic "Gold Transparent Shop. Published at least 95% of verified reviews received in total" [ref=e596]:
+              - link "Judge.me Gold Transparent Shop medal 95.0" [ref=e597] [cursor=pointer]:
+                - /url: https://app.judge.me/reviews/medals
+                - img "Judge.me Gold Transparent Shop medal" [ref=e599]
+                - generic [ref=e600]: "95.0"
+          - generic [ref=e601]:
+            - link "Verified" [ref=e602] [cursor=pointer]:
+              - /url: https://app.judge.me/reviews/medals
+            - img [ref=e603]
+      - generic [ref=e607]:
+        - combobox "Sort dropdown" [ref=e608] [cursor=pointer]:
+          - option "Most Recent" [selected]
+          - option "Highest Rating"
+          - option "Lowest Rating"
+          - option "Only Pictures"
+          - option "Pictures First"
+          - option "Videos First"
+          - option "Most Helpful"
+        - generic [ref=e609]: 
+      - generic [ref=e610]:
+        - generic [ref=e611]:
+          - generic [ref=e612]:
+            - generic [ref=e613]:
+              - generic [ref=e614]:
+                - img "5 star review" [ref=e615]:
+                  - generic [ref=e616]: 
+                  - generic [ref=e617]: 
+                  - generic [ref=e618]: 
+                  - generic [ref=e619]: 
+                  - generic [ref=e620]: 
+                - generic [ref=e621]: 11/07/2025
+              - generic [ref=e622]:
+                - generic [ref=e623]: 
+                - generic [ref=e624]:  
+                - generic [ref=e625]:
+                  - text: Anonymous
+                  - generic [ref=e627]: Verified
+            - generic [ref=e629]:
+              - generic [ref=e630]: Excellent!
+              - paragraph [ref=e632]: Excellent!
+          - generic [ref=e633]:
+            - generic [ref=e634]:
+              - generic [ref=e635]:
+                - img "5 star review" [ref=e636]:
+                  - generic [ref=e637]: 
+                  - generic [ref=e638]: 
+                  - generic [ref=e639]: 
+                  - generic [ref=e640]: 
+                  - generic [ref=e641]: 
+                - generic [ref=e642]: 10/14/2025
+              - generic [ref=e643]:
+                - generic [ref=e644]: 
+                - generic [ref=e645]:  
+                - generic [ref=e646]:
+                  - text: Charlene
+                  - img "Verified by Shop" [ref=e648]
+                  - text: Verified
+            - paragraph [ref=e652]: Unique top and quality
+          - generic [ref=e653]:
+            - generic [ref=e654]:
+              - generic [ref=e655]:
+                - img "5 star review" [ref=e656]:
+                  - generic [ref=e657]: 
+                  - generic [ref=e658]: 
+                  - generic [ref=e659]: 
+                  - generic [ref=e660]: 
+                  - generic [ref=e661]: 
+                - generic [ref=e662]: 03/18/2026
+              - generic [ref=e663]:
+                - generic [ref=e664]:  
+                - generic [ref=e665]:
+                  - text: Yuliia Karnaukh
+                  - generic [ref=e667]: Verified
+            - generic [ref=e669]:
+              - generic [ref=e670]: 👍🏻
+              - paragraph [ref=e672]: 👍🏻
+          - generic [ref=e673]:
+            - generic [ref=e674]:
+              - generic [ref=e675]:
+                - img "5 star review" [ref=e676]:
+                  - generic [ref=e677]: 
+                  - generic [ref=e678]: 
+                  - generic [ref=e679]: 
+                  - generic [ref=e680]: 
+                  - generic [ref=e681]: 
+                - generic [ref=e682]: 03/17/2026
+              - generic [ref=e683]:
+                - generic [ref=e684]:  
+                - generic [ref=e685]:
+                  - text: O.K
+                  - generic [ref=e687]: Verified
+            - generic [ref=e689]:
+              - generic [ref=e690]: Trage große M
+              - paragraph [ref=e692]: Trage große M , habe große L gekauft. Passt sehr gut. Qualität sehr gut.
+              - link "Link to user picture 1" [ref=e694] [cursor=pointer]:
+                - /url: https://judgeme.imgix.net/selfwho/1773766924__1773766921139-img_2329__original.jpeg?auto=format&w=1024
+          - generic [ref=e695]:
+            - generic [ref=e696]:
+              - generic [ref=e697]:
+                - img "5 star review" [ref=e698]:
+                  - generic [ref=e699]: 
+                  - generic [ref=e700]: 
+                  - generic [ref=e701]: 
+                  - generic [ref=e702]: 
+                  - generic [ref=e703]: 
+                - generic [ref=e704]: 03/17/2026
+              - generic [ref=e705]:
+                - generic [ref=e706]:  
+                - generic [ref=e707]:
+                  - text: Anonymous
+                  - generic [ref=e709]: Verified
+            - generic [ref=e711]:
+              - generic [ref=e712]: Thank you
+              - paragraph [ref=e714]: Thank you, I liked it. Good quality, looks stylish. I wear a size S, ordered a size M, and it fits well.
+        - generic [ref=e715]:
+          - button "Page 1": "1"
+          - button "Page 2" [ref=e716] [cursor=pointer]: "2"
+          - button "Page 3" [ref=e717] [cursor=pointer]: "3"
+          - button "Page 2" [ref=e718] [cursor=pointer]: 
+          - button "Page 5" [ref=e719] [cursor=pointer]: 
+  - contentinfo [ref=e724]:
+    - generic [ref=e725]:
+      - generic [ref=e726]:
+        - generic [ref=e727]:
+          - heading "CUSTOMER CARE" [level=2] [ref=e728]:
+            - strong [ref=e729]: CUSTOMER CARE
+          - list [ref=e730]:
+            - listitem [ref=e731]:
+              - link "Contact us" [ref=e732] [cursor=pointer]:
+                - /url: /pages/contact
+            - listitem [ref=e733]:
+              - link "Return&Exchange" [ref=e734] [cursor=pointer]:
+                - /url: /policies/refund-policy
+            - listitem [ref=e735]:
+              - link "FAQs" [ref=e736] [cursor=pointer]:
+                - /url: /pages/faqs
+            - listitem [ref=e737]:
+              - link "VIP Program" [ref=e738] [cursor=pointer]:
+                - /url: /pages/vip-program
+            - listitem [ref=e739]:
+              - link "Others" [ref=e740] [cursor=pointer]:
+                - /url: "#"
+        - generic [ref=e741]:
+          - heading "INFO" [level=2] [ref=e742]:
+            - strong [ref=e743]: INFO
+          - list [ref=e744]:
+            - listitem [ref=e745]:
+              - link "Privacy Policy" [ref=e746] [cursor=pointer]:
+                - /url: /policies/privacy-policy
+            - listitem [ref=e747]:
+              - link "Refund Policy" [ref=e748] [cursor=pointer]:
+                - /url: /policies/refund-policy
+            - listitem [ref=e749]:
+              - link "Shipping Policy" [ref=e750] [cursor=pointer]:
+                - /url: /policies/shipping-policy
+            - listitem [ref=e751]:
+              - link "Terms of Service" [ref=e752] [cursor=pointer]:
+                - /url: /policies/terms-of-service
+        - generic [ref=e756]:
+          - heading "ABOUT SELFWHO" [level=2] [ref=e757]:
+            - strong [ref=e758]: ABOUT SELFWHO
+          - paragraph [ref=e760]: SELFWHO* integrates street culture into high-end ready-to-wear, with the design concept of "ultimate items, ultimate matching, ultimate series", silhouette, deconstruction, and artistic patterns as the design direction, fixed product types are iteratively upgraded, practical creativity is pursued, clothes are used as a carrier, new lifestyles are constantly explored, independent thinking is advocated, people dare to be themselves instead of blindly following trends.
+      - generic [ref=e761]:
+        - generic [ref=e762]:
+          - heading "SIGN UP AND SAVE" [level=2] [ref=e763]:
+            - strong [ref=e764]: SIGN UP AND SAVE
+          - generic [ref=e767]:
+            - textbox "Email" [ref=e768]
+            - generic: Email
+            - button "Subscribe" [ref=e769] [cursor=pointer]:
+              - img [ref=e771]
+        - list [ref=e773]:
+          - listitem [ref=e774]:
+            - link "Facebook" [ref=e775] [cursor=pointer]:
+              - /url: https://www.facebook.com/profile.php?id=61583586423854
+              - img [ref=e777]
+              - generic [ref=e779]: Facebook
+          - listitem [ref=e780]:
+            - link "Instagram" [ref=e781] [cursor=pointer]:
+              - /url: https://www.instagram.com/selfwhoofficial/shopify
+              - img [ref=e783]
+              - generic [ref=e785]: Instagram
+          - listitem [ref=e786]:
+            - link "YouTube" [ref=e787] [cursor=pointer]:
+              - /url: https://www.youtube.com/@selfwho622/featured/shopify
+              - img [ref=e789]
+              - generic [ref=e791]: YouTube
+          - listitem [ref=e792]:
+            - link "TikTok" [ref=e793] [cursor=pointer]:
+              - /url: https://www.tiktok.com/@selfwho_official
+              - img [ref=e795]
+              - generic [ref=e797]: TikTok
+          - listitem [ref=e798]:
+            - link "X (Twitter)" [ref=e799] [cursor=pointer]:
+              - /url: .
+              - img [ref=e801]
+              - generic [ref=e803]: X (Twitter)
+          - listitem [ref=e804]:
+            - link "Pinterest" [ref=e805] [cursor=pointer]:
+              - /url: https://www.pinterest.com/selfwho/_created/
+              - img [ref=e807]
+              - generic [ref=e809]: Pinterest
+    - generic [ref=e812]:
+      - generic [ref=e813]:
+        - text: © 2026,
+        - link "SELFWHO" [ref=e814] [cursor=pointer]:
+          - /url: /
+      - link "All Rights Reserved." [ref=e816] [cursor=pointer]:
+        - /url: https://www.shopify.com?utm_campaign=poweredby&utm_medium=shopify&utm_source=onlinestore
+      - list [ref=e817]:
+        - listitem [ref=e818]:
+          - text: ·
+          - link "Privacy policy" [ref=e820] [cursor=pointer]:
+            - /url: /policies/privacy-policy
+        - listitem [ref=e821]:
+          - text: ·
+          - link "Refund policy" [ref=e823] [cursor=pointer]:
+            - /url: /policies/refund-policy
+        - listitem [ref=e824]:
+          - text: ·
+          - link "Terms of service" [ref=e826] [cursor=pointer]:
+            - /url: /policies/terms-of-service
+        - listitem [ref=e827]:
+          - text: ·
+          - link "Shipping policy" [ref=e829] [cursor=pointer]:
+            - /url: /policies/shipping-policy
+        - listitem [ref=e830]:
+          - text: ·
+          - link "Contact information" [ref=e832] [cursor=pointer]:
+            - /url: /policies/contact-information
+  - generic "Open WhatsApp chat" [ref=e833]:
+    - link "Send a message via WhatsApp" [ref=e834] [cursor=pointer]:
+      - /url: https://wa.me/+852085259828124?text=
+      - img [ref=e836]
+  - generic "Shopify online store chat" [ref=e842]:
+    - button "Chat 1" [ref=e844] [cursor=pointer]:
+      - img [ref=e845]
+      - generic [ref=e847]: Chat
+      - generic [ref=e848]: "1"
+  - dialog [ref=e849]:
+    - dialog "Extra 12% off" [ref=e851]:
+      - generic [ref=e853]:
+        - generic [ref=e854]:
+          - heading "Extra 12% off" [level=2] [ref=e855]
+          - paragraph [ref=e857]: Be in the know for the latest trends,exclusive deals and more.
+        - generic [ref=e858]:
+          - generic [ref=e860]:
+            - generic [ref=e861]:
+              - button "Claim with Shop" [ref=e862] [cursor=pointer]:
+                - generic [ref=e863]:
+                  - text: Claim with
+                  - img "Shop" [ref=e864]
+              - generic:
+                - img
+            - generic [ref=e868]: or
+          - generic [ref=e870]:
+            - textbox "Email" [ref=e871]:
+              - /placeholder: ""
+            - generic: Email
+          - button "ACTIVATE EXTRA 12%" [ref=e872] [cursor=pointer]
+        - paragraph [ref=e874]: By entering your email, you agree to Privacy Policy.
+      - button "Close modal" [ref=e876] [cursor=pointer]:
+        - img [ref=e877]
+  - dialog "Striped knitted long sleeve top" [ref=e879]:
+    - generic [ref=e880]:
+      - heading "Striped knitted long sleeve top" [level=2] [ref=e881]
+      - button "Close" [ref=e882] [cursor=pointer]:
+        - img [ref=e883]
+    - paragraph [ref=e885]: "Color: Dark blue, Size: S"
+    - list [ref=e886]:
+      - listitem [ref=e887]:
+        - heading "中国仓库1" [level=3] [ref=e888]
+        - paragraph [ref=e889]:
+          - img [ref=e891]
+          - text: Pickup available, usually ready in 24 hours
+        - generic [ref=e893]:
+          - paragraph [ref=e894]:
+            - text: 广州市白云区聚源街50号欣凯科创园C2栋509 广州
+            - text: 510000 Guangdong
+            - text: China
+          - paragraph [ref=e895]: "+8615915843115"

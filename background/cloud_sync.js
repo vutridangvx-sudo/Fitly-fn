@@ -9,7 +9,7 @@
  * - [Fix 5] Unified token retrieval via getAuthToken() for both sync directions
  */
 
-import { getAuthToken } from './auth_state_manager.js';
+import { getAuthToken, forceRefreshToken } from './auth_state_manager.js';
 import { FEATURES, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { log } from './debug_logger.js';
 
@@ -165,7 +165,11 @@ export function startAutoSync() {
     if (syncInterval) return;
 
     syncInterval = setInterval(async () => {
-        const token = await getAuthToken();
+        // FIX (LOW #14): Use forceRefreshToken to ensure token is valid before syncing.
+        // getAuthToken() returns an expired token without refreshing, which would cause
+        // syncToCloud to fail silently with a 401. forceRefreshToken checks TTL internally
+        // and only refreshes if needed (TTL < 15 min).
+        const token = await forceRefreshToken();
         if (token) {
             await syncToCloud();
         }

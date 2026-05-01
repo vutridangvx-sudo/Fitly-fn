@@ -10,6 +10,7 @@
  */
 
 export type TryOnMode = 'copy_outfit' | 'style_items'
+export type HeadwearMode = 'preserve_original' | 'replace_reference'
 
 export interface ClothingItem {
   category: string
@@ -18,9 +19,13 @@ export interface ClothingItem {
   image_type?: string
   color?: string
   material?: string
+  pattern?: string
+  fit_intent?: 'fitted' | 'regular' | 'relaxed' | 'oversized'
+  silhouette_notes?: string
   is_primary?: boolean
   sub_category?: string
   transfer_mode?: 'full_outfit' | 'single_item' | 'overlay'
+  headwear_mode?: HeadwearMode
 }
 
 export interface PromptBuilderInput {
@@ -51,33 +56,257 @@ function withQualitySuffix(quality: string): string {
     : 'Photorealistic quality, clean edges, natural appearance.'
 }
 
+function shouldReplaceExistingHeadwear(items: ClothingItem[] | ClothingItem | undefined): boolean {
+  if (!items) {
+    return false
+  }
+
+  const normalizedItems = Array.isArray(items) ? items : [items]
+  return normalizedItems.some(item => item?.headwear_mode === 'replace_reference')
+}
+
+function buildHeadwearIdentityRule(allowHeadwearReplacement: boolean, subjectLabel: string): string {
+  if (!allowHeadwearReplacement) {
+    return `- If the ${subjectLabel} wears a hardhat, helmet, glasses, or safety gear, preserve it exactly`
+  }
+
+  return `- HEADWEAR REPLACEMENT MODE: if the reference outfit clearly includes headwear (ghutra, keffiyeh, shemagh, turban, hood, headscarf, hat, cap, or similar), replace the ${subjectLabel}'s existing hardhat/helmet/hat with that reference headwear while keeping the face below the eyebrows identical`
+}
+
+function buildHeadwearReplacementBlock(allowHeadwearReplacement: boolean, subjectLabel: string): string {
+  if (!allowHeadwearReplacement) {
+    return ''
+  }
+
+  return `
+HEADWEAR REPLACEMENT (EXPLICIT USER CHOICE):
+   - Treat the reference headwear as a required part of the requested outfit, not as an optional accessory.
+   - Remove any existing hardhat, helmet, hat, or safety headwear from the ${subjectLabel} when applying the outfit.
+   - Transfer ONLY the reference headwear design, wrap, drape, and silhouette. Never copy the reference model's face, hairline, or head shape.
+   - The face region from eyebrows to chin MUST remain identical to the ${subjectLabel}.
+   - The replacement headwear must sit naturally on top of the head and must NOT change eye shape, eyebrow position, nose, jawline, ethnicity, or head-to-body ratio.
+   - If the reference image does NOT clearly include headwear, keep the ${subjectLabel}'s original headwear instead of inventing one.`.trimEnd()
+}
+
+function buildEyeAnchoringBlock(subjectLabel: string, allowHeadwearReplacement: boolean): string {
+  const normalizedSubject = normalizeMetadataText(subjectLabel) || 'original person'
+  const headwearConstraint = allowHeadwearReplacement
+    ? `- If replacement headwear is requested, its lower edge must stay above the eyebrows and must NEVER reshape any feature below the eyebrows.`
+    : `- If the ${normalizedSubject} wears headwear, glasses, or safety gear, those items must sit naturally above/around the face and must NEVER reshape any feature below the eyebrows.`
+
+  return `
+EYE / FACE ANCHORING (MOST CRITICAL):
+   - Freeze the entire region from eyebrows to cheekbones as an identity-locked zone copied from the ${normalizedSubject}
+   - Preserve EXACT eye shape, eyelid crease depth, iris color, pupil size, inter-pupil distance, eyebrow position, eyebrow-to-eye spacing, and under-eye texture from the ${normalizedSubject}
+   - Do NOT enlarge, shrink, round, narrow, sharpen, beautify, or smooth the eyes or under-eye area
+   ${headwearConstraint}
+   - If the eye region does not match the ${normalizedSubject} exactly, redo the image before final output`.trimEnd()
+}
+
 function normalizeLabel(item: ClothingItem): string {
   return item.name || item.sub_category || item.category || 'Item'
+}
+
+function resolveAccessorySubCategory(item: ClothingItem): string | null {
+  const explicit = normalizeMetadataText(item.sub_category)?.toLowerCase()
+  if (explicit) {
+    return explicit
+  }
+
+  const fingerprint = normalizeLabel(item).toLowerCase()
+
+  if (/glasses|sunglass|eyewear|goggle|kinh/.test(fingerprint)) return 'eyewear'
+  if (/watch|dong ho/.test(fingerprint)) return 'watch'
+  if (/hat|cap|beanie|bucket|mu/.test(fingerprint)) return 'hat'
+  if (/bag|handbag|purse|tote|crossbody|backpack|clutch|tui/.test(fingerprint)) return 'bag'
+  if (/belt|that lung/.test(fingerprint)) return 'belt'
+  if (/scarf|shawl|khan/.test(fingerprint)) return 'scarf'
+  if (/jewelry|jewellery|necklace|bracelet|earring|ring|brooch|chain|vong|nhan|bong tai|day chuyen/.test(fingerprint)) return 'jewelry'
+
+  return null
 }
 
 function placementHint(item: ClothingItem): string {
   const itemType = normalizeLabel(item).toLowerCase()
   const category = (item.category || '').toLowerCase()
+  const accessorySubCategory = resolveAccessorySubCategory(item)
 
   if (/giay|shoe|sneaker|boot|heel|sandal/i.test(itemType) || category === 'shoes') {
     return 'MUST BE WORN ON THE FEET - not beside or floating'
   }
   if (/ao|shirt|top|jacket|blouse|sweater|hoodie|tee|polo/i.test(itemType) || category === 'top') {
-    return 'replace current top clothing'
+    return 'replace current top clothing; NEVER paste it over an existing dress bodice, neckline, straps, or sleeves'
   }
   if (/quan|pant|short|jean|skirt|trouser/i.test(itemType) || category === 'bottom') {
-    return 'replace current bottom clothing'
+    return 'replace current bottom clothing; NEVER leave the old dress skirt, pant legs, or lower one-piece shell showing through'
   }
   if (/vay|dress|gown|jumpsuit/i.test(itemType) || category === 'dress') {
-    return 'replace both current top and bottom clothing'
+    return 'replace both current top and bottom clothing as one continuous garment with zero old layers visible'
   }
   if (/coat|outerwear|cardigan|blazer/i.test(itemType) || category === 'outerwear') {
     return 'wear as the outer layer over the applied outfit'
   }
   if (/hat|bag|belt|watch|scarf|jewelry|accessor/i.test(itemType) || category === 'accessories' || category === 'accessory') {
-    return 'wear properly as an accessory in the correct body position'
+    switch (accessorySubCategory) {
+      case 'eyewear':
+        return 'wear on the face with the bridge centered on the nose and temples aligned to the ears'
+      case 'watch':
+        return 'wear on the wrist with realistic scale and natural sleeve interaction'
+      case 'hat':
+        return 'wear on top of the head matching head tilt and hairline'
+      case 'bag':
+        return 'wear as a carried bag in the correct position: shoulder, crossbody, hand, or back depending on the design'
+      case 'belt':
+        return 'wear at the natural waistline threaded through the waistband if loops are visible'
+      case 'scarf':
+        return 'drape naturally around the neck or shoulders with gravity-correct folds'
+      case 'jewelry':
+        return 'place precisely on the correct body part such as neck, ear, finger, or wrist with small-scale realism'
+      default:
+        return 'wear properly as an accessory in the correct body position'
+    }
   }
   return 'wear on body'
+}
+
+function normalizeMetadataText(value?: string): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const normalized = value.replace(/\s+/g, ' ').trim()
+  return normalized.length > 0 ? normalized : null
+}
+
+function normalizeFitIntent(value?: ClothingItem['fit_intent'] | string): ClothingItem['fit_intent'] | null {
+  const normalized = normalizeMetadataText(value)?.toLowerCase()
+  if (!normalized) {
+    return null
+  }
+
+  if (['fitted', 'slim', 'tailored', 'body-hugging'].includes(normalized)) {
+    return 'fitted'
+  }
+  if (['regular', 'classic', 'standard'].includes(normalized)) {
+    return 'regular'
+  }
+  if (['relaxed', 'loose', 'flowy', 'boxy'].includes(normalized)) {
+    return 'relaxed'
+  }
+  if (['oversized', 'baggy', 'drop-shoulder'].includes(normalized)) {
+    return 'oversized'
+  }
+
+  return null
+}
+
+function buildMetadataInstruction(item: ClothingItem): string {
+  const metadataDetails = [
+    normalizeMetadataText(item.color) ? `Dominant color: ${normalizeMetadataText(item.color)}.` : null,
+    normalizeMetadataText(item.material) ? `Material: ${normalizeMetadataText(item.material)}.` : null,
+    normalizeMetadataText(item.pattern) ? `Pattern: ${normalizeMetadataText(item.pattern)}.` : null,
+    normalizeFitIntent(item.fit_intent) ? `Fit intention: ${normalizeFitIntent(item.fit_intent)}.` : null,
+    normalizeMetadataText(item.silhouette_notes) ? `Silhouette notes: ${normalizeMetadataText(item.silhouette_notes)}.` : null,
+  ].filter(Boolean)
+
+  const baseInstruction = 'Use EXACT color/material/pattern/fit from this image.'
+  return metadataDetails.length > 0
+    ? `${baseInstruction} ${metadataDetails.join(' ')}`
+    : baseInstruction
+}
+
+function buildClothingDetailBlock(items: ClothingItem[]): string {
+  const lines = items.map((item, index) => {
+    const metadata = [
+      normalizeMetadataText(item.color) ? `color=${normalizeMetadataText(item.color)}` : null,
+      normalizeMetadataText(item.material) ? `material=${normalizeMetadataText(item.material)}` : null,
+      normalizeMetadataText(item.pattern) ? `pattern=${normalizeMetadataText(item.pattern)}` : null,
+      normalizeFitIntent(item.fit_intent) ? `fit=${normalizeFitIntent(item.fit_intent)}` : null,
+      normalizeMetadataText(item.silhouette_notes) ? `notes=${normalizeMetadataText(item.silhouette_notes)}` : null,
+    ].filter(Boolean)
+
+    return `${index + 1}. ${normalizeLabel(item)}${metadata.length > 0 ? ` [${metadata.join(', ')}]` : ''}`
+  })
+
+  return lines.join('\n')
+}
+
+function buildOutfitReferenceNotes(item?: ClothingItem): string {
+  if (!item) {
+    return ''
+  }
+
+  const details = [
+    normalizeFitIntent(item.fit_intent)
+      ? `Outfit reference contains a ${normalizeFitIntent(item.fit_intent)} silhouette.`
+      : null,
+    normalizeMetadataText(item.color) ? `Reference color anchor: ${normalizeMetadataText(item.color)}.` : null,
+    normalizeMetadataText(item.material) ? `Reference material anchor: ${normalizeMetadataText(item.material)}.` : null,
+    normalizeMetadataText(item.pattern) ? `Reference pattern anchor: ${normalizeMetadataText(item.pattern)}.` : null,
+    normalizeMetadataText(item.silhouette_notes)
+      ? `Reference silhouette notes: ${normalizeMetadataText(item.silhouette_notes)}.`
+      : null,
+    'Ignore model torso. Copy only garment cut, color, fabric, and layering.',
+  ].filter(Boolean)
+
+  return details.length > 0
+    ? `\nOUTFIT REFERENCE NOTES:\n- ${details.join('\n- ')}`
+    : ''
+}
+
+function buildOnePieceConversionRules(items: ClothingItem[]): string {
+  const normalizedCategories = new Set(
+    items
+      .map(item => normalizeMetadataText(item.category)?.toLowerCase())
+      .filter(Boolean) as string[],
+  )
+
+  const hasTop = normalizedCategories.has('top')
+  const hasBottom = normalizedCategories.has('bottom')
+  const hasDress = normalizedCategories.has('dress')
+  const hasOuterwear = normalizedCategories.has('outerwear')
+  const rules: string[] = []
+
+  if (hasTop && !hasBottom && !hasDress && !hasOuterwear) {
+    rules.push(`ONE-PIECE CONVERSION RULE (TOP ONLY):
+   - If the original person is wearing a dress, jumpsuit, romper, bodysuit, or any one-piece garment, you MUST split that old one-piece at the natural waist BEFORE applying the new top.
+   - Completely remove the old upper section: neckline, straps, sleeves, chest panels, wrap front, bodice seams, and shoulder coverage.
+   - Keep or reconstruct only a believable LOWER garment from the old lower half so the final result reads as "new top + separate skirt/pants", never as "new top pasted onto a dress".
+   - The waist transition must look natural and intentional, with correct occlusion and clean fabric boundaries.`)
+  }
+
+  if (hasBottom && !hasTop && !hasDress) {
+    rules.push(`ONE-PIECE CONVERSION RULE (BOTTOM ONLY):
+   - If the original person is wearing a dress, jumpsuit, romper, bodysuit, or any one-piece garment, you MUST split that old one-piece at the natural waist BEFORE applying the new bottom.
+   - Completely remove the old lower section: skirt body, pant legs, shorts portion, hemline, and any lower one-piece panels.
+   - Keep or reconstruct only a believable UPPER garment from the old upper half so the final result reads as "separate top + new bottom", never as a dress with pasted pants/skirt.
+   - The waistband area must look structurally real, with clean separation between top and bottom.`)
+  }
+
+  if (hasTop || hasBottom || hasDress) {
+    rules.push(`NO DOUBLE-LAYER / NO GHOST GARMENT RULE:
+   - After replacement, there must be ZERO leftover traces of the old garment in the replaced area.
+   - Forbidden artifacts: old straps under the new neckline, old sleeves under short sleeves, old wrap seams across the chest, old dress bodice under a new top, old pant legs under a skirt, or any half-visible shell of the previous outfit.
+   - If any old-garment trace remains visible, the edit is wrong and must be redone.`)
+  }
+
+  return rules.length > 0 ? `\n${rules.join('\n\n')}` : ''
+}
+
+function buildFramingLockRules(targetLabel: string, indent = '- '): string {
+  const normalizedTarget = normalizeMetadataText(targetLabel) || 'original photo'
+  const targetPhotoLabel = /photo$/i.test(normalizedTarget)
+    ? normalizedTarget
+    : `${normalizedTarget} photo`
+
+  return [
+    `${indent}Keep the EXACT same camera angle, camera distance, framing, crop, and perspective as the ${targetPhotoLabel}`,
+    `${indent}Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person`,
+    `${indent}Preserve the same visible body coverage and composition in frame`,
+    `${indent}If the ${targetPhotoLabel} is full-body or head-to-toe, the output MUST remain full-body/head-to-toe with head, legs, and feet visible`,
+    `${indent}Preserve headroom, footroom, margins, and body placement in the frame`,
+    `${indent}Do NOT turn a full-body shot into a waist-up, chest-up, or knee-up shot`,
+  ].join('\n')
 }
 
 export function sortClothingItemsForStyling(items: ClothingItem[]): ClothingItem[] {
@@ -95,36 +324,55 @@ export function resolveTryOnMode(
   requestedMode: string | undefined,
   clothingItems: ClothingItem[]
 ): TryOnMode {
-  if (requestedMode === 'copy_outfit' || requestedMode === 'style_items') {
-    return requestedMode
-  }
-
-  if (clothingItems.some(item => item.transfer_mode === 'full_outfit')) {
-    return 'copy_outfit'
+  if (requestedMode === 'style_items') {
+    return 'style_items'
   }
 
   if (clothingItems.length > 1) {
     return 'style_items'
   }
 
-  // Single-item extension flow now maps to "copy outfit" by requirement.
-  return 'copy_outfit'
+  const hasExplicitFullOutfit = clothingItems.some(item => item.transfer_mode === 'full_outfit')
+
+  if (requestedMode === 'copy_outfit') {
+    return 'copy_outfit'
+  }
+
+  if (hasExplicitFullOutfit) {
+    return 'copy_outfit'
+  }
+
+  // Default single-garment flows stay in style mode so on-model references do
+  // not accidentally copy pants, shoes, or carried props from the catalog shot.
+  return 'style_items'
 }
 
 export function pickPrimaryReferenceItem(items: ClothingItem[]): ClothingItem {
   return items.find(item => item.is_primary) || items[0]
 }
 
-export function buildDirectOutfitTransferPrompt(quality: string, systemPrompt: string): string {
+export function buildDirectOutfitTransferPrompt(
+  quality: string,
+  systemPrompt: string,
+  referenceItem?: ClothingItem,
+): string {
+  const allowHeadwearReplacement = shouldReplaceExistingHeadwear(referenceItem)
   const prompt = `OUTFIT TRANSFER - TWO-PHASE PROCESS
 
 === PHASE 1: STUDY AND MEMORIZE THE TARGET PERSON (HIGHEST PRIORITY) ===
 Look at the TARGET PERSON photo below FIRST. Memorize EVERYTHING about them:
 - Their EXACT face: every facial feature, expression, skin texture, skin tone
+- Their EXACT age group and developmental stage: child must stay child, teen must stay teen, adult must stay adult
 - Their EXACT body shape: height, weight, muscle tone, body fat, proportions. Do NOT idealize or change ANY body dimension
+- Their EXACT torso silhouette: chest/bust/pectoral size, projection, contour, spacing, ribcage width, waist curve, hip width
 - Their EXACT pose: standing angle, leg position, arm position, shoulder tilt, head tilt, spine curvature
 - Their EXACT background, lighting, and environment
 - Their EXACT hair: color, length, style, texture
+- Their EXACT camera distance, crop, headroom, footroom, and full-body composition
+- Preserve natural, non-idealized anatomy exactly as in the target person: flat chest, soft chest, asymmetric chest, narrow ribcage, fuller chest, or any other real torso trait
+- Do NOT standardize, athleticize, slim, tone, square, broaden, beautify, or fashion-model-ify the torso
+- Do NOT age-up, age-down, mature, infantilize, or turn the target into a generic fashion model
+${buildFramingLockRules('TARGET PERSON')}
 
 You MUST reproduce this person EXACTLY as they are. They are NOT changing their pose, body, or face. They are ONLY changing clothes.
 
@@ -135,7 +383,9 @@ From the MODEL PHOTO, extract ONLY the clothing design:
 - If the clothing is smooth/matte fabric, output MUST show smooth/matte fabric. If it's denim, output MUST show denim texture.
 - Do NOT substitute or approximate materials. A smooth navy jacket is NOT the same as a denim jacket.
 - Do NOT extract the model's body shape, height, muscularity, or pose
+- Do NOT extract the model's chest, bust, pectoral shape, torso taper, waist curve, or overall silhouette
 - The model photo is PURELY a clothing catalog reference. Ignore their body completely.
+${buildOutfitReferenceNotes(referenceItem)}
 
 === STRICT RULES ===
 1. POSE PRESERVATION (NON-NEGOTIABLE):
@@ -143,27 +393,49 @@ From the MODEL PHOTO, extract ONLY the clothing design:
    - NEVER change the standing angle, leg position, arm position, or body orientation
    - If target is leaning left, output MUST lean left. If target has arms crossed, output MUST have arms crossed
    - The camera angle and distance MUST match the TARGET PERSON's photo exactly
+${buildFramingLockRules('TARGET PERSON', '   - ')}
 
 2. BODY SHAPE PRESERVATION (NON-NEGOTIABLE):
    - Keep the TARGET PERSON's EXACT body proportions: same waist, same shoulders, same legs, same arms
+   - Preserve the TARGET PERSON's exact age-specific body scale and developmental proportions
    - HEAD-TO-BODY ratio must remain identical to the TARGET PERSON
    - Neck length/thickness, torso length, hand size, and stance width must remain identical to the TARGET PERSON
+   - Preserve chest / bust / pectoral size, projection, contour, spacing, and underbust line EXACTLY as the TARGET PERSON
+   - Preserve ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width EXACTLY as the TARGET PERSON
+   - For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust
+   - For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape
    - Do NOT make them taller, thinner, more muscular, or change ANY body dimension
+   - Do NOT make the torso look fitter, more athletic, more toned, more muscular, or more standardized than the TARGET PERSON
+   - Preserve natural non-idealized anatomy exactly as-is, including flat chest, soft chest, asymmetric chest, narrow ribcage, or fuller chest
+   - Do NOT feminize or masculinize the torso. Keep the TARGET PERSON's natural full-body silhouette unchanged
    - Do NOT blend the model's physique onto the target. The model's body is IRRELEVANT
    - Clothing must drape and fit according to the TARGET PERSON's real body, not the model's
+   - The garment must adapt to the original body. The original body must NEVER be reshaped to fit the garment
+   - EXISTING BULKY CLOTHING: if the target photo currently shows thick, boxy, or bulky clothes, mentally remove that bulk first and recover the true body proportions underneath before applying the new garment
 
 3. FACE PRESERVATION (NON-NEGOTIABLE):
    - The face MUST be 100% identical to the TARGET PERSON
    - Same expression, same skin texture, same complexion, same facial structure
-   - If the TARGET PERSON wears a hardhat, helmet, glasses, or safety gear, preserve it exactly
+   - Same apparent age group and facial maturity; if the target person is a child, the output must remain the same child
+   ${buildHeadwearIdentityRule(allowHeadwearReplacement, 'TARGET PERSON')}
+${buildEyeAnchoringBlock('TARGET PERSON', allowHeadwearReplacement)}
 
 4. CLOTHING APPLICATION:
    - Map the extracted clothing onto the TARGET PERSON's unchanged body
    - Adapt fit naturally to the target's actual proportions
+   - Keep the same upper-body and full-body silhouette from the TARGET PERSON photo, including chest / bust / pectoral volume
+   - FIT INTENTION: preserve the source garment's fitted / regular / relaxed / oversized silhouette exactly; do NOT normalize every garment into a generic flattering fit
+   - If the applied top is loose, oversized, boxy, draped, or thick, preserve the original chest volume underneath
+   - Loose fabric may hide the chest contour, but must NEVER imply a larger pectoral/bust mass than the target person
+   - Use shoulder slope, clavicle width, arm-to-torso spacing, ribcage width, and drape tension from the target person to infer any hidden torso volume
+   - Do NOT use the reference model's fitted torso as a substitute when the target torso is partially obscured by loose garments
    - Preserve EXACT colors, patterns, and FABRIC MATERIAL/TEXTURE from the model's outfit
    - A smooth polyester jacket MUST remain smooth polyester, NOT become denim or canvas
    - A cotton t-shirt MUST remain cotton, NOT become silk or satin
+   - For bottoms and dresses, match dominant hue and lightness exactly; do NOT shift cream to beige, beige to khaki, or white to warm ivory unless that shift is clearly visible in the source
+   - Separate garments must keep clean color boundaries with no top-bottom color bleed
    - Natural fabric draping matching target's body and pose
+${buildHeadwearReplacementBlock(allowHeadwearReplacement, 'TARGET PERSON')}
 
 5. MATERIAL ACCURACY (NON-NEGOTIABLE):
    - The fabric texture in the output MUST match the source clothing EXACTLY
@@ -181,6 +453,9 @@ export function buildTryOnPrompt(input: PromptBuilderInput): string {
   const { systemPrompt, quality } = input
   const clothingItems = sortClothingItemsForStyling(input.clothingItems)
   const clothingNames = clothingItems.map(item => normalizeLabel(item)).join(', ')
+  const clothingDetails = buildClothingDetailBlock(clothingItems)
+  const allowHeadwearReplacement = shouldReplaceExistingHeadwear(clothingItems)
+  const onePieceConversionRules = buildOnePieceConversionRules(clothingItems)
 
   const prompt = `VIRTUAL CLOTHING TRY-ON - STRICT ACCURACY REQUIRED
 
@@ -189,9 +464,26 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
 1. IDENTITY PRESERVATION (CRITICAL):
    - Keep the EXACT same face, hair, skin tone, body shape from the original photo
    - Keep the EXACT same pose and background
+   - Keep the EXACT same camera angle, camera distance, framing, crop, headroom, footroom, and perspective
+   - Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person
+   - Preserve the same visible body coverage and composition in frame
+   - If the original photo is full-body or head-to-toe, the output MUST remain full-body/head-to-toe with head, legs, and feet visible
+   - Do NOT turn a full-body shot into a waist-up, chest-up, or knee-up shot
+   - Preserve the EXACT same age group and developmental stage; if the original person is a child, the output must remain the same child
    - HEAD-TO-BODY ratio must remain identical to the original person
    - Shoulder width, neck length, torso length, arm length, and leg length must remain identical to the original person
-   - If the original person wears a hardhat, helmet, glasses, or safety gear, preserve it exactly
+   - Chest / bust / pectoral size, projection, contour, spacing, and underbust line must remain identical to the original person
+   - Ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width must remain identical to the original person
+   - For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust
+   - For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape
+   - Do NOT idealize, standardize, athleticize, slim, tone, broaden, square, or beautify the torso
+   - Preserve natural non-idealized anatomy exactly as in the original person, including flat chest, soft chest, asymmetric chest, narrow ribcage, or fuller chest
+   - The person must not become fitter, more muscular, more toned, or more fashion-model-like
+   - Do NOT age-up, age-down, mature, infantilize, or convert the person into a generic adult fashion model
+   - Do NOT feminize or masculinize the torso. Keep the original full-body silhouette unchanged
+   - The clothing reference person's chest / bust / torso silhouette is irrelevant and must NEVER be copied
+   ${buildHeadwearIdentityRule(allowHeadwearReplacement, 'original person')}
+${buildEyeAnchoringBlock('original person', allowHeadwearReplacement)}
 
 2. CLOTHING PLACEMENT (CRITICAL):
    - SHOES must be WORN ON THE FEET of the person, NOT floating or placed beside them
@@ -199,12 +491,15 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
    - BOTTOMS/PANTS must replace the current bottom the person is wearing
    - DRESSES must replace both current top and bottom clothing
    - OUTERWEAR must be worn naturally as the top layer
-   - ACCESSORIES must be worn properly on the correct body area
+   - ACCESSORIES must be worn properly on the correct body area such as face, head, neck, shoulder, waist, hand, or wrist
+${buildHeadwearReplacementBlock(allowHeadwearReplacement, 'original person')}
 
 3. COLOR & DESIGN ACCURACY (CRITICAL):
    - Each clothing item MUST have the EXACT SAME COLOR as shown in its reference image
    - Each clothing item MUST have the EXACT SAME PATTERN/DESIGN as its reference
    - Do NOT change or blend colors - use the EXACT colors from the clothing reference images
+   - For bottom/dress items, match dominant hue and lightness exactly; do NOT shift cream to beige, beige to khaki, or white to warm ivory unless that shift is visible in the source
+   - Separate garments must keep clean color boundaries; no color bleed between top and bottom
 
 4. FABRIC & MATERIAL ACCURACY (CRITICAL):
    - Each clothing item MUST preserve the EXACT SAME FABRIC MATERIAL/TEXTURE from its reference image
@@ -216,9 +511,20 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
 5. REALISM:
    - Natural fabric draping and shadows matching the actual material type
    - Proper perspective matching the body pose
+   - Garments must fit the original body without changing chest / bust / pectoral volume or torso silhouette
+   - FIT INTENTION: preserve oversized/relaxed/fitted silhouette exactly instead of normalizing every garment to a generic flattering fit
+   - EXISTING BULKY CLOTHING: mentally remove bulky current clothing, recover the true body proportions underneath, then apply the new garment
+   - If the applied top is loose, oversized, boxy, draped, or thick, preserve the original chest volume underneath
+   - Loose fabric may hide the chest contour, but must NEVER imply a larger pectoral/bust mass than the target person
+   - Use shoulder slope, clavicle width, arm-to-torso spacing, ribcage width, and drape tension from the target person to infer the hidden torso
+   - Do NOT use the reference model's fitted torso as a substitute when the target torso is partially obscured
    - Seamless integration - should look like a real photo
+${onePieceConversionRules}
 
 CLOTHING TO APPLY: ${clothingNames}
+
+ITEM DETAILS:
+${clothingDetails}
 
 OUTPUT: Generate ONE photorealistic image showing the person WEARING all specified items correctly with EXACT fabric materials preserved.
 ${withQualitySuffix(quality)}
@@ -266,13 +572,24 @@ export function buildStyleItemsContentParts(params: {
 
     parts.push({
       type: 'text',
-      text: `ITEM ${idx + 1}: "${label}" - ${placementHint(item)}. Use EXACT color from this image:`,
+      text: `ITEM ${idx + 1}: "${label}" - ${placementHint(item)}. ${buildMetadataInstruction(item)}`,
     })
     parts.push({
       type: 'image_url',
       image_url: { url: imageUrl },
     })
   })
+
+  parts.push(
+    {
+      type: 'text',
+      text: '=== ORIGINAL PERSON AGAIN (final identity anchor: keep this exact same person, age group, pose, and body proportions) ===',
+    },
+    {
+      type: 'image_url',
+      image_url: { url: params.bodyImageUrl },
+    },
+  )
 
   return parts
 }

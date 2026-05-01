@@ -17,91 +17,11 @@ function listenForMessages() {
             // khi user click hover button hoặc context menu khi sidebar đã mở sẵn
             case 'CAPTURE_IMAGE':
                 if (message.imageUrl) {
-                    (async () => {
-                        const originalUrl = message.originalUrl || message.imageUrl;
-                        const sourceUrl = message.sourceUrl || null;
-                        console.log('[Fitly][DEBUG-SIDEBAR] ====== CAPTURE_IMAGE received ======');
-                        console.log('[Fitly][DEBUG-SIDEBAR] imageUrl:', message.imageUrl?.substring(0, 100));
-                        console.log('[Fitly][DEBUG-SIDEBAR] originalUrl:', originalUrl?.substring(0, 100));
-                        console.log('[Fitly][DEBUG-SIDEBAR] sourceUrl:', sourceUrl?.substring(0, 80) || 'NULL');
-
-                        const displayUrl = await resolveDisplayImageUrl(message.imageUrl, sourceUrl);
-                        console.log('[Fitly][DEBUG-SIDEBAR] displayUrl result:', displayUrl?.substring(0, 80));
-                        console.log('[Fitly][DEBUG-SIDEBAR] displayUrl is data:?', displayUrl?.startsWith('data:'));
-
-                        // DEDUP GUARD: Tránh race condition với SHOW_PENDING_CLOTHING
-                        // Cả hai kênh (CAPTURE_IMAGE + SHOW_PENDING_CLOTHING) có thể deliver cùng image
-                        // Nếu item đã được select rồi → skip để không toggle → deselect nhầm
-                        const alreadySelected = state.selectedItems.some(i =>
-                            i.imageUrl === displayUrl
-                            || i.imageUrl === originalUrl
-                            || i._originalUrl === originalUrl
-                        );
-                        if (alreadySelected) {
-                            console.log('[Fitly][DEBUG-SIDEBAR] CAPTURE_IMAGE skipped - item already selected (dedup guard)');
-                            return;
-                        }
-
-                        // Track URL vừa capture để SHOW_PENDING_CLOTHING biết mà skip
-                        state._lastCapturedUrl = originalUrl;
-                        state._lastCapturedAt = Date.now();
-
-                        const captureId = `capture-${Date.now()}`;
-                        const captureName = getCategoryLabel(state.selectedCategory) || t('captured_item');
-                        const historyImageUrl = originalUrl.startsWith('blob:') ? displayUrl : originalUrl;
-                        console.log('[Fitly][DEBUG-SIDEBAR] ✅ Calling toggleClothingSelection with displayUrl');
-                        toggleClothingSelection({
-                            id: captureId,
-                            imageUrl: displayUrl,
-                            name: captureName,
-                            category: state.selectedCategory,
-                            sourceUrl: sourceUrl,
-                            originalUrl: originalUrl,
-                            _originalUrl: originalUrl
-                        });
-                        // Lưu vào recent clothing history để hiển thị lại sau này
-                        chrome.runtime.sendMessage({
-                            type: 'SAVE_RECENT_CLOTHING',
-                            data: {
-                                id: captureId,
-                                imageUrl: historyImageUrl,
-                                originalUrl: originalUrl,
-                                sourceUrl: sourceUrl,
-                                category: state.selectedCategory,
-                                name: captureName,
-                            }
-                        }).catch(() => { });
-                    })().catch((e) => {
-                        console.warn('[Fitly] CAPTURE_IMAGE handling failed:', e?.message || e);
-                    });
+                    _handleCaptureMessage(message, { saveToHistory: true, trackRecentCapture: false });
                 }
                 break;
             case 'IMAGE_SELECTED': {
-                (async () => {
-                    const originalUrl = message.originalUrl || message.imageUrl;
-                    const sourceUrl = message.sourceUrl || null;
-                    const displayUrl = await resolveDisplayImageUrl(message.imageUrl, sourceUrl);
-
-                    // Guard: chỉ thêm nếu chưa có trong selectedItems
-                    const alreadySelectedImg = state.selectedItems.some(i =>
-                        i.imageUrl === displayUrl
-                        || i.imageUrl === originalUrl
-                        || i._originalUrl === originalUrl
-                    );
-                    if (!alreadySelectedImg) {
-                        toggleClothingSelection({
-                            id: `capture-${Date.now()}`,
-                            imageUrl: displayUrl,
-                            name: getCategoryLabel(state.selectedCategory) || t('captured_item'),
-                            category: state.selectedCategory,
-                            sourceUrl: sourceUrl,
-                            originalUrl: originalUrl,
-                            _originalUrl: originalUrl
-                        });
-                    }
-                })().catch((e) => {
-                    console.warn('[Fitly] IMAGE_SELECTED handling failed:', e?.message || e);
-                });
+                _handleCaptureMessage(message, { saveToHistory: false, trackRecentCapture: true });
                 break;
             }
             case 'AUTH_STATE_CHANGED':
@@ -120,6 +40,8 @@ function listenForMessages() {
                 // Proactive refresh có thể fail tạm thời khi token vừa được rotate
                 if (state.tryonProcessing) {
                     console.log('[DEBUG-SIDEBAR-MSG] TOKEN_REFRESH_FAILED suppressed — try-on in progress');
+                    // Schedule retry after try-on completes
+                    state._pendingTokenRetry = true;
                     break;
                 }
                 showToast(t('session_expired_please_login'), 'error');
@@ -154,7 +76,7 @@ function listenForMessages() {
                         if (!state.authenticated) {
                             // Chưa đăng nhập → xóa pending item và chuyển đến màn đăng nhập
                             await chrome.storage.session.remove(['pending_wardrobe_item']).catch(() => { });
-                            showToast('🔐 Vui lòng đăng nhập để thêm vào tủ đồ', 'warning');
+                            showToast(t('login_required', window.state?.locale) || '🔐 Vui lòng đăng nhập', 'warning');
                             showAuthSection();
                             return;
                         }
@@ -178,27 +100,251 @@ function listenForMessages() {
                     console.error('[Fitly] Failed to check pending clothing from SHOW_PENDING_CLOTHING:', e);
                 });
                 break;
+            case 'SHOW_AUTH_SECTION':
+                // Nhận signal từ popup: user bấm "Đăng nhập" → mở sidebar trang đăng nhập/đăng ký
+                if (typeof showAuthSection === 'function') {
+                    showAuthSection();
+                }
+                break;
         }
     });
 }
 
+/**
+ * Shared handler for CAPTURE_IMAGE and IMAGE_SELECTED messages.
+ * Extracts common URL normalization and upload modal check logic.
+ */
+function _handleCaptureMessage(message, { saveToHistory, trackRecentCapture }) {
+    (async () => {
+        const sourceUrl = message.sourceUrl || null;
+        const originalUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+            ? window.normalizeImageUrlForSidebar(message.originalUrl || message.imageUrl, sourceUrl)
+            : (message.originalUrl || message.imageUrl);
+
+        // Check if upload modal claims this image
+        if (typeof window.consumeUploadModalWebImage === 'function') {
+            const claimedByUploadModal = await window.consumeUploadModalWebImage({
+                imageUrl: message.imageUrl,
+                originalUrl,
+                sourceUrl,
+            });
+            if (claimedByUploadModal) return;
+        }
+
+        // Track URL for SHOW_PENDING_CLOTHING dedup
+        if (saveToHistory) {
+            state._lastCapturedUrl = originalUrl;
+            state._lastCapturedAt = Date.now();
+        }
+
+        await handleIncomingCapturedClothingImage({
+            imageUrl: message.imageUrl,
+            originalUrl,
+            sourceUrl,
+            saveToHistory,
+            trackRecentCapture,
+            detectedCategory: message.detectedCategory || null,
+        });
+    })().catch((e) => {
+        console.warn(`[Fitly] ${saveToHistory ? 'CAPTURE_IMAGE' : 'IMAGE_SELECTED'} handling failed:`, e?.message || e);
+    });
+}
+
+function _showCapturedDuplicateToast() {
+    if (typeof showToast !== 'function') return;
+    const duplicateMessage = typeof t === 'function'
+        ? t('clothing_already_selected', { default: 'Món đồ này đã có trong lựa chọn hiện tại rồi.' })
+        : 'Món đồ này đã có trong lựa chọn hiện tại rồi.';
+    showToast(duplicateMessage, 'info');
+}
+
+function isCapturedImageAlreadySelected(displayUrl, originalUrl) {
+    return state.selectedItems.some((item) =>
+        item.imageUrl === displayUrl
+        || item.imageUrl === originalUrl
+        || item._originalUrl === originalUrl
+        || item.originalUrl === originalUrl
+    );
+}
+
+function persistCapturedClothingHistory(item, historyImageUrl) {
+    chrome.runtime.sendMessage({
+        type: 'SAVE_RECENT_CLOTHING',
+        data: {
+            id: item.id,
+            imageUrl: historyImageUrl,
+            originalUrl: item.originalUrl || item._originalUrl || historyImageUrl,
+            sourceUrl: item.sourceUrl || null,
+            category: item.category,
+            name: item.name,
+        }
+    }).then((response) => {
+        if (!response?.success || typeof window.loadRecentClothing !== 'function') return;
+        return Promise.resolve(window.loadRecentClothing()).catch(() => { });
+    }).catch(() => { });
+}
+
+function revealTryOnWorkspaceForCapturedItem() {
+    const wardrobeSection = document.getElementById('wardrobe-section');
+    const isWardrobeVisible = !!wardrobeSection && !wardrobeSection.classList.contains('hidden');
+
+    if (!isWardrobeVisible) return;
+
+    if (typeof window.closeWardrobe === 'function') {
+        window.closeWardrobe();
+        return;
+    }
+
+    wardrobeSection.classList.add('hidden');
+    document.getElementById('main-content')?.classList.remove('hidden');
+}
+
+async function handleIncomingCapturedClothingImage(options = {}) {
+    const {
+        imageUrl,
+        originalUrl,
+        sourceUrl = null,
+        saveToHistory = false,
+        trackRecentCapture = false,
+        detectedCategory = null,
+    } = options;
+
+    const prepared = typeof window.resolveUsableImageForSidebar === 'function'
+        ? await window.resolveUsableImageForSidebar(imageUrl, sourceUrl)
+        : {
+            ok: true,
+            displayUrl: await resolveDisplayImageUrl(imageUrl, sourceUrl),
+            reason: null,
+            via: 'legacy',
+        };
+
+    const displayUrl = prepared.displayUrl || imageUrl;
+
+    console.log('[Fitly][DEBUG-SIDEBAR] displayUrl result:', displayUrl?.substring?.(0, 80) || displayUrl);
+    console.log('[Fitly][DEBUG-SIDEBAR] displayUrl is data?:', !!displayUrl?.startsWith?.('data:'));
+
+    if (isCapturedImageAlreadySelected(displayUrl, originalUrl)) {
+        console.log('[Fitly][DEBUG-SIDEBAR] Captured image skipped - item already selected (dedup guard)');
+        _showCapturedDuplicateToast();
+        return { success: false, skipped: 'dedup' };
+    }
+
+    if (trackRecentCapture) {
+        state._lastCapturedUrl = originalUrl;
+        state._lastCapturedAt = Date.now();
+    }
+
+    // STEP: Determine category — use detected or ask user via picker
+    // 'unknown' from inferCategoryFromUrl means no confident match → treat as null
+    let category = (detectedCategory && detectedCategory !== 'unknown') ? detectedCategory : null;
+    let isOwned = undefined; // undefined = let backend decide based on storage_type
+    if (!category && typeof window.showQuickCategoryPicker === 'function') {
+        // No metadata available (region capture / image picker) → ask user
+        console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
+        const pickerOptions = {
+            hideOwnership: !state.authenticated,  // guest users don't have wardrobe
+            confirmTextKey: 'wardrobe.btn_try',
+            confirmTextFallback: 'Tiếp tục'
+        };
+        const pickerResult = await window.showQuickCategoryPicker(displayUrl, pickerOptions);
+        if (!pickerResult) {
+            // User cancelled picker → abort
+            console.log('[Fitly][DEBUG-SIDEBAR] User cancelled category picker, aborting capture');
+            return { success: false, skipped: 'category_cancelled' };
+        }
+        category = pickerResult.category;
+        isOwned = pickerResult.isOwned; // true, false or undefined
+        console.log('[Fitly][DEBUG-SIDEBAR] User selected category:', category, 'isOwned:', isOwned);
+    }
+    // Fallback: use sidebar's current category filter if still null
+    if (!category) {
+        category = state.selectedCategory || 'top';
+    }
+
+    const item = {
+        id: `capture-${Date.now()}`,
+        imageUrl: displayUrl,
+        name: getCategoryLabel(category) || t('captured_item'),
+        category,
+        sourceUrl,
+        originalUrl,
+        _originalUrl: originalUrl,
+        is_owned: isOwned,
+    };
+
+    const historyImageUrl = originalUrl?.startsWith?.('blob:') ? displayUrl : (originalUrl || displayUrl);
+
+    const applySelection = () => {
+        console.log('[Fitly][DEBUG-SIDEBAR] ✅ Calling toggleClothingSelection with prepared displayUrl');
+        toggleClothingSelection(item);
+        if (saveToHistory) {
+            persistCapturedClothingHistory(item, historyImageUrl);
+        }
+        revealTryOnWorkspaceForCapturedItem();
+    };
+
+    if (!prepared.ok) {
+        console.warn('[Fitly][DEBUG-SIDEBAR] Captured image is not renderable in sidebar:', prepared.reason, prepared.via);
+
+        if (typeof window.showImageErrorModal === 'function') {
+            window.showImageErrorModal(displayUrl || originalUrl || imageUrl, {
+                title: t('image_unstable_title', { default: 'This image is not loading reliably yet' }),
+                description: t('image_unstable_description', { default: 'Fitly found the element, but the sidebar could not load the real image. This site may block direct image URLs or swap images with zoom or slider interactions. Use region selection to capture exactly what you see.' }),
+                actions: [
+                    {
+                        action: 'region',
+                        label: `📷 ${t('capture_region_label', { default: 'Select area' })}`,
+                        className: 'primary',
+                        onClick: () => window.startRegionCaptureSelection?.(),
+                    },
+                    {
+                        action: 'use-anyway',
+                        label: t('use_anyway', { default: 'Use this image anyway' }),
+                        className: 'secondary',
+                        onClick: () => {
+                            applySelection();
+                            showToast(t('image_unstable_warning', { default: 'The image was added, but if the preview breaks use region selection for a more stable capture.' }), 'warning');
+                        },
+                    },
+                    {
+                        action: 'close',
+                        label: t('close', { default: 'Close' }),
+                        className: 'tertiary',
+                    }
+                ],
+            });
+        } else {
+            showToast(t('image_confirmation_failed', { default: 'Could not confirm this image. Use region selection instead.' }), 'warning');
+        }
+
+        return { success: false, requiresManualRecovery: true, item, displayUrl };
+    }
+
+    applySelection();
+    return { success: true, item, displayUrl };
+}
+
 async function resolveDisplayImageUrl(imageUrl, sourceUrl) {
-    if (!imageUrl || !imageUrl.startsWith('http')) {
-        console.log('[Fitly][DEBUG-RESOLVE] Skip: not http URL:', imageUrl?.substring(0, 60));
-        return imageUrl;
+    const normalizedUrl = typeof window.normalizeImageUrlForSidebar === 'function'
+        ? window.normalizeImageUrlForSidebar(imageUrl, sourceUrl)
+        : imageUrl;
+
+    if (!normalizedUrl || !normalizedUrl.startsWith('http')) {
+        console.log('[Fitly][DEBUG-RESOLVE] Skip: not http URL:', normalizedUrl?.substring(0, 60));
+        return normalizedUrl;
     }
     if (!window.fetchImageViaBackground) {
         console.warn('[Fitly][DEBUG-RESOLVE] fetchImageViaBackground not available!');
-        return imageUrl;
+        return normalizedUrl;
     }
     try {
-        console.log('[Fitly][DEBUG-RESOLVE] Proxy fetching via SW:', imageUrl.substring(0, 100));
-        const dataUrl = await fetchImageViaBackground(imageUrl, sourceUrl || null);
+        console.log('[Fitly][DEBUG-RESOLVE] Proxy fetching via SW:', normalizedUrl.substring(0, 100));
+        const dataUrl = await fetchImageViaBackground(normalizedUrl, sourceUrl || null);
         console.log('[Fitly][DEBUG-RESOLVE] Result:', dataUrl ? `data URL (${dataUrl.length} chars)` : 'NULL');
-        return dataUrl || imageUrl;
+        return dataUrl || normalizedUrl;
     } catch (e) {
         console.warn('[Fitly][DEBUG-RESOLVE] Error:', e?.message);
-        return imageUrl;
+        return normalizedUrl;
     }
 }
 
@@ -206,8 +352,14 @@ function listenForStorageChanges() {
     chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName !== 'local') return;
         if (changes.selectedItems?.newValue) {
-            state.selectedItems = changes.selectedItems.newValue;
-            updateUI();
+            // BUG-020: Basic schema validation — ensure array of objects with required fields
+            const items = changes.selectedItems.newValue;
+            if (Array.isArray(items) && items.every(i => i && typeof i === 'object' && i.imageUrl)) {
+                state.selectedItems = items;
+                updateUI();
+            } else {
+                console.warn('[Fitly] Invalid selectedItems from storage, ignoring:', items);
+            }
         }
     });
 }
@@ -215,3 +367,4 @@ function listenForStorageChanges() {
 // Expose ra window
 window.listenForMessages = listenForMessages;
 window.listenForStorageChanges = listenForStorageChanges;
+window.handleIncomingCapturedClothingImage = handleIncomingCapturedClothingImage;

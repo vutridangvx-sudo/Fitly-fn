@@ -17,9 +17,10 @@ import { SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONM
 import { log } from './debug_logger.js';
 
 const EDGE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const RATE_LIMIT_RETRY_DELAYS_MS = [2000, 5000, 10000]; // 2s, 5s, 10s exponential backoff
 
 /**
- * Call the process-tryon Edge Function with automatic 401/403 retry.
+ * Call the process-tryon Edge Function with automatic 401/403/429 handling.
  *
  * @param {object} params
  * @param {string} params.modelImage - Base64 or URL of model image
@@ -29,17 +30,41 @@ const EDGE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
  * @param {string} [params.tryOnMode] - 'copy_outfit' | 'style_items'
  * @param {boolean} [params.bypassCache] - Skip server-side result cache and force a fresh AI run
  * @param {string} [params.providerPreference] - 'replicate' | 'openrouter' | 'auto'
+ * @param {boolean} [params.disableProviderFallback] - Force a single provider path (used for cancellable jobs)
+ * @param {string} [params.tryonId] - Client-generated UUID so the request can be cancelled mid-flight
+ * @param {AbortSignal} [params.signal] - Optional external abort signal
  * @returns {object} Parsed JSON result from Edge Function
  * @throws {{ errorCode: string, message: string, retry_after?: number }}
  */
-export async function callEdgeWithRetry({ modelImage, clothingImages, quality, accessToken, tryOnMode, providerPreference = 'auto', bypassCache = false }) {
+export async function callEdgeWithRetry({
+    modelImage,
+    clothingImages,
+    quality,
+    accessToken,
+    tryOnMode,
+    providerPreference = 'auto',
+    bypassCache = false,
+    disableProviderFallback = false,
+    tryonId = null,
+    signal = null,
+}) {
     log('[EDGE] Calling Edge Function...');
     const edgeCallStart = Date.now();
 
     // First attempt
     let response;
     try {
-        response = await _callTryOnEdge(accessToken, { modelImage, clothingImages, quality, tryOnMode, providerPreference, bypassCache });
+        response = await _callTryOnEdge(accessToken, {
+            modelImage,
+            clothingImages,
+            quality,
+            tryOnMode,
+            providerPreference,
+            bypassCache,
+            disableProviderFallback,
+            tryonId,
+            signal,
+        });
     } catch (fetchErr) {
         if (fetchErr.name === 'AbortError') {
             const timeoutErr = new Error('Xử lý ảnh quá lâu (timeout). Vui lòng thử lại.');
@@ -79,7 +104,17 @@ export async function callEdgeWithRetry({ modelImage, clothingImages, quality, a
         // Retry with new token
         log('[EDGE] Token refreshed, retrying call...');
         try {
-            response = await _callTryOnEdge(newAccessToken, { modelImage, clothingImages, quality, tryOnMode, providerPreference, bypassCache });
+            response = await _callTryOnEdge(newAccessToken, {
+                modelImage,
+                clothingImages,
+                quality,
+                tryOnMode,
+                providerPreference,
+                bypassCache,
+                disableProviderFallback,
+                tryonId,
+                signal,
+            });
         } catch (retryFetchErr) {
             if (retryFetchErr.name === 'AbortError') {
                 const retryTimeoutErr = new Error('Xử lý ảnh quá lâu (timeout). Vui lòng thử lại.');
@@ -98,9 +133,101 @@ export async function callEdgeWithRetry({ modelImage, clothingImages, quality, a
         }
     }
 
-    // Non-auth errors
+    // FIX (MEDIUM #9): Handle HTTP 429 rate limit with exponential backoff.
+    if (!response.ok && response.status === 429) {
+        const errBody = await response.clone().json().catch(() => ({}));
+        const retryAfterHeader = response.headers.get('Retry-After');
+        let waitMs = null;
+
+        // Priority 1: Retry-After header (seconds)
+        if (retryAfterHeader) {
+            const parsed = parseInt(retryAfterHeader, 10);
+            if (Number.isFinite(parsed) && parsed > 0) {
+                waitMs = parsed * 1000;
+                console.warn('[EDGE] 429 with Retry-After header:', parsed, 's');
+            }
+        }
+
+        // Priority 2: retry_after from response body
+        if (!waitMs && errBody?.retry_after) {
+            const parsed = parseInt(errBody.retry_after, 10);
+            if (Number.isFinite(parsed) && parsed > 0) {
+                waitMs = parsed * 1000;
+                console.warn('[EDGE] 429 with retry_after from body:', parsed, 's');
+            }
+        }
+
+        // Priority 3: exponential backoff from fixed delays
+        if (!waitMs) {
+            for (let i = 0; i < RATE_LIMIT_RETRY_DELAYS_MS.length; i++) {
+                const delay = RATE_LIMIT_RETRY_DELAYS_MS[i];
+                console.warn(`[EDGE] 429 — waiting ${delay}ms before retry (attempt ${i + 1}/${RATE_LIMIT_RETRY_DELAYS_MS.length})`);
+                if (signal?.aborted) {
+                    const cancelErr = new Error('Yêu cầu đã bị dừng.');
+                    cancelErr.errorCode = 'USER_CANCELLED';
+                    throw cancelErr;
+                }
+                await new Promise(resolve => setTimeout(resolve, delay));
+                log('[EDGE] Retrying after backoff...');
+                try {
+                    response = await _callTryOnEdge(accessToken, {
+                        modelImage, clothingImages, quality, tryOnMode,
+                        providerPreference, bypassCache, disableProviderFallback, tryonId, signal,
+                    });
+                } catch (retryErr) {
+                    if (retryErr.name === 'AbortError') {
+                        const tErr = new Error('Xử lý ảnh quá lâu (timeout). Vui lòng thử lại.');
+                        tErr.errorCode = 'TIMEOUT';
+                        throw tErr;
+                    }
+                    throw retryErr;
+                }
+                if (response.ok) {
+                    return await response.json();
+                }
+                if (response.status !== 429) break;
+            }
+        } else {
+            // Use Retry-After / retry_after with max cap of 60s
+            const cappedWaitMs = Math.min(waitMs, 60_000);
+            console.warn(`[EDGE] 429 — waiting ${cappedWaitMs}ms (from server)`);
+            if (signal?.aborted) {
+                const cancelErr = new Error('Yêu cầu đã bị dừng.');
+                cancelErr.errorCode = 'USER_CANCELLED';
+                throw cancelErr;
+            }
+            await new Promise(resolve => setTimeout(resolve, cappedWaitMs));
+            log('[EDGE] Retrying after server-requested wait...');
+            try {
+                response = await _callTryOnEdge(accessToken, {
+                    modelImage, clothingImages, quality, tryOnMode,
+                    providerPreference, bypassCache, disableProviderFallback, tryonId, signal,
+                });
+            } catch (retryErr) {
+                if (retryErr.name === 'AbortError') {
+                    const tErr = new Error('Xử lý ảnh quá lâu (timeout). Vui lòng thử lại.');
+                    tErr.errorCode = 'TIMEOUT';
+                    throw tErr;
+                }
+                throw retryErr;
+            }
+            if (response.ok) {
+                return await response.json();
+            }
+        }
+
+        // Exhausted all retries — surface as RATE_LIMITED
+        if (!response.ok && response.status === 429) {
+            const limitErr = new Error('Quá nhiều yêu cầu. Vui lòng chờ ít phút rồi thử lại.');
+            limitErr.errorCode = 'RATE_LIMITED';
+            limitErr.retry_after = null;
+            throw limitErr;
+        }
+    }
+
+    // Non-auth, non-rate-limit errors
     if (!response.ok) {
-        const errorResult = await response.json().catch(() => ({}));
+        const errorResult = await response.clone().json().catch(() => ({}));
         const apiErr = new Error(errorResult.message || errorResult.error || `Lỗi AI try-on (${response.status})`);
         apiErr.errorCode = errorResult.error || `HTTP_${response.status}`;
         apiErr.retry_after = errorResult.retry_after || null;
@@ -113,8 +240,28 @@ export async function callEdgeWithRetry({ modelImage, clothingImages, quality, a
 /**
  * Execute a single Edge Function call with timeout.
  */
-function _callTryOnEdge(token, { modelImage, clothingImages, quality, tryOnMode, providerPreference, bypassCache }) {
+function _callTryOnEdge(token, {
+    modelImage,
+    clothingImages,
+    quality,
+    tryOnMode,
+    providerPreference,
+    bypassCache,
+    disableProviderFallback,
+    tryonId,
+    signal: externalSignal,
+}) {
     const controller = new AbortController();
+    const abortFromExternal = () => {
+        controller.abort(externalSignal?.reason || new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    if (externalSignal) {
+        if (externalSignal.aborted) {
+            abortFromExternal();
+        } else {
+            externalSignal.addEventListener('abort', abortFromExternal, { once: true });
+        }
+    }
     const timeoutId = setTimeout(() => controller.abort(), EDGE_TIMEOUT_MS);
 
     return fetch(`${SUPABASE_URL}/functions/v1/process-tryon`, {
@@ -132,7 +279,14 @@ function _callTryOnEdge(token, { modelImage, clothingImages, quality, tryOnMode,
             quality: quality || 'standard',
             bypass_cache: !!bypassCache,
             provider_preference: providerPreference || 'auto',
+            disable_provider_fallback: !!disableProviderFallback,
             tryon_mode: tryOnMode || undefined,
+            tryon_id: tryonId || undefined,
         }),
-    }).finally(() => clearTimeout(timeoutId));
+    }).finally(() => {
+        clearTimeout(timeoutId);
+        if (externalSignal) {
+            externalSignal.removeEventListener('abort', abortFromExternal);
+        }
+    });
 }

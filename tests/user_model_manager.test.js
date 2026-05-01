@@ -66,18 +66,47 @@ describe('handleGetUserModels', () => {
         expect(result.models.some(model => (model.url || model.imageUrl) === '/assets/models/ai_generated/ai_male.png')).toBe(true);
     });
 
-    it('uses packaged public model fallbacks when cloud public models are empty', async () => {
-        mockFetch.mockResolvedValue({
-            ok: true,
-            json: async () => [],
-        });
-
+    it('uses packaged public model fallbacks without fetching legacy cloud public models', async () => {
         const result = await handleGetUserModels();
 
-        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(mockFetch).not.toHaveBeenCalled();
         expect(result.success).toBe(true);
         expect(result.models.some(model => model.isPublic)).toBe(true);
         expect(result.models.some(model => (model.url || model.imageUrl) === '/assets/models/ai_generated/ai_female.png')).toBe(true);
+    });
+
+    it('keeps uploaded models and appends packaged full-body public models for authenticated users', async () => {
+        mockGetAuthToken.mockResolvedValue('token');
+        await chrome.storage.local.set({
+            user: {
+                id: 'user-1',
+            },
+        });
+        mockFetch
+            .mockResolvedValueOnce({
+                ok: true,
+                json: async () => [
+                    {
+                        id: 'user-model-1',
+                        image_url: 'https://cdn.example.com/user-model-1.jpg',
+                        source: 'upload',
+                        is_default: true,
+                        created_at: '2026-04-28T10:00:00.000Z',
+                    },
+                ],
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                json: async () => [],
+            });
+
+        const result = await handleGetUserModels();
+
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(result.success).toBe(true);
+        expect(result.models.some(model => model.id === 'user-model-1')).toBe(true);
+        expect(result.models.some(model => (model.url || model.imageUrl) === '/assets/models/ai_generated/ai_male.png')).toBe(true);
+        expect(result.defaultModelId).toBe('user-model-1');
     });
 
     it('respects hidden public model URLs when using packaged fallbacks', async () => {

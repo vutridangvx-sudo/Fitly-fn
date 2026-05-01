@@ -12,17 +12,21 @@ import { supabase } from '../extension/config.js';
 import { isDemoMode, getAuthToken, refreshAuthToken, forceRefreshToken } from './auth_state_manager.js';
 import { demoState, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { isGuestMode } from './auth_handlers.js';
+import { buildProtectedEditRequest, resolveEditScope } from './edit_request_builder.js';
 
 /**
  * callEditEdge — Helper tránh duplicate fetch code giữa first-try và retry
  * Input:  token (JWT string), imageUrl, editRequest
  * Output: Response object từ Edge Function
  */
-async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null) {
+async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null, editScope = 'auto') {
+    const resolvedScope = resolveEditScope(editRequest, editScope);
     const payload = {
         model_image: imageUrl,
         edit_mode: true,
-        edit_prompt: editRequest.trim(),
+        edit_prompt: buildProtectedEditRequest(editRequest, resolvedScope),
+        edit_request_raw: editRequest.trim(),
+        edit_scope: resolvedScope,
     };
     // Send original model photo as reference for face identity preservation
     if (referenceImageUrl) {
@@ -40,7 +44,7 @@ async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = nu
 }
 
 export async function handleEditImage(data) {
-    const { imageUrl, editRequest, modelUrl } = data || {};
+    const { imageUrl, editRequest, modelUrl, editScope = 'auto' } = data || {};
 
     if (!imageUrl) return { success: false, error: 'Thiếu ảnh gốc để chỉnh sửa' };
     if (!editRequest || editRequest.trim().length === 0) return { success: false, error: 'Vui lòng nhập yêu cầu chỉnh sửa' };
@@ -118,13 +122,13 @@ export async function handleEditImage(data) {
         }
 
         // STEP 2: Gọi Edge Function
-        const response = await callEditEdge(accessToken, imageUrl, editRequest, referenceImageUrl);
+        const response = await callEditEdge(accessToken, imageUrl, editRequest, referenceImageUrl, editScope);
 
         // STEP 3: Nếu 401/403 → thử refresh token và retry
         if (response.status === 401 || response.status === 403) {
             const newToken = await refreshAuthToken();
             if (newToken) {
-                const retryResp = await callEditEdge(newToken, imageUrl, editRequest, referenceImageUrl);
+                const retryResp = await callEditEdge(newToken, imageUrl, editRequest, referenceImageUrl, editScope);
                 if (retryResp.ok) {
                     const retryResult = await retryResp.json();
                     if (retryResult.gems_remaining !== undefined) {

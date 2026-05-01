@@ -265,13 +265,11 @@ export async function handleGetUserModels() {
                 const currentToken = await getAuthToken();
                 const userData = await chrome.storage.local.get(['user']);
 
-                // P2 FIX: Fetch public + user models + hidden list in parallel
+                // Always use packaged full-body public models in the extension.
+                // Cloud public rows may still contain legacy portrait samples, which
+                // makes the "full body model photo" picker regress to headshots.
                 const userId = userData.user?.id;
-                const [publicModels, userModels, dbHiddenModels] = await Promise.all([
-                    fetch(
-                        `${SUPABASE_URL}/rest/v1/user_models?user_id=is.null&select=id,image_url,label,gender,display_order,created_at&order=display_order.asc,created_at.asc`,
-                        { headers: { 'apikey': SUPABASE_AUTH_KEY } }
-                    ).then(r => r.ok ? r.json() : []).catch(() => []),
+                const [userModels, dbHiddenModels] = await Promise.all([
                     currentToken && userId
                         ? fetch(
                             `${SUPABASE_URL}/rest/v1/user_models?user_id=eq.${userId}&select=id,image_url,label,source,is_default,created_at&order=is_default.desc,created_at.desc&limit=20`,
@@ -287,26 +285,15 @@ export async function handleGetUserModels() {
                         : Promise.resolve([]),
                 ]);
 
-                // FIX: Mark public models so sidebar can distinguish them from user models
-                publicModels.forEach(m => { m._isPublic = true; });
-
                 // FIX: Merge DB hidden list + local tombstones for filtering
                 // Add DB-persisted hidden IDs (survives logout/reinstall)
                 (dbHiddenModels || []).forEach(h => hiddenIds.add(h.model_id));
-
-                const visiblePublicModels = publicModels.filter(m => {
-                    const imgUrl = m.image_url || m.url;
-                    const normUrl = normalizeModelUrl(imgUrl);
-                    if (m?.id && deletedModelIds.has(m.id)) return false;
-                    if (normUrl && deletedModelUrls.has(normUrl)) return false;
-                    if (hiddenIds.has(m.id)) return false;
-                    if (normUrl && hiddenUrls.has(normUrl)) return false;
-                    return true;
+                const publicModelsWithFallback = appendLocalPublicFallbacks([], {
+                    deletedModelIds,
+                    deletedModelUrls,
+                    hiddenIds,
+                    hiddenUrls,
                 });
-
-                const publicModelsWithFallback = visiblePublicModels.length > 0
-                    ? visiblePublicModels
-                    : appendLocalPublicFallbacks([], { deletedModelIds, deletedModelUrls, hiddenIds, hiddenUrls });
 
                 const visibleUserModels = (userModels || []).filter(m => {
                     if (m?.id && deletedModelIds.has(m.id)) return false;

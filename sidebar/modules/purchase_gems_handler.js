@@ -18,6 +18,175 @@
  */
 
 // SUPABASE_URL đã được khai báo trong manage_gems_and_language_panel.js (cùng scope)
+const PAYMENT_POLL_INTERVAL_MS = 5000;
+const PAYMENT_POLL_TIMEOUT_MS = 3 * 60 * 1000;
+
+let pendingPaymentMonitor = null;
+
+function buildPaymentSuccessMessage(gainedGems) {
+    const locale = window.state?.locale || 'en';
+    return locale === 'vi'
+        ? `Thanh toán thành công. Đã cộng ${gainedGems} gems.`
+        : `Payment successful. ${gainedGems} gems added.`;
+}
+
+function syncDisplayedGemsBalance(balance) {
+    if (!Number.isFinite(balance)) return;
+
+    state.gemsBalance = balance;
+    if (typeof updateUI === 'function') {
+        updateUI();
+    }
+
+    const panelBalance = document.getElementById('gems-panel-balance');
+    const panelTries = document.getElementById('gems-panel-tries');
+    if (panelBalance) panelBalance.textContent = balance;
+    if (panelTries) panelTries.textContent = Math.floor(balance / GEM_COST_STANDARD);
+}
+
+function clearPendingPaymentMonitor() {
+    if (pendingPaymentMonitor?.intervalId) {
+        clearInterval(pendingPaymentMonitor.intervalId);
+    }
+    pendingPaymentMonitor = null;
+}
+
+async function getCurrentGemsBalanceSnapshot() {
+    try {
+        const response = await chrome.runtime.sendMessage({ type: 'GET_GEMS_BALANCE' });
+        if (response?.success && Number.isFinite(response.balance)) {
+            return response.balance;
+        }
+    } catch (error) {
+        console.warn('[getCurrentGemsBalanceSnapshot] Failed:', error);
+    }
+
+    return Number.isFinite(state.gemsBalance) ? state.gemsBalance : 0;
+}
+
+async function pollPendingPaymentStatus() {
+    const monitor = pendingPaymentMonitor;
+    if (!monitor) return;
+
+    if (!state.authenticated || (Date.now() - monitor.startedAt) > PAYMENT_POLL_TIMEOUT_MS) {
+        clearPendingPaymentMonitor();
+        return;
+    }
+
+    const latestBalance = await getCurrentGemsBalanceSnapshot();
+    if (!Number.isFinite(latestBalance) || latestBalance <= monitor.baselineBalance) {
+        return;
+    }
+
+    clearPendingPaymentMonitor();
+    syncDisplayedGemsBalance(latestBalance);
+    showToast(buildPaymentSuccessMessage(latestBalance - monitor.baselineBalance), 'success');
+}
+
+function startPendingPaymentMonitor(pkg, baselineBalance) {
+    clearPendingPaymentMonitor();
+
+    pendingPaymentMonitor = {
+        packageId: pkg.id,
+        packageName: pkg.name,
+        baselineBalance,
+        startedAt: Date.now(),
+        intervalId: setInterval(() => {
+            void pollPendingPaymentStatus();
+        }, PAYMENT_POLL_INTERVAL_MS),
+    };
+
+    setTimeout(() => {
+        void pollPendingPaymentStatus();
+    }, 2000);
+}
+
+async function getAuthenticatedAccessToken() {
+    try {
+        const storageData = await chrome.storage.local.get(['fitly-auth-token']);
+        if (!storageData['fitly-auth-token']) return null;
+
+        const parsed = typeof storageData['fitly-auth-token'] === 'string'
+            ? JSON.parse(storageData['fitly-auth-token'])
+            : storageData['fitly-auth-token'];
+
+        return parsed?.access_token || null;
+    } catch (error) {
+        console.error('[getAuthenticatedAccessToken] Error reading auth token:', error);
+        return null;
+    }
+}
+
+async function openPolarCheckoutForPackage(pkg) {
+    if (!pkg?.id) {
+        showToast(t('payment_error_message') || 'Thiếu cấu hình gói thanh toán', 'error');
+        return;
+    }
+
+    if (!state.authenticated) {
+        showToast(t('login_to_try') || 'Vui lòng đăng nhập', 'error');
+        return;
+    }
+
+    const accessToken = await getAuthenticatedAccessToken();
+    if (!accessToken) {
+        showToast(t('login_to_try') || 'Vui lòng đăng nhập', 'error');
+        return;
+    }
+
+    const baselineBalance = await getCurrentGemsBalanceSnapshot();
+
+    try {
+        hideGemsPanel();
+        showToast(t('opening_checkout') || 'Đang mở trang thanh toán...', 'info');
+
+        const response = await fetch(`${SUPABASE_URL}/functions/v1/create-polar-checkout`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${accessToken}`,
+                'x-user-locale': window.state?.locale || 'en',
+            },
+            body: JSON.stringify({
+                package_id: pkg.id,
+                locale: window.state?.locale || 'en',
+            })
+        });
+
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            throw new Error(data?.message || data?.error || 'Failed to create checkout session');
+        }
+
+        if (!data?.url) {
+            throw new Error('No checkout URL returned');
+        }
+
+        await chrome.tabs.create({ url: data.url });
+        startPendingPaymentMonitor(pkg, baselineBalance);
+        showToast(t('checkout_opened') || '✅ Đã mở trang thanh toán', 'success');
+    } catch (error) {
+        console.error('[openPolarCheckoutForPackage] Error:', error);
+        clearPendingPaymentMonitor();
+        showToast(
+            error?.message || t('payment_error_message') || 'Thanh toán lỗi, vui lòng thử lại',
+            'error'
+        );
+    }
+}
+
+async function openPolarCheckoutForPackageId(packageId) {
+    const packages = await fetchGemPackages();
+    const targetPackage = packages.find((pkg) => pkg.id === packageId);
+
+    if (!targetPackage) {
+        showToast(t('payment_error_message') || 'Không tìm thấy gói gems phù hợp', 'error');
+        return;
+    }
+
+    await openPolarCheckoutForPackage(targetPackage);
+}
 
 // ============================================================================
 // FETCH GEM PACKAGES
@@ -166,73 +335,7 @@ function renderGemPackages(packages) {
  */
 async function handlePurchaseClick(pkg) {
     console.log('[handlePurchaseClick] Package:', pkg);
-
-    // Check authentication
-    if (!state.authenticated) {
-        showToast(t('login_to_try') || 'Vui lòng đăng nhập', 'error');
-        return;
-    }
-
-    // Get access token from Supabase ChromeStorageAdapter key
-    let accessToken;
-    try {
-        const storageData = await chrome.storage.local.get(['fitly-auth-token']);
-        if (storageData['fitly-auth-token']) {
-            const parsed = typeof storageData['fitly-auth-token'] === 'string'
-                ? JSON.parse(storageData['fitly-auth-token'])
-                : storageData['fitly-auth-token'];
-            accessToken = parsed?.access_token;
-        }
-    } catch (e) {
-        console.error('[handlePurchaseClick] Error reading auth token:', e);
-    }
-
-    if (!accessToken) {
-        showToast(t('login_to_try') || 'Vui lòng đăng nhập', 'error');
-        return;
-    }
-
-    try {
-        // Hide gems panel
-        hideGemsPanel();
-
-        // Show loading toast
-        showToast(t('opening_checkout') || 'Đang mở trang thanh toán...', 'info');
-
-        // Call Edge Function to create checkout session
-        const response = await fetch(`${SUPABASE_URL}/functions/v1/create-polar-checkout`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${accessToken}`
-            },
-            body: JSON.stringify({
-                package_id: pkg.id
-            })
-        });
-
-        if (!response.ok) {
-            const errData = await response.json();
-            throw new Error(errData.error || 'Failed to create checkout session');
-        }
-
-        const data = await response.json();
-
-        if (data.url) {
-            // Open checkout URL in new tab
-            chrome.tabs.create({ url: data.url });
-            showToast('✅ Đã mở trang thanh toán', 'success');
-        } else {
-            throw new Error('No checkout URL returned');
-        }
-
-    } catch (error) {
-        console.error('[handlePurchaseClick] Error:', error);
-        showToast(
-            t('payment_error_message') || 'Thanh toán lỗi, vui lòng thử lại',
-            'error'
-        );
-    }
+    await openPolarCheckoutForPackage(pkg);
 }
 
 // ============================================================================
@@ -288,5 +391,7 @@ window.fetchGemPackages = fetchGemPackages;
 window.renderGemPackages = renderGemPackages;
 window.handlePurchaseClick = handlePurchaseClick;
 window.initializeGemPackages = initializeGemPackages;
+window.openPolarCheckoutForPackage = openPolarCheckoutForPackage;
+window.openPolarCheckoutForPackageId = openPolarCheckoutForPackageId;
 
 console.log('[purchase_gems_handler.js] Loaded');

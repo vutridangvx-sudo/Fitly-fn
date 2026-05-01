@@ -41,7 +41,10 @@ vi.mock('../background/fetch_image_proxy_bypass_cors.js', () => ({
 }))
 vi.mock('../background/wardrobe_manager.js', () => ({
     handleAddToWardrobe: vi.fn(() => ({ success: true })),
-    handleGetWardrobe: vi.fn(() => ({ success: true, items: [] }))
+    handleGetWardrobe: vi.fn(() => ({ success: true, items: [] })),
+    handleUploadClothingToWardrobe: vi.fn(() => ({ success: true })),
+    handleUpdateWardrobeItem: vi.fn(() => ({ success: true })),
+    handleToggleWardrobeFavorite: vi.fn(() => ({ success: true }))
 }))
 vi.mock('../background/recent_clothing_manager.js', () => ({
     handleGetRecentClothing: vi.fn(() => []),
@@ -186,9 +189,10 @@ describe('message_routing', () => {
         })
 
         it('routes REFUND_GEMS', async () => {
+            // FIX (LOW #15): Updated to use correct param name (tryonId, not outfitId).
             const { handleRefundGems } = await import('../background/process_tryon.js')
-            await handleMessage({ type: 'REFUND_GEMS', data: { outfitId: '123' } })
-            expect(handleRefundGems).toHaveBeenCalledWith({ outfitId: '123' })
+            await handleMessage({ type: 'REFUND_GEMS', data: { tryonId: 'tryon-123' } })
+            expect(handleRefundGems).toHaveBeenCalledWith({ tryonId: 'tryon-123' })
         })
     })
 
@@ -196,9 +200,11 @@ describe('message_routing', () => {
     describe('storage routing', () => {
         it('routes IMAGE_SELECTED → stores in session', async () => {
             const result = await handleMessage({ type: 'IMAGE_SELECTED', imageUrl: 'https://img.com/dress.jpg' })
-            expect(chrome.storage.session.set).toHaveBeenCalledWith({
-                pending_clothing_image: 'https://img.com/dress.jpg'
-            })
+            expect(chrome.storage.session.set).toHaveBeenCalledWith(expect.objectContaining({
+                pending_clothing_image: 'https://img.com/dress.jpg',
+                pending_original_url: 'https://img.com/dress.jpg',
+                pending_source_url: null
+            }))
             expect(result).toEqual({ success: true })
         })
 

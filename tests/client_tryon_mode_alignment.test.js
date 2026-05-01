@@ -30,12 +30,12 @@ describe('sidebar try-on mode alignment', () => {
     window.eval(readFileSync(SCRIPT_PATH, 'utf8'))
   })
 
-  it('uses copy_outfit for a single selected item', () => {
+  it('uses style_items for a single selected garment by default', () => {
     const mode = window.resolveTryOnModeForSelection([
       { category: 'top', imageType: 'unknown' },
     ])
 
-    expect(mode).toBe('copy_outfit')
+    expect(mode).toBe('style_items')
   })
 
   it('uses style_items for multi-item selections', () => {
@@ -45,5 +45,22 @@ describe('sidebar try-on mode alignment', () => {
     ])
 
     expect(mode).toBe('style_items')
+  })
+
+  it('keeps multi-item selections in style_items even if one item still has full_outfit transferMode', () => {
+    const mode = window.resolveTryOnModeForSelection([
+      { category: 'dress', imageType: 'worn', transferMode: 'full_outfit' },
+      { category: 'shoes', imageType: 'flatlay' },
+    ])
+
+    expect(mode).toBe('style_items')
+  })
+
+  it('uses copy_outfit only when a single item is explicitly marked as full_outfit', () => {
+    const mode = window.resolveTryOnModeForSelection([
+      { category: 'top', imageType: 'worn', transferMode: 'full_outfit' },
+    ])
+
+    expect(mode).toBe('copy_outfit')
   })
 })

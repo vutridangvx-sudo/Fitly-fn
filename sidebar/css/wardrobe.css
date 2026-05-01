@@ -96,6 +96,33 @@
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
   z-index: 10;
+  position: relative;
+}
+
+/* Smart Header Animation */
+.wardrobe-header-top {
+  display: flex;
+  flex-direction: column;
+  transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
+              opacity 0.2s ease, 
+              margin-bottom 0.3s ease;
+  max-height: 250px; /* Safe upper bound for title + tabs */
+  opacity: 1;
+  overflow: hidden;
+  margin-bottom: 12px; /* Replaces the margin-bottom previously on title-bar/tabs */
+}
+
+/* Override existing margins inside so the wrapper handles the gap */
+.wardrobe-header-top .wardrobe-title-bar,
+.wardrobe-header-top .wardrobe-segment {
+  margin-bottom: 0 !important;
+}
+
+.wardrobe-section.is-scrolling-down .wardrobe-header-top {
+  max-height: 0;
+  margin-bottom: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .wardrobe-title-bar {
@@ -126,7 +153,7 @@
 .wardrobe-segment {
   display: flex;
   gap: 0;
-  margin-bottom: 10px;
+  margin-bottom: 0;
   padding: 3px;
   background: var(--bg-secondary, #f0ece6);
   border-radius: 12px;
@@ -310,41 +337,76 @@
   color: var(--text-secondary);
 }
 
-/* Wardrobe Categories (Horizontal Scroll) */
-.wardrobe-categories {
-  display: flex;
-  gap: 4px;
-  /* Reduced from 8px for better fit */
-  overflow-x: auto;
-  padding: 4px 12px 12px;
-  /* Reduced left/right padding */
-  margin: 0 -12px;
-  /* Offset parent padding */
-  scrollbar-width: none;
-  /* Firefox */
-  -ms-overflow-style: none;
-  /* IE/Edge */
+/* Compact clothing filters */
+.wardrobe-clothing-filters {
+  min-width: 0;
 }
 
-.wardrobe-categories::-webkit-scrollbar {
+.wardrobe-filter-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wardrobe-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 2px 2px;
+  margin: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  min-width: 0;
+  flex: 1;
+  scroll-padding-inline: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wardrobe-filter-row::-webkit-scrollbar {
   display: none;
-  /* Chrome/Safari */
+}
+
+.wardrobe-filter-group-label {
+  font-size: 11px;
+  color: var(--color-foreground-muted);
+  margin-right: 8px;
+  margin-left: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wardrobe-filter-group-label .material-symbols-outlined {
+  font-size: 14px;
 }
 
 .wardrobe-cat-tab {
-  padding: 6px 10px;
-  /* Reduced from 14px */
-  border-radius: 99px;
-  /* Pill shape */
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
   border: 1px solid var(--color-border-dark);
   background: white;
   color: var(--color-foreground-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.wardrobe-cat-tab .fashion-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 .wardrobe-cat-tab:hover {
@@ -358,7 +420,251 @@
   color: white;
   border-color: var(--color-primary-dark);
   box-shadow: var(--shadow-primary);
-  transform: scale(1.05);
+}
+
+.wardrobe-ownership-control {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.wardrobe-filter-menu-btn {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border-dark);
+  background: white;
+  color: var(--text-primary, #3e2723);
+  box-shadow: var(--shadow-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.wardrobe-filter-menu-btn:hover {
+  background: var(--bg-secondary, #f5f0eb);
+  border-color: var(--color-primary);
+}
+
+.wardrobe-filter-menu-btn.is-active,
+.wardrobe-ownership-control.is-open .wardrobe-filter-menu-btn {
+  border-color: rgba(141, 110, 99, 0.32);
+  box-shadow: 0 10px 24px rgba(62, 39, 35, 0.12);
+}
+
+.wardrobe-filter-menu-btn.is-active {
+  background: rgba(141, 110, 99, 0.08);
+}
+
+.wardrobe-filter-menu-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.wardrobe-filter-menu-btn-label {
+  max-width: 72px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.wardrobe-filter-menu-btn-chevron {
+  color: var(--text-tertiary);
+  transition: transform 0.2s ease;
+}
+
+.wardrobe-ownership-control.is-open .wardrobe-filter-menu-btn-chevron {
+  transform: rotate(180deg);
+}
+
+.wardrobe-ownership-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 136px;
+  max-width: min(180px, calc(100vw - 44px));
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(141, 110, 99, 0.14);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 18px 40px rgba(62, 39, 35, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  z-index: 15;
+}
+
+/* ===========================================
+   INLINE STATUS PILLS (Tried / Not Tried)
+   Always visible below category icons
+   =========================================== */
+.wardrobe-status-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.wardrobe-status-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.wardrobe-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  border: 1.5px solid var(--color-border-dark, #d4c8c0);
+  background: white;
+  color: var(--text-secondary, #78716c);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  flex-shrink: 0;
+}
+
+.wardrobe-status-pill .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.wardrobe-status-pill:hover {
+  border-color: var(--color-primary, #8d6e63);
+  background: rgba(141, 110, 99, 0.06);
+  color: var(--color-primary-dark, #5d4037);
+}
+
+.wardrobe-status-pill.active {
+  background: var(--color-primary-dark, #5d4037);
+  color: white;
+  border-color: var(--color-primary-dark, #5d4037);
+  box-shadow: 0 2px 8px rgba(93, 64, 55, 0.25);
+}
+
+/* Tried pill active state — green accent */
+.wardrobe-status-pill[data-status="tried"].active {
+  background: linear-gradient(135deg, #43a047, #2e7d32);
+  border-color: #2e7d32;
+  box-shadow: 0 2px 8px rgba(46, 125, 50, 0.3);
+}
+
+/* Not tried pill active state — amber accent */
+.wardrobe-status-pill[data-status="not_tried"].active {
+  background: linear-gradient(135deg, #ff8f00, #ef6c00);
+  border-color: #ef6c00;
+  box-shadow: 0 2px 8px rgba(239, 108, 0, 0.3);
+}
+
+.status-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.1);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.wardrobe-status-pill.active .status-pill-count {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.status-pill-count:empty {
+  display: none;
+}
+
+/* Divider between category pills and ownership pills */
+.filter-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--color-border-dark, #d4c8c0);
+  flex-shrink: 0;
+  margin: 0 2px;
+  opacity: 0.6;
+}
+
+/* Ownership Pills (inline within the same row) */
+.ownership-pill {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border-dark);
+  background: white;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.ownership-pill:hover {
+  background: var(--color-background-secondary);
+  color: var(--color-primary-dark);
+}
+
+.ownership-pill.active {
+  background: var(--color-primary);
+  color: white;
+  border-color: var(--color-primary);
+  box-shadow: 0 2px 8px rgba(141, 110, 99, 0.25);
+}
+
+/* Ownership Toggle Button (compact icon on card) */
+.clothing-ownership-toggle {
+  position: absolute;
+  top: 6px;
+  right: 40px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 6;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  opacity: 0;
+  pointer-events: none;
+}
+.wardrobe-grid .clothing-history-item:hover .clothing-ownership-toggle {
+  opacity: 1;
+  pointer-events: auto;
+}
+.clothing-ownership-toggle .material-symbols-outlined {
+  font-size: 16px;
+}
+.clothing-ownership-toggle.is-owned {
+  background: rgba(76, 175, 80, 0.9);
+  color: white;
+}
+.clothing-ownership-toggle.is-wishlist {
+  background: rgba(255, 152, 0, 0.9);
+  color: white;
+}
+.clothing-ownership-toggle:hover {
+  transform: scale(1.15);
+  box-shadow: 0 3px 10px rgba(0,0,0,0.2);
 }
 
 /* Wardrobe Grid */
@@ -427,6 +733,543 @@
   font-size: 14px;
   max-width: 240px;
   line-height: 1.5;
+}
+
+/* ===========================================
+   WARDROBE ITEM ENHANCEMENTS (New UI)
+   =========================================== */
+.wardrobe-grid .clothing-history-item {
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+  border: 1px solid rgba(0,0,0,0.05);
+}
+.wardrobe-grid .clothing-history-item:hover {
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+  border-color: var(--color-primary-light);
+}
+
+.clothing-item-header {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+  z-index: 5;
+  pointer-events: none;
+}
+.category-pill, .sample-pill {
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--color-foreground-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 6px;
+  border-radius: 6px;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+.sample-pill {
+  background: var(--color-primary);
+  color: white;
+}
+.wardrobe-grid .clothing-history-item.selected .category-pill {
+  background: var(--color-primary-dark);
+  color: white;
+}
+
+.clothing-item-center-action {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-right: 34px; /* Shift content left to avoid right column actions */
+  background: rgba(0,0,0,0.25);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 4;
+}
+.wardrobe-grid .clothing-history-item:hover .clothing-item-center-action {
+  opacity: 1;
+}
+
+.clothing-try-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: white;
+  color: var(--color-foreground);
+  border: none;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  transform: translateY(10px);
+  transition: transform 0.2s ease, background 0.2s, color 0.2s;
+}
+.wardrobe-grid .clothing-history-item:hover .clothing-try-btn {
+  transform: translateY(0);
+}
+.clothing-try-btn:hover {
+  background: var(--color-primary-dark);
+  color: white;
+}
+.clothing-try-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+/* ===========================================
+   TRIED ITEM VISUAL DISTINCTION
+   Items that have been virtually tried on get
+   a green badge + prominent border to distinguish
+   from untried items.
+   =========================================== */
+
+/* Tried Pill Badge — always visible in card header */
+.tried-pill {
+  background: rgba(76, 175, 80, 0.88);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 6px;
+  border-radius: 6px;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  line-height: 1;
+}
+
+/* Card-level tried state — green left accent + subtle glow */
+.wardrobe-grid .clothing-history-item.was-tried {
+  border-left: 4px solid rgba(76, 175, 80, 0.8);
+  border-bottom: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.05), inset 0 0 0 1px rgba(76, 175, 80, 0.12);
+}
+.wardrobe-grid .clothing-history-item.was-tried:hover {
+  border-left-color: rgba(76, 175, 80, 1);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12), inset 0 0 0 1px rgba(76, 175, 80, 0.2);
+}
+
+/* Untried item — NEW indicator badge */
+.wardrobe-grid .clothing-history-item:not(.was-tried) .clothing-item-header::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff8f00;
+  box-shadow: 0 0 6px rgba(255, 143, 0, 0.5);
+  flex-shrink: 0;
+  animation: untried-pulse 2s ease-in-out infinite;
+}
+
+@keyframes untried-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(0.85); }
+}
+
+/* Try button changes when item was already tried */
+.clothing-try-btn.was-tried {
+  background: rgba(76, 175, 80, 0.12);
+  color: var(--color-success, #388E3C);
+  border: 1px solid rgba(76, 175, 80, 0.25);
+}
+.clothing-try-btn.was-tried:hover {
+  background: var(--color-success, #388E3C);
+  color: white;
+  border-color: transparent;
+}
+
+/* Quick Carousel — history shortcut for tried items */
+.quick-carousel-history-btn {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(76, 175, 80, 0.9);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  border: none;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.quick-carousel-history-btn:hover {
+  background: rgba(56, 142, 60, 0.95);
+  transform: scale(1.08);
+}
+
+.clothing-history-item .clothing-item-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  z-index: 5;
+}
+/* Override mixmatch.css top: 24px on hover */
+.wardrobe-grid .clothing-history-item:hover .clothing-item-actions {
+  opacity: 1;
+  top: 6px !important;
+}
+
+.clothing-action-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.9);
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+  color: var(--color-foreground-secondary);
+  transition: all 0.2s;
+}
+.clothing-action-btn:hover {
+  background: white;
+  color: var(--color-primary-dark);
+  transform: scale(1.1);
+}
+.clothing-action-btn.delete-btn:hover {
+  color: var(--color-error);
+}
+.clothing-action-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.item-history-detail-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.item-history-detail-modal.hidden {
+  display: none;
+}
+
+.item-history-detail-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.item-history-detail-modal__sheet {
+  position: relative;
+  width: min(720px, 100%);
+  max-height: min(88vh, 860px);
+  overflow: hidden;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #fffaf6 0%, #ffffff 42%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+}
+
+.item-history-detail-modal__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--color-foreground-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+.item-history-detail-modal__hero {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 18px;
+  padding: 24px 24px 18px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.item-history-detail-modal__preview {
+  border-radius: 20px;
+  overflow: hidden;
+  background: #f4f1ea;
+  min-height: 196px;
+}
+
+.item-history-detail-modal__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.item-history-detail-modal__summary {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+.item-history-detail-modal__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(141, 110, 99, 0.12);
+  color: var(--color-primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.item-history-detail-modal__summary h3 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
+  color: var(--color-foreground);
+}
+
+.item-history-detail-modal__meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-foreground-muted);
+}
+
+.item-history-detail-modal__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.item-history-detail-modal__stat {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--color-foreground-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.item-history-detail-modal__stat--empty {
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.item-history-detail-modal__list {
+  padding: 18px 24px 24px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.item-history-detail-modal__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  text-align: center;
+  color: var(--color-foreground-muted);
+}
+
+.item-history-detail-modal__empty .material-symbols-outlined {
+  font-size: 28px;
+  color: rgba(148, 163, 184, 0.88);
+}
+
+.item-history-detail-entry {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.05);
+}
+
+.item-history-detail-entry__thumb {
+  border: none;
+  border-radius: 14px;
+  overflow: hidden;
+  padding: 0;
+  background: #f4f1ea;
+  cursor: pointer;
+  min-height: 118px;
+}
+
+.item-history-detail-entry__thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.item-history-detail-entry__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  justify-content: center;
+}
+
+.item-history-detail-entry__topline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.item-history-detail-entry__topline strong {
+  font-size: 14px;
+  color: var(--color-foreground);
+}
+
+.item-history-detail-entry__topline span,
+.item-history-detail-entry__subline {
+  font-size: 12px;
+  color: var(--color-foreground-muted);
+}
+
+.item-history-detail-entry__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.item-history-detail-entry__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(141, 110, 99, 0.1);
+  color: var(--color-primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .item-history-detail-modal {
+    padding: 12px;
+    align-items: flex-end;
+  }
+
+  .item-history-detail-modal__sheet {
+    max-height: 92vh;
+    border-radius: 24px 24px 18px 18px;
+  }
+
+  .item-history-detail-modal__hero {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 20px 20px 16px;
+  }
+
+  .item-history-detail-modal__preview {
+    min-height: 180px;
+  }
+
+  .item-history-detail-modal__summary h3 {
+    font-size: 20px;
+  }
+
+  .item-history-detail-modal__list {
+    padding: 16px 20px 20px;
+  }
+
+  .item-history-detail-entry {
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .item-history-detail-entry__thumb {
+    min-height: 100px;
+  }
+}
+
+.wardrobe-ctx-menu {
+  position: fixed;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+  padding: 8px 0;
+  width: 220px;
+  z-index: 99999;
+  font-family: 'Manrope', sans-serif;
+  font-size: 14px;
+  color: #333;
+}
+
+.wardrobe-ctx-menu.hidden {
+  display: none;
+}
+
+.wardrobe-ctx-item {
+  width: 100%;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  user-select: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.wardrobe-ctx-item:hover {
+  background: #f5f5f5;
+}
+
+.wardrobe-ctx-item .material-symbols-outlined {
+  font-size: 20px;
+  color: #666;
+}
+
+.wardrobe-ctx-item.danger {
+  color: #ff5252;
+}
+
+.wardrobe-ctx-item.danger .material-symbols-outlined {
+  color: #ff5252;
+}
+
+.wardrobe-ctx-item.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wardrobe-ctx-item.disabled:hover {
+  background: transparent;
 }
 
 /* ===========================================
@@ -537,6 +1380,31 @@
   padding: 2px 0;
   font-weight: 600;
   backdrop-filter: blur(2px);
+}
+
+.bubble-category-badge.interactive {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.bubble-category-badge.interactive:hover {
+  background: rgba(0, 0, 0, 0.8);
+  color: var(--color-primary-light, #e2d1c3);
+}
+
+.bubble-category-select {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .selected-item-bubble.active-main-bubble {
@@ -1577,3 +2445,242 @@
   flex-shrink: 0;
 }
 
+/* ==========================================
+   FAVORITE BUTTON — clothing card overlay
+   ========================================== */
+.clothing-fav-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  border: none;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.15s ease, background 0.2s;
+  padding: 0;
+}
+
+.clothing-history-item:hover .clothing-fav-btn {
+  opacity: 1;
+}
+
+.clothing-fav-btn:hover {
+  background: rgba(0, 0, 0, 0.65);
+  transform: scale(1.1);
+}
+
+.clothing-fav-btn.favorited {
+  opacity: 1;
+  color: #ff4d6d;
+  background: rgba(255, 77, 109, 0.15);
+}
+
+.clothing-fav-btn.favorited:hover {
+  background: rgba(255, 77, 109, 0.3);
+}
+
+/* ==========================================
+   INLINE EDIT — name editing on clothing card
+   ========================================== */
+.clothing-edit-inline {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0, 0, 0, 0.85);
+  padding: 6px 8px;
+  z-index: 5;
+}
+
+.clothing-edit-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+  color: #fff;
+  font-size: 12px;
+  font-family: inherit;
+  padding: 2px 0;
+  outline: none;
+}
+
+.clothing-edit-input:focus {
+  border-bottom-color: var(--color-primary, #c2956b);
+}
+
+/* ==========================================
+   (removed — tryCount badge no longer used)
+   ========================================== */
+
+/* ==========================================
+   COLLECTIONS — grid and cards
+   ========================================== */
+.collections-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 8px;
+}
+
+.collections-count {
+  font-size: 12px;
+  color: var(--text-secondary, #8d7b68);
+  font-weight: 500;
+}
+
+.create-collection-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  border: 1px dashed var(--border-color, #d4c8b8);
+  background: transparent;
+  color: var(--text-secondary, #8d7b68);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.create-collection-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.create-collection-btn:hover {
+  border-color: var(--color-primary, #c2956b);
+  color: var(--color-primary, #c2956b);
+  background: rgba(194, 149, 107, 0.08);
+}
+
+.collections-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 8px 16px 16px;
+  overflow-y: auto;
+}
+
+.collection-card {
+  background: var(--bg-secondary, #f5f0eb);
+  border-radius: 14px;
+  padding: 14px;
+  cursor: pointer;
+  border: 1px solid var(--border-color, #e8e0d4);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s;
+  position: relative;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.collection-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  border-color: var(--color-primary, #c2956b);
+}
+
+.collection-card-emoji {
+  font-size: 24px;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+.collection-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #3e2723);
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collection-card-count {
+  font-size: 11px;
+  color: var(--text-secondary, #8d7b68);
+}
+
+.collection-card-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.1);
+  border: none;
+  color: var(--text-secondary, #8d7b68);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.collection-card:hover .collection-card-delete {
+  opacity: 1;
+}
+
+.collection-card-delete .material-symbols-outlined {
+  font-size: 14px;
+}
+
+/* Collection Detail View */
+.collection-detail-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.collection-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color, #e8e0d4);
+}
+
+.collection-detail-header h3 {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary, #3e2723);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collections empty state */
+.collections-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  text-align: center;
+  gap: 8px;
+  opacity: 0.6;
+}
+
+.collections-empty .material-symbols-outlined {
+  font-size: 36px;
+  color: var(--text-secondary, #8d7b68);
+}
+
+.collections-empty-text {
+  font-size: 13px;
+  color: var(--text-secondary, #8d7b68);
+}

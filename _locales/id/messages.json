@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "Fitly - Coba Pakaian Virtual",
+        "description": "Nama ekstensi yang ditampilkan di Chrome Web Store"
+    },
+    "extension_description": {
+        "message": "Coba pakaian virtual bertenaga AI. Klik kanan gambar pakaian untuk melihat tampilan Anda secara instan.",
+        "description": "Deskripsi ekstensi untuk Chrome Web Store"
+    }
+}

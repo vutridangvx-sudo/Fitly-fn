@@ -20,11 +20,11 @@
    SELECTABLE IMAGES HIGHLIGHT
    =========================================== */
 .vt-selectable {
-  outline: 3px solid #f97316 !important;
-  outline-offset: 2px !important;
+  /* Use box-shadow: 0 0 0 which doesn't affect dimensions or position */
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.45) !important;
   cursor: pointer !important;
-  transition: all 0.15s ease-out !important;
-  position: relative !important;
+  transition: box-shadow 0.2s ease !important;
+  z-index: 10 !important;
 }
 
 .vt-selectable:hover {
