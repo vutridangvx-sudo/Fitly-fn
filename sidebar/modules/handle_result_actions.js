@@ -193,6 +193,39 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
     state.resultImage = imageUrl;
     state.currentResultId = result.id;
 
+    // FIX: Untombstone the result to prevent disappearance on reload
+    // If the image was previously deleted but generated again (e.g. cache hit), 
+    // we must remove it from the local tombstones so loadResults doesn't filter it out.
+    try {
+        chrome.storage.local.get(['fitly_deleted_outfit_ids', 'fitly_deleted_outfit_urls']).then(store => {
+            let modified = false;
+            let ids = new Set(store.fitly_deleted_outfit_ids || []);
+            let urls = new Set(store.fitly_deleted_outfit_urls || []);
+            
+            if (tryonHistoryId && ids.has(String(tryonHistoryId))) {
+                ids.delete(String(tryonHistoryId));
+                modified = true;
+            }
+            
+            const normalizeResultUrl = (u) => {
+                try { return new URL(u).origin + new URL(u).pathname; }
+                catch { return u; }
+            };
+            const normalizedImage = normalizeResultUrl(imageUrl);
+            if (urls.has(normalizedImage)) {
+                urls.delete(normalizedImage);
+                modified = true;
+            }
+            
+            if (modified) {
+                chrome.storage.local.set({
+                    fitly_deleted_outfit_ids: [...ids],
+                    fitly_deleted_outfit_urls: [...urls]
+                });
+            }
+        }).catch(() => {});
+    } catch (_) { /* non-critical */ }
+
     showResultInline(result);
     showSuccessOverlay(true, t('success'));
     setTimeout(() => showSuccessOverlay(false), 2000);
@@ -685,12 +718,13 @@ async function handleUnsatisfied() {
         ? state.results.find(r => String(r.id) === String(refundResultId))
         : null;
     const gemsBeforeTryon = targetResult?.gemsBeforeTryon;
-    let effectiveRefundAmount = GEM_COST_STANDARD;
+    const gemCost = window.GEM_COST_STANDARD || 10;
+    let effectiveRefundAmount = gemCost;
 
     if (gemsBeforeTryon != null) {
         // Cap: refund only up to the pre-tryon balance
         const maxRefund = Math.max(0, gemsBeforeTryon - state.gemsBalance);
-        effectiveRefundAmount = Math.min(GEM_COST_STANDARD, maxRefund);
+        effectiveRefundAmount = Math.min(gemCost, maxRefund);
         if (effectiveRefundAmount <= 0) {
             // User already has MORE gems than before the try-on — no refund needed
             showToast(t('refund_not_needed', window.state?.locale), 'info');
@@ -717,6 +751,7 @@ async function handleUnsatisfied() {
             data: {
                 reason: 'User reported wrong identity in try-on result',
                 amount: effectiveRefundAmount,
+                tryonId: targetResult?.tryonHistoryId || null,
                 resultId: refundResultId || null,
                 maxBalance: gemsBeforeTryon || null  // Backend double-checks cap
             }
@@ -732,7 +767,7 @@ async function handleUnsatisfied() {
             // MUST capture targetResult data BEFORE deleteResult removes it
             if (targetResult) _submitRefundReport(targetResult, effectiveRefundAmount);
 
-            state.gemsBalance = response.newBalance ?? response.gems_remaining ?? (state.gemsBalance + GEM_COST_STANDARD);
+            state.gemsBalance = response.newBalance ?? response.gems_remaining ?? (state.gemsBalance + (window.GEM_COST_STANDARD || 10));
             updateUI();
             showToast(t('refund_success', window.state?.locale), 'success');
 

@@ -19,6 +19,17 @@ import { log } from './debug_logger.js';
 const EDGE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const RATE_LIMIT_RETRY_DELAYS_MS = [2000, 5000, 10000]; // 2s, 5s, 10s exponential backoff
 
+async function _readErrorPayload(response) {
+    const jsonBody = await response.clone().json().catch(() => null);
+    const textBody = await response.clone().text().catch(() => '');
+    const normalizedText = typeof textBody === 'string' ? textBody.trim() : '';
+
+    return {
+        jsonBody,
+        textBody: normalizedText,
+    };
+}
+
 /**
  * Call the process-tryon Edge Function with automatic 401/403/429 handling.
  *
@@ -30,7 +41,7 @@ const RATE_LIMIT_RETRY_DELAYS_MS = [2000, 5000, 10000]; // 2s, 5s, 10s exponenti
  * @param {string} [params.tryOnMode] - 'copy_outfit' | 'style_items'
  * @param {boolean} [params.bypassCache] - Skip server-side result cache and force a fresh AI run
  * @param {string} [params.providerPreference] - 'replicate' | 'openrouter' | 'auto'
- * @param {boolean} [params.disableProviderFallback] - Force a single provider path (used for cancellable jobs)
+ * @param {boolean} [params.disableProviderFallback] - Force a single provider path (defaults to true for try-on)
  * @param {string} [params.tryonId] - Client-generated UUID so the request can be cancelled mid-flight
  * @param {AbortSignal} [params.signal] - Optional external abort signal
  * @returns {object} Parsed JSON result from Edge Function
@@ -42,9 +53,9 @@ export async function callEdgeWithRetry({
     quality,
     accessToken,
     tryOnMode,
-    providerPreference = 'auto',
+    providerPreference = 'openrouter',
     bypassCache = false,
-    disableProviderFallback = false,
+    disableProviderFallback = true,
     tryonId = null,
     signal = null,
 }) {
@@ -135,7 +146,8 @@ export async function callEdgeWithRetry({
 
     // FIX (MEDIUM #9): Handle HTTP 429 rate limit with exponential backoff.
     if (!response.ok && response.status === 429) {
-        const errBody = await response.clone().json().catch(() => ({}));
+        const { jsonBody: errBody } = await _readErrorPayload(response);
+        const errorBody = errBody || {};
         const retryAfterHeader = response.headers.get('Retry-After');
         let waitMs = null;
 
@@ -149,8 +161,8 @@ export async function callEdgeWithRetry({
         }
 
         // Priority 2: retry_after from response body
-        if (!waitMs && errBody?.retry_after) {
-            const parsed = parseInt(errBody.retry_after, 10);
+        if (!waitMs && errorBody?.retry_after) {
+            const parsed = parseInt(errorBody.retry_after, 10);
             if (Number.isFinite(parsed) && parsed > 0) {
                 waitMs = parsed * 1000;
                 console.warn('[EDGE] 429 with retry_after from body:', parsed, 's');
@@ -227,10 +239,17 @@ export async function callEdgeWithRetry({
 
     // Non-auth, non-rate-limit errors
     if (!response.ok) {
-        const errorResult = await response.clone().json().catch(() => ({}));
-        const apiErr = new Error(errorResult.message || errorResult.error || `Lỗi AI try-on (${response.status})`);
+        const { jsonBody, textBody } = await _readErrorPayload(response);
+        const errorResult = jsonBody || {};
+        const message = errorResult.message
+            || errorResult.error
+            || textBody
+            || `Lỗi AI try-on (${response.status})`;
+        const apiErr = new Error(message);
         apiErr.errorCode = errorResult.error || `HTTP_${response.status}`;
         apiErr.retry_after = errorResult.retry_after || null;
+        apiErr.detail = errorResult.detail || null;
+        apiErr.provider_debug = errorResult.provider_debug || null;
         throw apiErr;
     }
 
@@ -278,7 +297,7 @@ function _callTryOnEdge(token, {
             clothing_images: clothingImages,
             quality: quality || 'standard',
             bypass_cache: !!bypassCache,
-            provider_preference: providerPreference || 'auto',
+            provider_preference: providerPreference || 'openrouter',
             disable_provider_fallback: !!disableProviderFallback,
             tryon_mode: tryOnMode || undefined,
             tryon_id: tryonId || undefined,

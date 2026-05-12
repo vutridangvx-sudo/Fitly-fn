@@ -2545,8 +2545,8 @@ async function _confirmDeleteCurrentOutfit() {
         type: 'delete',
         title: 'Xóa outfit này?',
         message: 'Outfit sẽ bị xóa vĩnh viễn và không thể khôi phục.',
-        confirmText: 'Xóa',
-        cancelText: 'Hủy'
+        confirmText: typeof t === 'function' ? t('delete', {default: 'Xóa'}) : 'Xóa',
+        cancelText: typeof t === 'function' ? t('cancel', {default: 'Hủy'}) : 'Hủy'
     });
 }
 
@@ -2601,7 +2601,7 @@ async function continueStylingFromOutfit(outfit) {
     if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
 
     _odToast(
-        _odT('all_outfits.continue_styling_ready', 'Đã dùng outfit này làm ảnh mẫu. Chọn món mới để phối tiếp.'),
+        _odT('all_outfits.continue_styling_ready', 'This outfit is now your base model. Pick new items to keep styling.'),
         'success'
     );
 

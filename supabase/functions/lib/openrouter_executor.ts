@@ -71,6 +71,16 @@ export interface OpenRouterExecutionResult {
  * @returns base64 data URL of generated image (data:image/png;base64,...)
  * @throws Error if API fails or no image in response
  */
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  let binary = ''
+  const bytes = new Uint8Array(buffer)
+  const len = bytes.byteLength
+  for (let i = 0; i < len; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary)
+}
+
 export async function callOpenRouter(
   apiKey: string,
   contentParts: OpenRouterContentPart[],
@@ -83,12 +93,32 @@ export async function callOpenRouter(
 
   console.log(`[OpenRouter] Calling model=${modelName}, images=${imageCount}, prompt_len=${promptLength}`)
 
+  // Convert HTTP URLs to base64 Data URLs
+  const resolvedContentParts = await Promise.all(contentParts.map(async (part) => {
+    if (part.type === 'image_url' && part.image_url?.url && part.image_url.url.startsWith('http')) {
+      try {
+        const res = await fetch(part.image_url.url)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const arrayBuffer = await res.arrayBuffer()
+        const mimeType = res.headers.get('content-type') || 'image/jpeg'
+        const base64 = arrayBufferToBase64(arrayBuffer)
+        return {
+          ...part,
+          image_url: { url: `data:${mimeType};base64,${base64}` }
+        }
+      } catch (e) {
+        console.warn(`[OpenRouter] Failed to convert image to base64, falling back to URL`, e)
+      }
+    }
+    return part
+  }))
+
   const requestBody = {
     model: modelName,
     messages: [
       {
         role: 'user',
-        content: contentParts,
+        content: resolvedContentParts,
       },
     ],
     modalities: ['image', 'text'],
@@ -165,11 +195,12 @@ export async function callOpenRouter(
 export async function callOpenRouterWithRetry(
   apiKey: string,
   contentParts: OpenRouterContentPart[],
-  maxRetries = 2
+  maxRetries = 2,
+  modelCandidates: string[] = OPENROUTER_MODEL_CANDIDATES,
 ): Promise<OpenRouterExecutionResult> {
   let lastError: Error | null = null
 
-  for (const modelName of OPENROUTER_MODEL_CANDIDATES) {
+  for (const modelName of modelCandidates) {
     console.log(`[OpenRouter] ▶️ Trying model candidate: ${modelName}`)
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {

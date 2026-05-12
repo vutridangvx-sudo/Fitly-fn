@@ -926,7 +926,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   width: 100%;
+}
+
+.visual-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.visual-header-title > span:first-child {
+  white-space: nowrap;
 }
 
 /* --- MIX & MATCH TOGGLE --- */
@@ -943,6 +957,7 @@
   font-family: var(--font-family-body);
   position: relative;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .mix-match-toggle .toggle-icon {
@@ -2069,6 +2084,48 @@
 
 .slot-dropdown-upload-btn:hover {
   background: #1760dc;
+  transform: translateY(-1px);
+}
+
+.slot-dropdown-ai-hairstyle-btn,
+.slot-dropdown-ai-hairstyle-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(141, 110, 99, 0.16);
+  background: #fff8f4;
+  color: #8d4f37;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.slot-dropdown-ai-hairstyle-btn {
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.slot-dropdown-ai-hairstyle-empty-btn {
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.slot-dropdown-ai-hairstyle-btn.hidden,
+.slot-dropdown-ai-hairstyle-empty-btn.hidden {
+  display: none;
+}
+
+.slot-dropdown-ai-hairstyle-btn .material-symbols-outlined,
+.slot-dropdown-ai-hairstyle-empty-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.slot-dropdown-ai-hairstyle-btn:hover,
+.slot-dropdown-ai-hairstyle-empty-btn:hover {
+  background: #fff1e8;
+  border-color: rgba(141, 110, 99, 0.28);
   transform: translateY(-1px);
 }
 

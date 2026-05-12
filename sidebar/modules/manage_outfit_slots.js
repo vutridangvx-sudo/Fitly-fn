@@ -20,16 +20,19 @@
 // CONSTANTS
 // ==========================================
 
-const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories'];
+const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'hairstyle'];
 
 const CATEGORY_LABELS = {
-    top: 'Áo',
-    bottom: 'Quần',
-    dress: 'Váy/Đầm',
-    outerwear: 'Áo khoác',
-    shoes: 'Giày',
-    accessories: 'Phụ kiện'
+    get top() { return typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo'; },
+    get bottom() { return typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần'; },
+    get dress() { return typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm'; },
+    get outerwear() { return typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác'; },
+    get shoes() { return typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày'; },
+    get accessories() { return typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'; },
+    get hairstyle() { return typeof t === 'function' ? t('hairstyle', {default: 'Kiểu tóc'}) : 'Kiểu tóc'; },
 };
+
+const AUTO_HAIRSTYLE_ITEM_ID = 'fitly-auto-hairstyle';
 
 // ==========================================
 // PRIVATE STATE
@@ -105,15 +108,15 @@ function _getHiddenSlotsByHero() {
     return hidden;
 }
 
-/** Hero badge label map */
 const HERO_BADGE_LABELS = {
-    top: '👕 Áo',
-    bottom: '👖 Quần',
-    dress: '👗 Váy/Đầm',
-    outerwear: '🧥 Áo khoác',
-    shoes: '👟 Giày',
-    accessories: '👜 Phụ kiện',
-    outfit: '✨ Outfit',
+    get top() { return `👕 ${typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo'}`; },
+    get bottom() { return `👖 ${typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần'}`; },
+    get dress() { return `👗 ${typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm'}`; },
+    get outerwear() { return `🧥 ${typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác'}`; },
+    get shoes() { return `👟 ${typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày'}`; },
+    get accessories() { return `👜 ${typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'}`; },
+    get hairstyle() { return `✂️ ${typeof t === 'function' ? t('hairstyle', {default: 'Kiểu tóc'}) : 'Kiểu tóc'}`; },
+    get outfit() { return '✨ Outfit'; },
 };
 
 /**
@@ -139,13 +142,14 @@ function _updateHeroBadge() {
 
 /**
  * Returns human-readable conflict reason for tooltip.
+ * hairstyle never conflicts — it is a style reference, not a garment.
  */
 function _getConflictReason(category) {
     if (category === 'top' || category === 'bottom') {
-        return 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần';
+        return typeof t === 'function' ? t('conflict_reason_top_bottom', {default: 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần'}) : 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần';
     }
     if (category === 'dress') {
-        return 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy';
+        return typeof t === 'function' ? t('conflict_reason_dress', {default: 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy'}) : 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy';
     }
     return '';
 }
@@ -164,6 +168,49 @@ function _isSameItem(a, b) {
     if (a.id && b.id && a.id === b.id) return true;
     if (a.imageUrl && b.imageUrl && a.imageUrl === b.imageUrl) return true;
     return false;
+}
+
+function _buildAutoHairstylePreview() {
+    const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+            <rect width="80" height="80" rx="18" fill="#fff4ec"/>
+            <path d="M22 39c0-14 8-24 19-24 12 0 20 9 20 23 0 13-8 24-20 24-11 0-19-10-19-23Z" fill="#8d5a44"/>
+            <path d="M24 39c7-2 15-8 21-18 8 3 13 10 13 19 0 12-7 21-17 21-10 0-17-9-17-22Z" fill="#f5c9a9"/>
+            <path d="M22 40c7-2 17-10 22-21 9 4 15 12 15 23-3-12-9-17-16-20-4 8-12 15-21 18Z" fill="#5d3829"/>
+            <path d="M29 58c8 8 18 8 26 0" fill="none" stroke="#8d5a44" stroke-width="4" stroke-linecap="round"/>
+            <path d="M61 17l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" fill="#2f80ff"/>
+        </svg>
+    `.replace(/\s+/g, ' ').trim();
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function _createAutoHairstyleItem() {
+    return {
+        id: AUTO_HAIRSTYLE_ITEM_ID,
+        imageUrl: _buildAutoHairstylePreview(),
+        originalUrl: null,
+        _originalUrl: null,
+        name: 'AI tự tạo kiểu tóc',
+        category: 'hairstyle',
+        imageType: 'ai_generated',
+        sourceType: 'ai_generated',
+        isAutoHairstyle: true,
+        hairstyleMode: 'auto',
+        hairstyle_mode: 'auto',
+    };
+}
+
+async function selectAutoGeneratedHairstyle() {
+    await selectItemFromSlot(_createAutoHairstyleItem());
+    if (typeof showToast === 'function') {
+        showToast('AI sẽ tự tạo kiểu tóc phù hợp với outfit', 'success');
+    }
+}
+
+function _syncHairstyleActions(category) {
+    const isHairstyle = category === 'hairstyle';
+    document.getElementById('slot-dropdown-ai-hairstyle-btn')?.classList.toggle('hidden', !isHairstyle);
+    document.querySelector('.slot-dropdown-ai-hairstyle-empty-btn')?.classList.toggle('hidden', !isHairstyle);
 }
 
 function _renderAccessoryStack(stackEl, badgeEl, items) {
@@ -469,6 +516,7 @@ function openSlotDropdown(category) {
 
     _activeDropdownCategory = category;
     _syncActiveSlotUI(category);
+    _syncHairstyleActions(category);
 
     // Update title
     const titleEl = document.getElementById('slot-dropdown-title');
@@ -576,6 +624,7 @@ function closeSlotDropdown() {
     if (panel) panel.classList.add('hidden');
     _activeDropdownCategory = null;
     _syncActiveSlotUI(null);
+    _syncHairstyleActions(null);
     document.removeEventListener('click', _closeDropdownOnOutsideClick);
 }
 
@@ -610,10 +659,10 @@ async function selectItemFromSlot(item) {
                 const confirmed = await showConfirmDialog({
                     type: 'warning',
                     icon: '👗',
-                    title: 'Thay đổi trang phục?',
-                    message: `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`,
-                    confirmText: 'Đồng ý',
-                    cancelText: 'Giữ nguyên',
+                    title: typeof t === 'function' ? t('change_outfit_title', {default: 'Thay đổi trang phục?'}) : 'Thay đổi trang phục?',
+                    message: typeof t === 'function' ? t('change_dress_warning', {default: `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`}).replace('{labels}', removedLabels.join(' & ')) : `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`,
+                    confirmText: typeof t === 'function' ? t('agree', {default: 'Đồng ý'}) : 'Đồng ý',
+                    cancelText: typeof t === 'function' ? t('keep_current', {default: 'Giữ nguyên'}) : 'Giữ nguyên',
                 });
                 if (!confirmed) return;  // user cancelled — preserve current selection
             }
@@ -727,6 +776,11 @@ function initOutfitSlots() {
         closeSlotDropdown();
     });
 
+    document.getElementById('slot-dropdown-ai-hairstyle-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectAutoGeneratedHairstyle();
+    });
+
     // Empty state upload button
     const emptyUploadBtn = document.querySelector('.slot-dropdown-upload-empty-btn');
     if (emptyUploadBtn) {
@@ -738,6 +792,52 @@ function initOutfitSlots() {
                 });
             }
             closeSlotDropdown();
+        });
+    }
+
+    document.querySelector('.slot-dropdown-ai-hairstyle-empty-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectAutoGeneratedHairstyle();
+    });
+
+    // Make hero category badge clickable to change category
+    const heroBadge = document.getElementById('hero-category-badge');
+    if (heroBadge) {
+        heroBadge.classList.add('interactive');
+        heroBadge.style.cursor = 'pointer';
+        heroBadge.title = typeof t === 'function' ? t('change_category', {default: 'Đổi phân loại'}) : 'Đổi phân loại';
+        
+        heroBadge.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const hero = _getHeroItem();
+            if (!hero) return;
+            
+            if (window.showQuickCategoryPicker) {
+                const result = await window.showQuickCategoryPicker(hero.imageUrl, {
+                    defaultCategory: hero.category,
+                    hideOwnership: true,
+                    confirmTextFallback: 'Cập nhật'
+                });
+                
+                if (result && result.category && result.category !== hero.category) {
+                    const itemCopy = { ...hero, category: result.category };
+                    
+                    // Remove current item manually so toggleClothingSelection adds it as new
+                    const idx = state.selectedItems.findIndex(i => i.id === hero.id || i.imageUrl === hero.imageUrl);
+                    if (idx > -1) {
+                        state.selectedItems.splice(idx, 1);
+                    }
+                    
+                    if (window.toggleClothingSelection) {
+                        toggleClothingSelection(itemCopy);
+                    } else {
+                        state.selectedItems.push(itemCopy);
+                        if (window.saveSelectedItems) saveSelectedItems();
+                        if (window.updateUI) updateUI();
+                        renderOutfitSlotsGrid();
+                    }
+                }
+            }
         });
     }
 
@@ -755,4 +855,5 @@ window.closeSlotDropdown = closeSlotDropdown;
 window.selectItemFromSlot = selectItemFromSlot;
 window.removeItemFromSlot = removeItemFromSlot;
 window.removeAccessoryItem = removeAccessoryItem;
+window.selectAutoGeneratedHairstyle = selectAutoGeneratedHairstyle;
 window.initOutfitSlots = initOutfitSlots;

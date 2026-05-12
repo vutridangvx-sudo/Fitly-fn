@@ -394,28 +394,49 @@ function updateUI() {
         const duplicateWarning = elements.duplicateTryOnWarning || document.getElementById('duplicate-tryon-warning');
         const duplicateWarningText = elements.duplicateTryOnWarningText || document.getElementById('duplicate-tryon-warning-text');
 
-        elements.tryOnBtn.disabled = !hasModel || !hasClothing || !hasGems || state.isProcessing || duplicateTryOnInfo.isDuplicate;
-        elements.tryOnBtn.classList.toggle('is-duplicate-selection', !!duplicateTryOnInfo.isDuplicate);
+        const currentSelectionKey = state.modelImage + '|' + state.selectedItems.map(i => i.id || i.url).join(',');
+        if (window._lastSelectionKey !== currentSelectionKey) {
+            window._pendingDuplicateRetry = false;
+            window._lastSelectionKey = currentSelectionKey;
+        }
+
+        const isPendingRetry = window._pendingDuplicateRetry === true;
+
+        elements.tryOnBtn.disabled = !hasModel || !hasClothing || !hasGems || state.isProcessing;
+        elements.tryOnBtn.classList.toggle('is-duplicate-selection', !!duplicateTryOnInfo.isDuplicate && !isPendingRetry);
 
         if (duplicateWarning) {
-            duplicateWarning.classList.toggle('hidden', !duplicateTryOnInfo.isDuplicate);
+            duplicateWarning.classList.toggle('hidden', !duplicateTryOnInfo.isDuplicate || isPendingRetry);
         }
         if (duplicateWarningText) {
-            duplicateWarningText.textContent = duplicateTryOnInfo.isDuplicate
+            duplicateWarningText.textContent = (duplicateTryOnInfo.isDuplicate && !isPendingRetry)
                 ? _buildDuplicateTryOnWarningText(duplicateTryOnInfo)
                 : '';
         }
 
         if (state.isProcessing) {
             elements.tryOnBtn.innerHTML = `<span class="btn-spinner"></span> ${t('processing')}...`;
-        } else if (duplicateTryOnInfo.isDuplicate) {
-            elements.tryOnBtn.innerHTML = `↺ ${t('try_on_button.already_tried_combo', { default: 'Already tried this combo' })}`;
         } else if (!hasModel || !hasClothing) {
-            elements.tryOnBtn.innerHTML = `✨ ${t('try_on_button.try_now')} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
+            const btnText = state.mixMatchMode ? t('already_tried_mix_match', { default: 'Phối đồ' }) : t('try_on_button.try_now');
+            elements.tryOnBtn.innerHTML = `✨ ${btnText} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
+            elements.tryOnBtn.classList.remove('confirm-retry-btn');
         } else if (!hasGems) {
             elements.tryOnBtn.innerHTML = `💎 ${t('try_on_button.not_enough_gems')}`;
+            elements.tryOnBtn.classList.remove('confirm-retry-btn');
+        } else if (state.mixMatchMode) {
+            const btnText = t('already_tried_mix_match', { default: 'Phối đồ' });
+            elements.tryOnBtn.innerHTML = `✨ ${btnText} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
+            elements.tryOnBtn.classList.remove('confirm-retry-btn');
+        } else if (duplicateTryOnInfo.isDuplicate && !isPendingRetry) {
+            const btnText = t('try_on_button.already_tried_combo', { default: 'Đã thử combo này' });
+            elements.tryOnBtn.innerHTML = `↺ ${btnText}`;
+            elements.tryOnBtn.classList.remove('confirm-retry-btn');
+        } else if (isPendingRetry) {
+            elements.tryOnBtn.innerHTML = `✨ ${t('try_on_button.confirm_retry', { default: 'Try again anyway' })}`;
+            elements.tryOnBtn.classList.add('confirm-retry-btn');
         } else {
             elements.tryOnBtn.innerHTML = `✨ ${t('try_on_button.try_now')} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
+            elements.tryOnBtn.classList.remove('confirm-retry-btn');
         }
     }
 

@@ -26,6 +26,7 @@ export interface ClothingItem {
   sub_category?: string
   transfer_mode?: 'full_outfit' | 'single_item' | 'overlay'
   headwear_mode?: HeadwearMode
+  hairstyle_mode?: 'auto'
 }
 
 export interface PromptBuilderInput {
@@ -48,6 +49,8 @@ const CATEGORY_PRIORITY: Record<string, number> = {
   shoes: 4,
   accessories: 5,
   accessory: 5,
+  // hairstyle is processed last — it is a style reference overlay, not a garment
+  hairstyle: 9,
 }
 
 function withQualitySuffix(quality: string): string {
@@ -67,7 +70,7 @@ function shouldReplaceExistingHeadwear(items: ClothingItem[] | ClothingItem | un
 
 function buildHeadwearIdentityRule(allowHeadwearReplacement: boolean, subjectLabel: string): string {
   if (!allowHeadwearReplacement) {
-    return `- If the ${subjectLabel} wears a hardhat, helmet, glasses, or safety gear, preserve it exactly`
+    return `- If the ${subjectLabel} wears a hardhat, helmet, glasses, or safety gear, preserve it exactly. This also applies to hats, caps, hoods, headscarves, and any hair-covering headwear; do NOT remove it, lift it, reveal hidden hair, or invent a visible hairstyle underneath unless explicit headwear replacement mode is enabled`
   }
 
   return `- HEADWEAR REPLACEMENT MODE: if the reference outfit clearly includes headwear (ghutra, keffiyeh, shemagh, turban, hood, headscarf, hat, cap, or similar), replace the ${subjectLabel}'s existing hardhat/helmet/hat with that reference headwear while keeping the face below the eyebrows identical`
@@ -103,8 +106,24 @@ EYE / FACE ANCHORING (MOST CRITICAL):
    - If the eye region does not match the ${normalizedSubject} exactly, redo the image before final output`.trimEnd()
 }
 
+function buildHeadNeckShoulderSeamLock(subjectLabel: string): string {
+  const normalizedSubject = normalizeMetadataText(subjectLabel) || 'original person'
+
+  return `
+HEAD / NECK / SHOULDER SEAM LOCK:
+   - Do NOT generate a new torso and paste the original head onto it
+   - Keep the ${normalizedSubject}'s exact head tilt, chin position, neck length, neck thickness, shoulder slope, and shoulder width
+   - The chin-to-neck-to-collar alignment must remain anatomically continuous with no cut line, floating head, stretched neck, or shifted shoulder base
+   - The shirt collar must wrap around the original neck naturally, following the same camera perspective and lighting as the ${normalizedSubject}
+   - When replacing a top with a different neckline, reconstruct only the garment edge and exposed skin; do NOT move the head, jaw, throat, collarbones, shoulders, or upper chest anchor points`.trimEnd()
+}
+
 function normalizeLabel(item: ClothingItem): string {
   return item.name || item.sub_category || item.category || 'Item'
+}
+
+function isAutoHairstyleItem(item: ClothingItem): boolean {
+  return (item.category || '').toLowerCase() === 'hairstyle' && item.hairstyle_mode === 'auto'
 }
 
 function resolveAccessorySubCategory(item: ClothingItem): string | null {
@@ -166,6 +185,16 @@ function placementHint(item: ClothingItem): string {
         return 'wear properly as an accessory in the correct body position'
     }
   }
+  if (category === 'hairstyle') {
+    // [Domain:Hairstyle] STEP 1 — style reference: apply hair only, all other identity features locked
+    return (
+      'HAIRSTYLE REFERENCE — Apply ONLY the hair color, cut, length, texture, volume, and styling from this reference image. ' +
+      'Do NOT copy the reference model\'s face, skin tone, facial features, head shape, or body. ' +
+      'Change ONLY the visible hair on the person\'s head. All face identity features (eyes, nose, lips, jawline, skin tone) MUST remain 100% identical to the original person. ' +
+      'If the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or any hair-covering headwear, preserve that headwear exactly and do NOT invent hidden hair or make a new hairstyle visible underneath it. ' +
+      'Match natural gravity and head tilt from the original photo.'
+    )
+  }
   return 'wear on body'
 }
 
@@ -201,6 +230,10 @@ function normalizeFitIntent(value?: ClothingItem['fit_intent'] | string): Clothi
 }
 
 function buildMetadataInstruction(item: ClothingItem): string {
+  if (isAutoHairstyleItem(item)) {
+    return 'AUTO HAIRSTYLE STYLING — choose a flattering hairstyle only where hair is actually visible and uncovered. If the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or other hair-covering headwear, preserve the headwear exactly and do NOT create visible hair or remove the headwear. Do not use a reference image.'
+  }
+
   const metadataDetails = [
     normalizeMetadataText(item.color) ? `Dominant color: ${normalizeMetadataText(item.color)}.` : null,
     normalizeMetadataText(item.material) ? `Material: ${normalizeMetadataText(item.material)}.` : null,
@@ -217,6 +250,10 @@ function buildMetadataInstruction(item: ClothingItem): string {
 
 function buildClothingDetailBlock(items: ClothingItem[]): string {
   const lines = items.map((item, index) => {
+    if (isAutoHairstyleItem(item)) {
+      return `${index + 1}. ${normalizeLabel(item)} [AUTO HAIRSTYLE STYLING: choose a flattering hairstyle only where hair is visible; if helmet/hat/headwear covers the hair, preserve the headwear and skip visible hair changes]`
+    }
+
     const metadata = [
       normalizeMetadataText(item.color) ? `color=${normalizeMetadataText(item.color)}` : null,
       normalizeMetadataText(item.material) ? `material=${normalizeMetadataText(item.material)}` : null,
@@ -229,6 +266,23 @@ function buildClothingDetailBlock(items: ClothingItem[]): string {
   })
 
   return lines.join('\n')
+}
+
+function buildAutoHairstyleRules(items: ClothingItem[]): string {
+  if (!items.some(isAutoHairstyleItem)) {
+    return ''
+  }
+
+  return `
+AUTO HAIRSTYLE STYLING:
+   - The user selected "AI tự tạo kiểu tóc"; there is NO hairstyle reference image.
+   - Choose a flattering hairstyle that matches the outfit, face shape, visible hairline, age, gender presentation, and photo context ONLY where hair is actually visible.
+   - HEADWEAR OVERRIDE: if the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or any hair-covering headwear, preserve that headwear exactly, do NOT remove or lift it, do NOT reveal hidden hair, and do NOT generate a visible hairstyle under/through it.
+   - If hair is mostly covered by headwear, treat the hairstyle request as no visible hair change rather than changing the helmet/hat/headwear.
+   - Keep the person's face, skin tone, body, pose, and hairline unchanged.
+   - Change only visible, uncovered hair: cut, length, texture, volume, parting, and styling may change naturally where unobstructed.
+   - Do NOT alter eyes, eyebrows, nose, lips, jawline, ears, neck, body proportions, clothing fit, camera framing, or background.
+   - The result should look like the same person professionally styled for this outfit.`.trimEnd()
 }
 
 function buildOutfitReferenceNotes(item?: ClothingItem): string {
@@ -305,8 +359,22 @@ function buildFramingLockRules(targetLabel: string, indent = '- '): string {
     `${indent}Preserve the same visible body coverage and composition in frame`,
     `${indent}If the ${targetPhotoLabel} is full-body or head-to-toe, the output MUST remain full-body/head-to-toe with head, legs, and feet visible`,
     `${indent}Preserve headroom, footroom, margins, and body placement in the frame`,
+    `${indent}Preserve the same head-to-foot height in frame and the same vertical landmark positions: top of head/helmet, chin, shoulders, elbows, waist, knees, ankles, and shoe soles`,
+    `${indent}Do NOT stretch, shrink, elongate, compress, or cartoon-proportion the person while fitting clothing`,
     `${indent}Do NOT turn a full-body shot into a waist-up, chest-up, or knee-up shot`,
   ].join('\n')
+}
+
+/**
+ * isHairstyleItem — Returns true if any item in the list is a hairstyle reference.
+ * Used by process-tryon to conditionally relax the identity lock on hair.
+ */
+export function isHairstyleItem(item: ClothingItem): boolean {
+  return (item.category || '').toLowerCase() === 'hairstyle'
+}
+
+export function hasHairstyleItem(items: ClothingItem[]): boolean {
+  return items.some(isHairstyleItem)
 }
 
 export function sortClothingItemsForStyling(items: ClothingItem[]): ClothingItem[] {
@@ -394,6 +462,7 @@ ${buildOutfitReferenceNotes(referenceItem)}
    - If target is leaning left, output MUST lean left. If target has arms crossed, output MUST have arms crossed
    - The camera angle and distance MUST match the TARGET PERSON's photo exactly
 ${buildFramingLockRules('TARGET PERSON', '   - ')}
+${buildHeadNeckShoulderSeamLock('TARGET PERSON')}
 
 2. BODY SHAPE PRESERVATION (NON-NEGOTIABLE):
    - Keep the TARGET PERSON's EXACT body proportions: same waist, same shoulders, same legs, same arms
@@ -419,6 +488,7 @@ ${buildFramingLockRules('TARGET PERSON', '   - ')}
    - Same apparent age group and facial maturity; if the target person is a child, the output must remain the same child
    ${buildHeadwearIdentityRule(allowHeadwearReplacement, 'TARGET PERSON')}
 ${buildEyeAnchoringBlock('TARGET PERSON', allowHeadwearReplacement)}
+${buildHeadNeckShoulderSeamLock('TARGET PERSON')}
 
 4. CLOTHING APPLICATION:
    - Map the extracted clothing onto the TARGET PERSON's unchanged body
@@ -456,13 +526,18 @@ export function buildTryOnPrompt(input: PromptBuilderInput): string {
   const clothingDetails = buildClothingDetailBlock(clothingItems)
   const allowHeadwearReplacement = shouldReplaceExistingHeadwear(clothingItems)
   const onePieceConversionRules = buildOnePieceConversionRules(clothingItems)
+  const autoHairstyleRules = buildAutoHairstyleRules(clothingItems)
+  const hasAutoHairstyle = clothingItems.some(isAutoHairstyleItem)
+  const identityHairRule = hasAutoHairstyle
+    ? 'Keep the EXACT same face, hairline, skin tone, body shape from the original photo'
+    : 'Keep the EXACT same face, hair, skin tone, body shape from the original photo'
 
   const prompt = `VIRTUAL CLOTHING TRY-ON - STRICT ACCURACY REQUIRED
 
 YOU MUST FOLLOW THESE RULES EXACTLY:
 
 1. IDENTITY PRESERVATION (CRITICAL):
-   - Keep the EXACT same face, hair, skin tone, body shape from the original photo
+   - ${identityHairRule}
    - Keep the EXACT same pose and background
    - Keep the EXACT same camera angle, camera distance, framing, crop, headroom, footroom, and perspective
    - Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person
@@ -471,6 +546,8 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
    - Do NOT turn a full-body shot into a waist-up, chest-up, or knee-up shot
    - Preserve the EXACT same age group and developmental stage; if the original person is a child, the output must remain the same child
    - HEAD-TO-BODY ratio must remain identical to the original person
+   - Preserve the same head-to-foot height in frame and the same vertical landmark positions: top of head/helmet, chin, shoulders, elbows, waist, knees, ankles, and shoe soles
+   - Do NOT stretch, shrink, elongate, compress, or cartoon-proportion the person while fitting clothing
    - Shoulder width, neck length, torso length, arm length, and leg length must remain identical to the original person
    - Chest / bust / pectoral size, projection, contour, spacing, and underbust line must remain identical to the original person
    - Ribcage width, upper-torso thickness, abdomen volume, waist curve, and hip width must remain identical to the original person
@@ -484,6 +561,7 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
    - The clothing reference person's chest / bust / torso silhouette is irrelevant and must NEVER be copied
    ${buildHeadwearIdentityRule(allowHeadwearReplacement, 'original person')}
 ${buildEyeAnchoringBlock('original person', allowHeadwearReplacement)}
+${buildHeadNeckShoulderSeamLock('original person')}
 
 2. CLOTHING PLACEMENT (CRITICAL):
    - SHOES must be WORN ON THE FEET of the person, NOT floating or placed beside them
@@ -493,6 +571,7 @@ ${buildEyeAnchoringBlock('original person', allowHeadwearReplacement)}
    - OUTERWEAR must be worn naturally as the top layer
    - ACCESSORIES must be worn properly on the correct body area such as face, head, neck, shoulder, waist, hand, or wrist
 ${buildHeadwearReplacementBlock(allowHeadwearReplacement, 'original person')}
+${autoHairstyleRules}
 
 3. COLOR & DESIGN ACCURACY (CRITICAL):
    - Each clothing item MUST have the EXACT SAME COLOR as shown in its reference image
@@ -568,6 +647,14 @@ export function buildStyleItemsContentParts(params: {
   sortedItems.forEach((item, idx) => {
     const label = normalizeLabel(item)
     const imageUrl = params.clothingImageUrls[idx]
+    if (isAutoHairstyleItem(item)) {
+      parts.push({
+        type: 'text',
+        text: `ITEM ${idx + 1}: "${label}" - AUTO HAIRSTYLE STYLING. Choose a flattering hairstyle only where hair is visible and uncovered. If the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or other hair-covering headwear, preserve that headwear exactly and skip visible hair changes; do NOT remove headwear or invent hidden hair. Keep the person's face, skin tone, body, pose, and hairline unchanged. No hairstyle reference image is provided.`,
+      })
+      return
+    }
+
     if (!imageUrl) return
 
     parts.push({

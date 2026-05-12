@@ -178,7 +178,7 @@ export async function handleProcessTryOn(data) {
         // STEP 3: Normalize + compress images
         const { modelImage, compressedClothing } = await _prepareImages(data);
 
-        // STEP 4: Call Edge Function with provider auto-selection + retry
+        // STEP 4: Call Edge Function with OpenRouter-first routing
         const result = await callEdgeWithRetry({
             modelImage,
             clothingImages: compressedClothing,
@@ -186,9 +186,11 @@ export async function handleProcessTryOn(data) {
             accessToken,
             tryonId,
             tryOnMode: data.tryon_mode,
-            providerPreference: data.provider_preference || 'auto',
+            providerPreference: data.provider_preference || 'openrouter',
             bypassCache: !!data.bypass_cache,
-            disableProviderFallback: !!data.disable_provider_fallback,
+            disableProviderFallback: data.disable_provider_fallback !== undefined
+                ? !!data.disable_provider_fallback
+                : true,
             signal: requestState.controller.signal,
         });
 
@@ -257,6 +259,8 @@ export async function handleProcessTryOn(data) {
                 error: error.message,
                 errorCode: error.errorCode,
                 retry_after: error.retry_after || null,
+                detail: error.detail || null,
+                provider_debug: error.provider_debug || null,
             };
         }
         // Network / unexpected errors
@@ -423,11 +427,18 @@ export async function handleRefundGems(data) {
     log('[Fitly] Processing gem refund:', data.reason, 'Amount:', refundAmount);
 
     // FIX (LOW #15): Generate a refund audit ID so every refund operation is traceable.
-    // The RPC stores p_tryon_id; when data.tryonId is absent (e.g., satisfaction-bar refund),
-    // pass resultId. When neither is available, generate a UUID so the refund is still auditable.
-    const auditRefundId = data.tryonId
-        || data.resultId
-        || (globalThis.crypto?.randomUUID?.() || `refund-${Date.now()}`);
+    // The RPC stores p_tryon_id; when data.tryonId is absent or invalid, generate a UUID.
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let auditRefundId = null;
+    if (data.tryonId && uuidRegex.test(data.tryonId)) {
+        auditRefundId = data.tryonId;
+    } else {
+        try {
+            auditRefundId = globalThis.crypto?.randomUUID?.() || null;
+        } catch (e) {
+            auditRefundId = null;
+        }
+    }
 
     // SECURITY: Validate refund amount — only allow standard gem cost
     if (refundAmount > _GEM_COST_STANDARD || refundAmount <= 0) {

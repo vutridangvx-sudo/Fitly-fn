@@ -26,7 +26,7 @@ let pendingPaymentMonitor = null;
 function buildPaymentSuccessMessage(gainedGems) {
     const locale = window.state?.locale || 'en';
     return locale === 'vi'
-        ? `Thanh toán thành công. Đã cộng ${gainedGems} gems.`
+        ? (typeof t === 'function' ? t('payment_success_gems', {default: `Thanh toán thành công. Đã cộng ${gainedGems} gems.`}).replace('{count}', gainedGems) : `Thanh toán thành công. Đã cộng ${gainedGems} gems.`)
         : `Payment successful. ${gainedGems} gems added.`;
 }
 
@@ -356,7 +356,7 @@ async function initializeGemPackages() {
         // Show fallback UI
         const container = document.querySelector('.gem-packages');
         if (container) {
-            container.innerHTML = '<p style="text-align: center; color: #666;">Không có gói gems nào khả dụng</p>';
+            container.innerHTML = '<p style="text-align: center; color: #666;">${typeof t === "function" ? t("no_gem_packages", {default: "Không có gói gems nào khả dụng"}) : "Không có gói gems nào khả dụng"}</p>';
         }
         return;
     }

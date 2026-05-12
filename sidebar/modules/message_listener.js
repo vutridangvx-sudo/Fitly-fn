@@ -82,9 +82,16 @@ function listenForMessages() {
                         }
 
                         // STEP 2: Đã đăng nhập → lấy pending item và mở modal
-                        const session = await chrome.storage.session.get(['pending_wardrobe_item']);
-                        if (session.pending_wardrobe_item && typeof openAddWardrobeModal === 'function') {
-                            openAddWardrobeModal(session.pending_wardrobe_item);
+                        const directItem = message.item && typeof message.item === 'object'
+                            ? message.item
+                            : null;
+                        const session = directItem
+                            ? {}
+                            : await chrome.storage.session.get(['pending_wardrobe_item']);
+                        const pendingItem = directItem || session.pending_wardrobe_item;
+
+                        if (pendingItem && typeof openAddWardrobeModal === 'function') {
+                            openAddWardrobeModal(pendingItem);
                             // Xóa pending item sau khi đã lấy
                             await chrome.storage.session.remove(['pending_wardrobe_item']);
                         }
@@ -234,18 +241,31 @@ async function handleIncomingCapturedClothingImage(options = {}) {
         state._lastCapturedAt = Date.now();
     }
 
-    // STEP: Determine category — use detected or ask user via picker
-    // 'unknown' from inferCategoryFromUrl means no confident match → treat as null
-    let category = (detectedCategory && detectedCategory !== 'unknown') ? detectedCategory : null;
+    // STEP: Determine category — LUÔN hỏi user qua picker để tránh phân loại sai.
+    // detectedCategory (từ inferCategoryFromUrl) chỉ dùng làm giá trị DEFAULT pre-select
+    // trong picker — user vẫn có thể chọn lại nếu AI đoán sai (vd: túi bị đoán thành giày).
+    // Chỉ bỏ qua picker khi showQuickCategoryPicker không available (legacy fallback).
+    let category = null;
     let isOwned = undefined; // undefined = let backend decide based on storage_type
-    if (!category && typeof window.showQuickCategoryPicker === 'function') {
-        // No metadata available (region capture / image picker) → ask user
-        console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
+
+    // Normalize detectedCategory: 'unknown' → null (no confident match)
+    const suggestedCategory = (detectedCategory && detectedCategory !== 'unknown')
+        ? detectedCategory
+        : null;
+
+    if (typeof window.showQuickCategoryPicker === 'function') {
+        // Always show picker — suggestedCategory pre-selects the chip but user can override
         const pickerOptions = {
-            hideOwnership: !state.authenticated,  // guest users don't have wardrobe
+            hideOwnership: !state.authenticated,
             confirmTextKey: 'wardrobe.btn_try',
-            confirmTextFallback: 'Tiếp tục'
+            confirmTextFallback: 'Tiếp tục',
+            defaultCategory: suggestedCategory,  // pre-select AI suggestion
         };
+        if (suggestedCategory) {
+            console.log('[Fitly][DEBUG-SIDEBAR] Showing category picker with AI suggestion:', suggestedCategory);
+        } else {
+            console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
+        }
         const pickerResult = await window.showQuickCategoryPicker(displayUrl, pickerOptions);
         if (!pickerResult) {
             // User cancelled picker → abort
@@ -254,11 +274,19 @@ async function handleIncomingCapturedClothingImage(options = {}) {
         }
         category = pickerResult.category;
         isOwned = pickerResult.isOwned; // true, false or undefined
-        console.log('[Fitly][DEBUG-SIDEBAR] User selected category:', category, 'isOwned:', isOwned);
+        console.log('[Fitly][DEBUG-SIDEBAR] User confirmed category:', category, 'isOwned:', isOwned);
+    } else {
+        // Picker not available — silent fallback to detected or current filter
+        category = suggestedCategory || state.selectedCategory || 'top';
+        console.log('[Fitly][DEBUG-SIDEBAR] Picker unavailable, using fallback category:', category);
     }
-    // Fallback: use sidebar's current category filter if still null
-    if (!category) {
-        category = state.selectedCategory || 'top';
+
+    // Re-check after async picker resolution. The same capture can arrive through
+    // CAPTURE_IMAGE and IMAGE_SELECTED concurrently, both awaiting the same picker.
+    // Without this second guard, the later handler toggles the item back off.
+    if (isCapturedImageAlreadySelected(displayUrl, originalUrl)) {
+        console.log('[Fitly][DEBUG-SIDEBAR] Captured image became selected while awaiting picker, skipping duplicate apply');
+        return { success: false, skipped: 'dedup-after-picker' };
     }
 
     const item = {

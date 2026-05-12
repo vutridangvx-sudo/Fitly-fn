@@ -23,6 +23,7 @@ const MAX_TRIED_CONTEXTS = 500;
 let hiddenClothingIds = new Set();
 let triedClothingUrls = new Set();
 let triedTryOnContexts = [];
+let selectedItemsMutationVersion = 0;
 
 // [Domain:DuplicatePrevention] Hydration gate — resolves when triedTryOnContexts is loaded.
 // processTryOn awaits this to eliminate the async loading race.
@@ -188,8 +189,15 @@ function _collectResolvedTrackedClothingCandidates(target) {
     return trackedCandidates;
 }
 
+const _resultTrackedVariantsCache = new WeakMap();
+
 function _collectResultTrackedVariants(result) {
-    return _collectTrackedUrlVariants(
+    if (!result || typeof result !== 'object') return new Set();
+    if (_resultTrackedVariantsCache.has(result)) {
+        return _resultTrackedVariantsCache.get(result);
+    }
+    
+    const variants = _collectTrackedUrlVariants(
         result?.clothingUrl,
         result?.clothing_image_url,
         result?.clothingUrls,
@@ -198,6 +206,9 @@ function _collectResultTrackedVariants(result) {
         result?.sourceUrl,
         result?.source_url,
     );
+    
+    _resultTrackedVariantsCache.set(result, variants);
+    return variants;
 }
 
 function _isExternalOutfitResultRecord(result) {
@@ -205,8 +216,18 @@ function _isExternalOutfitResultRecord(result) {
     return source === 'external';
 }
 
+let _cachedResultPool = null;
+let _cachedStateResultsRef = null;
+let _cachedSavedOutfitRef = null;
+
 function _getTryOnResultCandidates() {
     if (!window.state || typeof window.state !== 'object') return [];
+
+    if (_cachedResultPool && 
+        _cachedStateResultsRef === window.state.results && 
+        _cachedSavedOutfitRef === window.state.savedOutfitTryOnResults) {
+        return _cachedResultPool;
+    }
 
     const resultPool = [];
     const seenKeys = new Set();
@@ -237,6 +258,10 @@ function _getTryOnResultCandidates() {
     if (Array.isArray(window.state.savedOutfitTryOnResults)) {
         window.state.savedOutfitTryOnResults.forEach(appendRecord);
     }
+
+    _cachedResultPool = resultPool;
+    _cachedStateResultsRef = window.state.results;
+    _cachedSavedOutfitRef = window.state.savedOutfitTryOnResults;
 
     return resultPool;
 }
@@ -450,7 +475,7 @@ function getDuplicateTryOnSelectionInfo(targets, options = {}) {
         itemCount: fallbackItemCount,
     };
 
-    if (!hasSelection) return baseInfo;
+    if (!hasSelection || (window.state && window.state.mixMatchMode)) return baseInfo;
 
     const selectionRecord = _buildTryOnContextRecord(targets, options);
     const trackedCandidates = targets instanceof Set
@@ -540,17 +565,9 @@ function shouldWarnBeforeRetryTryOn(target, options = {}) {
         : !!target;
     if (!hasSelection) return false;
 
-    // FIX (duplicate prevention): Also block retry if the item is already saved to wardrobe.
-    // Previously this guard only checked for successful try-on results, not wardrobe state.
     const trackedCandidates = target instanceof Set
         ? target
         : _collectResolvedTrackedCandidates(target);
-    if (trackedCandidates.size > 0) {
-        const savedMatches = _findTrackedRecentClothingMatches(trackedCandidates);
-        if (savedMatches.some((item) => item?.saved === true)) {
-            return true;
-        }
-    }
 
     if (_hasExplicitTryContextForSelection(target, options)) {
         return true;
@@ -713,10 +730,19 @@ async function toggleHideClothingItem(itemId, imageUrl) {
     refreshClothingHistoryViews({ includeWardrobe: true });
 }
 
+function markSelectedItemsMutation() {
+    selectedItemsMutationVersion += 1;
+    state._selectedItemsMutationVersion = selectedItemsMutationVersion;
+    state._selectedItemsMutatedAt = Date.now();
+}
+
 function toggleClothingSelection(item) {
     if (!item.category || item.category === 'all' || item.category === 'unknown') {
         const cachedItem = state.recentClothing?.find(i => i.imageUrl === item.imageUrl);
-        item.category = cachedItem?.category || state.selectedCategory || 'top';
+        let fallbackCat = state.selectedCategory;
+        if (!fallbackCat || fallbackCat === 'all' || fallbackCat === 'unknown') fallbackCat = 'top';
+        item.category = cachedItem?.category || fallbackCat;
+        if (item.category === 'all' || item.category === 'unknown') item.category = 'top'; // Strict guarantee
     }
 
     const incomingOriginalUrl = item._originalUrl || item.originalUrl || null;
@@ -752,7 +778,7 @@ function toggleClothingSelection(item) {
 
         // AUTO-REPLACE LOGIC
         // 1. Same category (for all single category slots) -> remove the old one automatically
-        const singleCategories = ['top', 'bottom', 'dress', 'outerwear', 'shoes'];
+        const singleCategories = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'hairstyle'];
         if (singleCategories.includes(item.category)) {
             const removed = state.selectedItems.filter(i => i.category === item.category && i.id !== item.id);
             state.selectedItems = state.selectedItems.filter(i => i.category !== item.category);
@@ -781,7 +807,7 @@ function toggleClothingSelection(item) {
     }
 
     // Sort selected items: Base layer (dress/top) -> Bottoms -> Outerwear -> Shoes -> Accessories
-    const orderMap = { 'dress': 1, 'top': 2, 'bottom': 3, 'outerwear': 4, 'shoes': 5, 'accessories': 6 };
+    const orderMap = { 'dress': 1, 'top': 2, 'bottom': 3, 'outerwear': 4, 'shoes': 5, 'accessories': 6, 'hairstyle': 7 };
     state.selectedItems.sort((a, b) => (orderMap[a.category] || 9) - (orderMap[b.category] || 9));
 
     // STEP 1: Determine main display image — always prioritize dress/top as the "hero" image
@@ -806,6 +832,9 @@ function toggleClothingSelection(item) {
         state.clothingSourceUrl = null;
     }
 
+    // Prevent late async hydration from overwriting a newer runtime selection.
+    markSelectedItemsMutation();
+
     /* We trigger full UI updates */
     if (window.updateUI) updateUI();
     if (window.renderClothingHistory) renderClothingHistory();
@@ -813,7 +842,7 @@ function toggleClothingSelection(item) {
     saveSelectedItems();
 
     // Tier 1: Quick image quality check (async, non-blocking)
-    if (window.quickValidateClothingImage && existingIndex === -1) {
+    if (window.quickValidateClothingImage && existingIndex === -1 && item.hairstyle_mode !== 'auto' && item.hairstyleMode !== 'auto') {
         quickValidateClothingImage(item.imageUrl).catch(() => { });
     }
 
@@ -829,8 +858,13 @@ async function saveSelectedItems() {
 }
 
 async function loadSelectedItems() {
+    const loadStartedAt = state._selectedItemsMutationVersion || 0;
     try {
         const result = await chrome.storage.local.get(['selectedItems']);
+        if ((state._selectedItemsMutationVersion || 0) !== loadStartedAt) {
+            console.log('[Fitly] Skipping selectedItems hydration because a newer in-memory selection already exists');
+            return;
+        }
         if (result.selectedItems && Array.isArray(result.selectedItems)) {
             state.selectedItems = result.selectedItems;
             if (state.selectedItems.length > 0) {
@@ -1170,7 +1204,7 @@ async function saveClothingToWardrobe(imageUrl) {
             if (window.updateUI) updateUI();
             const translatedDuplicate = typeof t === 'function' ? t('wardrobe_duplicate') : null;
             const duplicateMessage = (!translatedDuplicate || translatedDuplicate === 'wardrobe_duplicate')
-                ? 'Ảnh này đã có trong tủ đồ rồi'
+                ? (typeof t === 'function' ? t('wardrobe_duplicate', {default: 'Ảnh này đã có trong tủ đồ rồi'}) : 'Ảnh này đã có trong tủ đồ rồi')
                 : translatedDuplicate;
             showToast(response.duplicate ? duplicateMessage : t('saved_to_collection'), response.duplicate ? 'info' : 'success');
         } else {
@@ -1382,6 +1416,7 @@ window.toggleClothingSelection = toggleClothingSelection;
 window.saveSelectedItems = saveSelectedItems;
 window.loadSelectedItems = loadSelectedItems;
 window.loadRecentClothing = loadRecentClothing;
+window.markSelectedItemsMutation = markSelectedItemsMutation;
 window.initMixMatchToggle = initMixMatchToggle;
 window.renderClothingHistory = renderClothingHistory;
 window.deleteClothingFromHistory = deleteClothingFromHistory;

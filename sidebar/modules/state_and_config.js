@@ -88,7 +88,7 @@ const SAMPLE_WARDROBE_ITEMS = [
     {
         id: 'sample-top-1',
         imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/top.jpg/public', // placeholder
-        name: 'Áo Thun Trắng (Mẫu)',
+        name: typeof t === 'function' ? t('sample_white_tshirt', {default: 'Áo Thun Trắng (Mẫu)'}) : 'Áo Thun Trắng (Mẫu)',
         category: 'top',
         isSample: true,
         sourceType: 'sample',
@@ -97,7 +97,7 @@ const SAMPLE_WARDROBE_ITEMS = [
     {
         id: 'sample-bottom-1',
         imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/bottom.jpg/public', // placeholder
-        name: 'Quần Jeans (Mẫu)',
+        name: typeof t === 'function' ? t('sample_jeans', {default: 'Quần Jeans (Mẫu)'}) : 'Quần Jeans (Mẫu)',
         category: 'bottom',
         isSample: true,
         sourceType: 'sample',
@@ -106,7 +106,7 @@ const SAMPLE_WARDROBE_ITEMS = [
     {
         id: 'sample-dress-1',
         imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/dress.jpg/public', // placeholder
-        name: 'Váy Đen (Mẫu)',
+        name: typeof t === 'function' ? t('sample_black_dress', {default: 'Váy Đen (Mẫu)'}) : 'Váy Đen (Mẫu)',
         category: 'dress',
         isSample: true,
         sourceType: 'sample',

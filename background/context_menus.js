@@ -489,25 +489,32 @@ export async function handleContextAddWardrobe(data, tab, skipOpen = false) {
 
         // STEP 5: Store pending wardrobe item vào session storage để sidebar đọc
         const originalUrl = data.originalUrl || data.srcUrl;
+        const pendingWardrobeItem = {
+            imageUrl: data.srcUrl,
+            originalUrl: originalUrl,
+            pageUrl: effectiveSourceUrl,
+            detectedCategory: detectedCategory,
+            sourceName: sourceName,
+            productTitle: data.productTitle || '',
+            altText: data.altText || '',
+        };
         await chrome.storage.session.set({
-            pending_wardrobe_item: {
-                imageUrl: data.srcUrl,
-                originalUrl: originalUrl,
-                pageUrl: effectiveSourceUrl,
-                detectedCategory: detectedCategory,
-                sourceName: sourceName,
-                productTitle: data.productTitle || '',
-                altText: data.altText || '',
-            }
+            pending_wardrobe_item: pendingWardrobeItem
         });
         log('[Fitly] Stored pending wardrobe item | source:', sourceName, '| productUrl:', data.productUrl?.slice(0, 60) || 'N/A');
 
         // STEP 6: Gửi message đến sidebar để mở modal — retry nhiều lần
+        // Include the item payload so an already-open sidebar does not depend on
+        // a second async read from storage.session. Session storage remains the
+        // fallback for a sidebar that is still loading.
         const sendWardrobeModal = () => {
             chrome.runtime.sendMessage({
-                type: 'SHOW_WARDROBE_CATEGORY_MODAL'
+                type: 'SHOW_WARDROBE_CATEGORY_MODAL',
+                item: pendingWardrobeItem,
             }).catch(() => { });
         };
+
+        sendWardrobeModal();
 
         // Retry: 500ms/1.5s/3s/6s/10s — cover sidebar init 0.5-10 giây
         setTimeout(sendWardrobeModal, 500);

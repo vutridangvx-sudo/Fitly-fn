@@ -15,6 +15,13 @@
 (function () {
     'use strict';
 
+    // [Security] Escape HTML to prevent XSS in innerHTML usage
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
     let isSelectionMode = false;
     let selectedImages = new Set();
     let tooltip = null;
@@ -531,9 +538,6 @@
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             if (!ctx) return null;
-            // BUG #3 (HIGH): Enable CORS so canvas stays untainted for cross-origin images.
-            // Without this, toDataURL() throws SecurityError on CORS-protected CDN images.
-            imgEl.crossOrigin = 'anonymous';
             ctx.drawImage(imgEl, 0, 0, w, h);
             return canvas.toDataURL('image/jpeg', 0.9);
         } catch (_) {
@@ -694,7 +698,7 @@
         notification.className = `vt-notification vt-notification-${type}`;
         notification.innerHTML = `
             <span class="vt-notification-icon">${icons[type] || icons.info}</span>
-            <span class="vt-notification-text">${message}</span>
+            <span class="vt-notification-text">${escapeHtml(message)}</span>
         `;
         document.body.appendChild(notification);
 

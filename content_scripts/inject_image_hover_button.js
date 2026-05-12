@@ -1134,6 +1134,19 @@
             '[class*="product-item"]'
         ].join(', ');
 
+        const PRODUCT_DETAIL_CONTEXT_SELECTOR = [
+            '[itemtype*="schema.org/Product"]',
+            '[data-product-id]',
+            '[data-item-id]',
+            '[class*="product-detail"]',
+            '[class*="productDetail"]',
+            '[class*="product-page"]',
+            '[class*="productPage"]',
+            '[class*="product-main"]',
+            '[class*="productMain"]',
+            '[class*="pdp"]'
+        ].join(', ');
+
         const PRODUCT_CARD_LINK_WRAPPER_SELECTOR = [
             'a[href]',
             '[role="link"]',
@@ -1684,6 +1697,60 @@
             return bestUrl;
         }
 
+        function getElementImageArea(el) {
+            if (!el) return 0;
+            const rect = el.getBoundingClientRect?.();
+            if (rect?.width && rect?.height) return rect.width * rect.height;
+            if (el.tagName === 'IMG') {
+                const naturalWidth = Number(el.naturalWidth || 0);
+                const naturalHeight = Number(el.naturalHeight || 0);
+                return naturalWidth * naturalHeight;
+            }
+            return 0;
+        }
+
+        function looksLikeNonProductAsset(url, el) {
+            const combined = [
+                url || '',
+                el?.alt || '',
+                el?.title || '',
+                el?.getAttribute?.('aria-label') || '',
+                el?.className || '',
+                el?.id || '',
+            ].join(' ').toLowerCase();
+
+            return /\b(logo|voucher|promo|banner|badge|icon|sprite|avatar|ads?|advert|tracking|pixel|spacer|placeholder|loading|spinner)\b/i.test(combined);
+        }
+
+        function isShopeeProductPage() {
+            const host = window.location.hostname || '';
+            if (!/(^|\.)shopee\./i.test(host)) return false;
+            return /\/product\/\d+\/\d+|\b-i\.\d+\.\d+/i.test(window.location.href || '');
+        }
+
+        /**
+         * Shopee overlays voucher/logo/ad images on top of product pages. A right-click
+         * can target that overlay instead of the garment. Prefer the largest product
+         * image in the page's product-detail area, or visible largest image fallback.
+         */
+        function findShopeePrimaryProductImage(contextElement) {
+            if (!isShopeeProductPage()) return null;
+
+            const root = contextElement?.closest?.(PRODUCT_DETAIL_CONTEXT_SELECTOR) || document.body;
+            const imgs = Array.from(root.querySelectorAll?.('img') || [])
+                .filter(img => isVisuallyAvailableElement(img))
+                .map(img => ({
+                    element: img,
+                    imageUrl: getImageUrl(img),
+                    area: getElementImageArea(img),
+                }))
+                .filter(candidate => candidate.imageUrl && candidate.area >= 40000)
+                .filter(candidate => !looksLikeNonProductAsset(candidate.imageUrl, candidate.element))
+                .sort((a, b) => b.area - a.area);
+
+            return imgs[0] || null;
+        }
+
         /**
          * Lấy URL ảnh từ element (img src hoặc CSS background-image)
          * Ưu tiên data-src/data-lazy/data-original cho lazy-loaded images
@@ -1883,6 +1950,37 @@
             return parent;
         }
 
+        let pendingProductMediaReinject = false;
+
+        function hasActiveHoverControls() {
+            return !!document.querySelector('[data-fitly-shadow-host][data-fitly-interactive="1"]');
+        }
+
+        function markHoverControlsActive(host, isActive) {
+            if (!host) return;
+            if (isActive) {
+                host.dataset.fitlyInteractive = '1';
+            } else {
+                delete host.dataset.fitlyInteractive;
+                flushPendingProductMediaReinject();
+            }
+        }
+
+        function requestProductMediaReinject() {
+            if (hasActiveHoverControls()) {
+                pendingProductMediaReinject = true;
+                return;
+            }
+            pendingProductMediaReinject = false;
+            reinjectButtons();
+        }
+
+        function flushPendingProductMediaReinject() {
+            if (!pendingProductMediaReinject || hasActiveHoverControls()) return;
+            pendingProductMediaReinject = false;
+            reinjectButtons();
+        }
+
         function attachHoverButton(el) {
             if (el.dataset.fitlyAttached) return;
             el.dataset.fitlyAttached = '1';
@@ -2033,6 +2131,7 @@
                     clearHideTriggerTimer();
                     keepCompactMenuAlive();
                     trigger.classList.add('visible');
+                    markHoverControlsActive(host, true);
                 }
 
                 function scheduleHideTrigger() {
@@ -2045,6 +2144,7 @@
                         closeDropdown();
                         trigger.classList.remove('visible');
                         wrapper.classList.remove('interactive');
+                        markHoverControlsActive(host, false);
                         hideTriggerTimer = null;
                     }, COMPACT_TRIGGER_HIDE_DELAY_MS);
                 }
@@ -2091,6 +2191,7 @@
                 function showContainer() {
                     clearHideContainerTimer();
                     container.classList.add('visible');
+                    markHoverControlsActive(host, true);
                     // Enable pointer events on host when buttons are visible
                     // so mouse can reach shadow buttons through host
                     host.style.pointerEvents = 'auto';
@@ -2107,6 +2208,7 @@
                         // Restore pointer-events:none when buttons hidden
                         // so host doesn't interfere with page interactions
                         host.style.pointerEvents = 'none';
+                        markHoverControlsActive(host, false);
                         hideContainerTimer = null;
                     }, FULL_HOVER_HIDE_DELAY_MS);
                 }
@@ -2148,41 +2250,41 @@
          * Climbs DOM tree from the image, looking for a container where
          * absolutely-positioned children won't be clipped.
          */
-    function findSafeContainer(img) {
-        // Skip for social media domains where layout is extremely fragile
-        const isSocialMedia = /facebook\.com|instagram\.com|pinterest\.com/.test(window.location.hostname);
-        
-        let container = img.parentElement;
-        if (!container) return document.body;
+        function findSafeContainer(img) {
+            // Skip for social media domains where layout is extremely fragile
+            const isSocialMedia = /facebook\.com|instagram\.com|pinterest\.com/.test(window.location.hostname);
 
-        // On social media, NEVER modify the parent's style. Just use it as is.
-        if (isSocialMedia) return container;
+            let container = img.parentElement;
+            if (!container) return document.body;
 
-        const maxDepth = 3;
-        let current = container;
-        for (let i = 0; i < maxDepth; i++) {
-            if (!current || current === document.body) break;
-            try {
-                const style = window.getComputedStyle(current);
-                const pos = style.position;
-                const isStatic = pos === 'static';
+            // On social media, NEVER modify the parent's style. Just use it as is.
+            if (isSocialMedia) return container;
 
-                if (!isStatic) return current;
+            const maxDepth = 3;
+            let current = container;
+            for (let i = 0; i < maxDepth; i++) {
+                if (!current || current === document.body) break;
+                try {
+                    const style = window.getComputedStyle(current);
+                    const pos = style.position;
+                    const isStatic = pos === 'static';
 
-                // Simple heuristic: if it's a small container, it's probably safe to make it relative
-                const rect = current.getBoundingClientRect();
-                if (rect.width > 0 && rect.width < 1000) {
-                    current.style.position = 'relative';
-                    return current;
+                    if (!isStatic) return current;
+
+                    // Simple heuristic: if it's a small container, it's probably safe to make it relative
+                    const rect = current.getBoundingClientRect();
+                    if (rect.width > 0 && rect.width < 1000) {
+                        current.style.position = 'relative';
+                        return current;
+                    }
+                } catch (e) {
+                    // Style calculation failed, skip this element
                 }
-            } catch (e) {
-                // Style calculation failed, skip this element
+                current = current.parentElement;
             }
-            current = current.parentElement;
-        }
 
-        return container;
-    }
+            return container;
+        }
 
         // ==========================================
         // SCAN & OBSERVE
@@ -2310,7 +2412,7 @@
                 }
 
                 if (shouldReinjectProductMedia) {
-                    reinjectButtons();
+                    requestProductMediaReinject();
                 }
             }, 300);
         });
@@ -2336,7 +2438,7 @@
                 if (variant !== currentVariant) {
                     currentVariant = variant;
                     // Delay to let DOM update with new images
-                    setTimeout(() => reinjectButtons(), 400);
+                    setTimeout(() => requestProductMediaReinject(), 400);
                 }
             };
 
@@ -2347,7 +2449,7 @@
                 'variant-radios input[type="radio"]'
             ).forEach(el => {
                 el.addEventListener('change', () => {
-                    setTimeout(() => reinjectButtons(), 500);
+                    setTimeout(() => requestProductMediaReinject(), 500);
                 });
             });
 
@@ -2397,7 +2499,16 @@
         function buildContextMenuImageInfo(sourceElement, anchorElement, fallback = {}) {
             if (!sourceElement) return null;
 
-            const resolvedImageUrl = getImageUrl(sourceElement)
+            const shopeePrimary = findShopeePrimaryProductImage(sourceElement);
+            if (shopeePrimary?.element && shopeePrimary.element !== sourceElement) {
+                sourceElement = shopeePrimary.element;
+                anchorElement = getContextMenuAnchorElement(sourceElement)
+                    || sourceElement.closest?.(PRODUCT_DETAIL_CONTEXT_SELECTOR)
+                    || anchorElement;
+            }
+
+            const resolvedImageUrl = shopeePrimary?.imageUrl
+                || getImageUrl(sourceElement)
                 || sourceElement.currentSrc
                 || sourceElement.src
                 || '';
@@ -2429,6 +2540,19 @@
 
         function detectImageFromContextMenu(element) {
             if (!element) return null;
+
+            const shopeePrimary = findShopeePrimaryProductImage(element);
+            if (shopeePrimary?.element) {
+                return buildContextMenuImageInfo(
+                    shopeePrimary.element,
+                    getContextMenuAnchorElement(shopeePrimary.element)
+                    || shopeePrimary.element.closest?.(PRODUCT_DETAIL_CONTEXT_SELECTOR),
+                    {
+                        altText: shopeePrimary.element.alt || '',
+                        nearbyText: getNearbyText(shopeePrimary.element)
+                    }
+                );
+            }
 
             // Walk up: find <img>, <picture>, or background image on ancestors
             let parentNode = element;

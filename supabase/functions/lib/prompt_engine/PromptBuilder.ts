@@ -79,7 +79,7 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         id: 'CLOTHING_MODEL_HEADWEAR_WARNING',
         category: 'GARMENT_SPECIFIC',
         priority: 94,
-        content: `⚠️ CLOTHING IMAGE MODEL WEARS HEADWEAR: The model/person in the clothing image (IMAGE_A) is wearing a hat, cap, or beanie. This is a HIGH-RISK scenario for face swapping. ABSOLUTE RULES: (1) Extract ONLY the clothing garments from IMAGE_A — do NOT transfer the model's hat/beanie unless the user specifically chose a hat item. (2) The model's face in IMAGE_A is IRRELEVANT — completely discard it. (3) The output face MUST match IMAGE_B (the person's photo), not the clothing model. (4) VERIFY: After generating, check — does the output face match IMAGE_B? If it matches IMAGE_A's model instead → you have FAILED → redo.`,
+        content: `⚠️ CLOTHING IMAGE MODEL WEARS HEADWEAR: The model/person in the clothing image is wearing a hat, cap, or beanie. This is a HIGH-RISK scenario for face swapping. ABSOLUTE RULES: (1) Extract ONLY the clothing garments from the clothing image — do NOT transfer the model's hat/beanie unless the user specifically chose a hat item. (2) The clothing model's face is IRRELEVANT — completely discard it. (3) The output face MUST match Image 1 (the person's photo), not the clothing model. (4) VERIFY: After generating, check — does the output face match Image 1? If it matches the clothing model instead → you have FAILED → redo.`,
         condition: (ctx: SceneContext) => ctx.clothingModelHasHeadwear,
     },
 
@@ -108,7 +108,15 @@ const PROMPT_BLOCKS: PromptBlock[] = [
 • Remove ALL fabric of the old garment — including sleeves, collars, hems, and any visible portions.
 • If the new garment exposes more skin than the old one (e.g. short-sleeve replacing long-sleeve, shorts replacing pants), you MUST reconstruct the exposed bare skin naturally with correct skin tone, lighting, and texture.
 • The result must look as if the person NEVER wore the old garment — zero traces of old fabric, old color, or old texture.
-• Pay special attention to ARM and LEG AREAS: if replacing a long-sleeve top with a short-sleeve top, the forearms MUST show bare skin, NOT the old sleeve fabric. Similarly, if replacing long pants with shorts or a skirt, the lower legs MUST show bare skin, NOT the old pant fabric.`,
+• Pay special attention to ARM and LEG AREAS: if replacing a long-sleeve top with a short-sleeve top, the forearms MUST show bare skin, NOT the old sleeve fabric. Similarly, if replacing long pants with shorts or a skirt, the lower legs MUST show bare skin, NOT the old pant fabric.
+
+DRESS/SKIRT-TO-DRESS/SKIRT REPLACEMENT (CRITICAL EDGE CASE):
+• When the person is ALREADY WEARING a skirt, dress, or similar full-coverage lower garment and you are applying a NEW dress or skirt:
+  — The OLD skirt/dress MUST be 100% erased FIRST. Not a single pixel of old fabric should remain.
+  — If the new garment has a DIFFERENT hemline length than the old one (e.g., old skirt was midi-length, new dress is knee-length), reconstruct bare legs below the new hemline.
+  — Do NOT blend or layer old dress fabric under the new dress — this creates visible "double skirt" artifacts.
+  — The new garment's hemline is the ONLY hemline visible. No ghost lines from the old garment.
+• COMMON FAILURE: Old skirt hemline peeking below the new dress hemline, or old fabric color bleeding through the new garment. This is UNACCEPTABLE.`,
         condition: (_: SceneContext, cats: ClothingCategory[]) =>
             cats.some(c => ['top', 'bottom', 'dress', 'jumpsuit'].includes(c)),
     },
@@ -541,6 +549,7 @@ export class DynamicPromptBuilder {
             'bad hands, mutated hands, fused fingers, too many fingers',
             'collage, side-by-side, split screen, before-after comparison',
             'original clothing visible, double layered clothing, old garment showing through, fabric from previous outfit, clothing underneath new garment',
+            'double hemline, old skirt visible under new dress, old dress peeking through, ghost skirt outline, blended dress fabrics, two overlapping skirts',
         ]
 
         return {

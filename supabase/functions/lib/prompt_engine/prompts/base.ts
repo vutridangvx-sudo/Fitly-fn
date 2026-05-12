@@ -58,7 +58,14 @@ RULE 6 — COMPLETE GARMENT REPLACEMENT:
     reconstruct the exposed skin areas naturally matching the person's skin tone.
   • CRITICAL: No trace of the old garment should remain visible — no old sleeves, 
     no old pant legs, no old collar, no old hemline peeking out from under the new garment.
-  • Exception: Outerwear items ARE layered on top — they do NOT replace the inner top.`
+  • Exception: Outerwear items ARE layered on top — they do NOT replace the inner top.
+  
+  DRESS/SKIRT REPLACEMENT MANDATE:
+  • When the person is currently wearing a skirt or dress and you apply a NEW dress/skirt:
+    — FULLY ERASE the old skirt/dress FIRST. Every pixel of old fabric must vanish.
+    — If the new dress/skirt has a DIFFERENT hemline than the old one, reconstruct bare legs between the new hemline and the feet/shoes.
+    — The old garment's hemline, fabric color, and texture MUST NOT bleed through the new garment.
+    — "Double skirt" artifacts (two visible hemlines) = CRITICAL FAILURE → REDO.`
 
 export const CLOTHING_ACTION_MANDATE = `
 ACTION SEQUENCE:

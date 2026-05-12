@@ -30,11 +30,32 @@ function translateWithFallback(key, locale, vars = {}) {
     return typeof safeVars.default === 'string' ? safeVars.default : key;
 }
 
+/**
+ * Detect best locale from browser settings (works in service worker context).
+ * Mirrors the logic in lib/i18n.js detectBrowserLocale().
+ */
+function detectBrowserLocale() {
+    const SUPPORTED = ['en', 'vi', 'ja', 'ko', 'zh', 'th', 'id', 'es', 'fr'];
+    const candidates = [
+        ...(Array.isArray(globalThis.navigator?.languages) ? globalThis.navigator.languages : []),
+        globalThis.navigator?.language,
+    ].filter(Boolean);
+
+    for (const lang of candidates) {
+        const base = lang.split('-')[0];
+        if (SUPPORTED.includes(lang)) return lang;
+        if (SUPPORTED.includes(base)) return base;
+    }
+
+    return 'en';
+}
+
 export async function getT(key, vars = {}) {
     try {
         const data = await chrome.storage.local.get('extension_locale');
-        return translateWithFallback(key, data.extension_locale || 'en', vars);
+        const locale = data.extension_locale || detectBrowserLocale();
+        return translateWithFallback(key, locale, vars);
     } catch {
-        return translateWithFallback(key, 'en', vars);
+        return translateWithFallback(key, detectBrowserLocale(), vars);
     }
 }

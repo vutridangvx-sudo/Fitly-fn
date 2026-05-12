@@ -43,6 +43,9 @@ function _buildTryOnDedupKey(modelImage, selectedItems) {
     const modelKey = normalizeUrl(modelImage);
     const clothingKeys = (selectedItems || [])
         .flatMap(item => {
+            if (item?.isAutoHairstyle || item?.hairstyleMode === 'auto' || item?.hairstyle_mode === 'auto') {
+                return ['fitly:auto-hairstyle'];
+            }
             if (typeof _collectResolvedTrackedClothingCandidates === 'function') {
                 return Array.from(_collectResolvedTrackedClothingCandidates(item));
             }
@@ -55,15 +58,53 @@ function _buildTryOnDedupKey(modelImage, selectedItems) {
     return `${modelKey}|${uniqueClothing}`;
 }
 
+/**
+ * Check if a URL belongs to our Supabase storage (already permanent & verified).
+ * These URLs were uploaded by the background script and don't need client-side validation.
+ */
+function _isSupabaseStorageUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    // Match patterns: *.supabase.co/storage/v1/object/public/tryon-results/
+    // or custom domain pointing to Supabase storage
+    return /supabase\.(co|in|com)\/storage\/v1\/object\/public\/tryon-results/i.test(url);
+}
+
 async function validateImageUrl(imageUrl, timeout = 10000) {
     if (!imageUrl || typeof imageUrl !== 'string') {
-        return { valid: false, error: 'URL ảnh không hợp lệ' };
+        return { valid: false, error: 'URL ảnh không hợp lệ', errorCode: 'INVALID_URL' };
     }
 
     if (!imageUrl.startsWith('http://') && !imageUrl.startsWith('https://') && !imageUrl.startsWith('data:')) {
-        return { valid: false, error: 'URL ảnh phải bắt đầu bằng http://, https:// hoặc data:' };
+        return { valid: false, error: 'URL ảnh phải bắt đầu bằng http://, https:// hoặc data:', errorCode: 'INVALID_PROTOCOL' };
     }
 
+    // FAST PATH: Supabase storage URLs are already permanent — skip heavy validation
+    if (_isSupabaseStorageUrl(imageUrl)) {
+        console.log('[validateImageUrl] ✅ Supabase storage URL detected — skipping client-side validation');
+        return { valid: true, skipped: true };
+    }
+
+    // METHOD 1: Try fetch() HEAD request first — more reliable in extension context
+    // (avoids CSP/CORS issues that affect <img> elements)
+    try {
+        const controller = new AbortController();
+        const fetchTimeout = setTimeout(() => controller.abort(), timeout);
+        const response = await fetch(imageUrl, {
+            method: 'HEAD',
+            mode: 'no-cors', // Accept opaque response — we just need to know it's reachable
+            signal: controller.signal,
+        });
+        clearTimeout(fetchTimeout);
+        // For no-cors, response.type === 'opaque' and status === 0, but no error means URL is reachable
+        if (response.ok || response.type === 'opaque') {
+            return { valid: true, method: 'fetch-head' };
+        }
+    } catch (fetchErr) {
+        // fetch failed — fall through to Image() method
+        console.warn('[validateImageUrl] fetch HEAD failed:', fetchErr.message, '— trying Image() fallback');
+    }
+
+    // METHOD 2: Fallback to Image() element (original approach)
     return new Promise((resolve) => {
         const img = new Image();
         let resolved = false;
@@ -72,7 +113,7 @@ async function validateImageUrl(imageUrl, timeout = 10000) {
             if (!resolved) {
                 resolved = true;
                 img.src = '';
-                resolve({ valid: false, error: 'Timeout: Ảnh tải quá lâu' });
+                resolve({ valid: false, error: 'Timeout: Ảnh tải quá lâu (có thể do mạng chậm hoặc URL tạm đã hết hạn)', errorCode: 'TIMEOUT' });
             }
         }, timeout);
 
@@ -81,9 +122,9 @@ async function validateImageUrl(imageUrl, timeout = 10000) {
                 resolved = true;
                 clearTimeout(timeoutId);
                 if (img.naturalWidth === 0 || img.naturalHeight === 0) {
-                    resolve({ valid: false, error: 'Ảnh không có kích thước hợp lệ' });
+                    resolve({ valid: false, error: 'Ảnh không có kích thước hợp lệ', errorCode: 'ZERO_DIMENSIONS' });
                 } else {
-                    resolve({ valid: true, width: img.naturalWidth, height: img.naturalHeight });
+                    resolve({ valid: true, width: img.naturalWidth, height: img.naturalHeight, method: 'img-element' });
                 }
             }
         };
@@ -92,7 +133,14 @@ async function validateImageUrl(imageUrl, timeout = 10000) {
             if (!resolved) {
                 resolved = true;
                 clearTimeout(timeoutId);
-                resolve({ valid: false, error: 'Không thể tải ảnh - URL có thể bị hỏng hoặc bị chặn' });
+                // Extract domain for diagnostic
+                let domain = '';
+                try { domain = new URL(imageUrl).hostname; } catch (_) { }
+                resolve({
+                    valid: false,
+                    error: `Không thể tải ảnh từ ${domain || 'server'} — URL có thể đã hết hạn hoặc bị chặn bởi extension CSP`,
+                    errorCode: 'IMG_LOAD_FAILED',
+                });
             }
         };
 
@@ -103,17 +151,35 @@ async function validateImageUrl(imageUrl, timeout = 10000) {
 }
 
 async function validateTryOnResult(resultImageUrl) {
+    // FAST PATH: Supabase storage URLs are already verified by the upload step
+    if (_isSupabaseStorageUrl(resultImageUrl)) {
+        return { valid: true };
+    }
+
     // STEP 1: Try validation lần đầu (20s timeout)
-    let validation = await validateImageUrl(resultImageUrl);
+    let validation = await validateImageUrl(resultImageUrl, 20000);
     if (validation.valid) return { valid: true };
 
     // STEP 2: Retry lần 2 nếu timeout — Replicate CDN đôi khi chậm lần đầu
-    console.warn('[validateTryOnResult] First attempt failed:', validation.error, '— retrying...');
-    await new Promise(r => setTimeout(r, 2000)); // Wait 2s before retry
+    console.warn('[validateTryOnResult] First attempt failed:', validation.error, '(code:', validation.errorCode, ') — retrying in 3s...');
+    await new Promise(r => setTimeout(r, 3000)); // Wait 3s before retry
     validation = await validateImageUrl(resultImageUrl, 15000); // 15s timeout for retry
     if (validation.valid) return { valid: true };
 
-    return { valid: false, error: `Ảnh kết quả lỗi: ${validation.error}. Gems sẽ không bị trừ.` };
+    // Build diagnostic error message
+    let domain = '';
+    try { domain = new URL(resultImageUrl).hostname; } catch (_) { }
+    const diagnosticHint = validation.errorCode === 'TIMEOUT'
+        ? 'Nguyên nhân có thể: mạng chậm hoặc server AI đang quá tải.'
+        : validation.errorCode === 'IMG_LOAD_FAILED'
+            ? `Nguyên nhân có thể: URL tạm từ ${domain} đã hết hạn hoặc bị chặn.`
+            : '';
+
+    return {
+        valid: false,
+        error: `Ảnh kết quả không tải được. ${diagnosticHint} Gems sẽ được hoàn lại.`.trim(),
+        errorCode: validation.errorCode || 'VALIDATION_FAILED',
+    };
 }
 
 function pickMetadataValue(...values) {
@@ -170,6 +236,9 @@ function inferAccessorySubCategory(item = {}) {
 
 function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
     const analysis = item?.analysis || {};
+    const isAutoHairstyle = item?.isAutoHairstyle === true
+        || item?.hairstyleMode === 'auto'
+        || item?.hairstyle_mode === 'auto';
     const finalTransferMode = tryOnMode === 'copy_outfit'
         ? (idx === 0 ? 'full_outfit' : 'single_item')
         : 'single_item';
@@ -180,7 +249,7 @@ function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
     const headwearMode = item.headwearMode || item.headwear_mode;
 
     return {
-        image: imagePayload,
+        image: isAutoHairstyle ? undefined : imagePayload,
         category: normalizedCategory,
         name: item.name || 'Item',
         image_type: item.imageType || item.image_type || 'unknown',
@@ -196,6 +265,7 @@ function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
             analysis.silhouetteNotes,
             analysis.silhouette_notes,
         ),
+        hairstyle_mode: isAutoHairstyle ? 'auto' : undefined,
         headwear_mode: headwearMode === 'replace_reference' ? 'replace_reference' : undefined,
         transfer_mode: finalTransferMode
     };
@@ -262,7 +332,7 @@ async function cancelActiveTryOn() {
         gemsPaid: GEM_COST_STANDARD,
         canceledAt: Date.now(),
     };
-    chrome.storage.session.set({ fitly_pending_cancel: cancelContext }).catch(() => {});
+    chrome.storage.session.set({ fitly_pending_cancel: cancelContext }).catch(() => { });
 
     try {
         const response = await chrome.runtime.sendMessage({
@@ -304,7 +374,7 @@ async function cancelActiveTryOn() {
         showToast(t('tryon_cancelled_gems_refunded', window.state?.locale), 'info');
     } finally {
         state.isCancellingTryOn = false;
-        chrome.storage.session.remove('fitly_pending_cancel').catch(() => {});
+        chrome.storage.session.remove('fitly_pending_cancel').catch(() => { });
         if (window.refreshLoadingCancelButton) {
             window.refreshLoadingCancelButton();
         }
@@ -378,7 +448,7 @@ async function processTryOn(event) {
         showToast('Yêu cầu thử đồ này đang được xử lý, vui lòng đợi...', 'warning');
         return;
     }
-    if (_completedTryOnKeys.has(dedupKey)) {
+    if (!state.mixMatchMode && _completedTryOnKeys.has(dedupKey)) {
         console.warn('[DEBUG-TRYON] ⛔ BLOCKED: identical try-on already completed in this session.', dedupKey.substring(0, 80));
         showToast('Bộ đồ này đã được thử rồi. Hãy đổi ảnh mẫu hoặc chọn món đồ khác.', 'warning');
         return;
@@ -388,39 +458,58 @@ async function processTryOn(event) {
         ? window.getDuplicateTryOnSelectionInfo(state.selectedItems, { modelImage: state.modelImage || null })
         : null;
 
-    if (duplicateTryOnInfo?.isDuplicate) {
-        const itemLabel = state.selectedItems.length === 1
-            ? (state.selectedItems[0]?.name || getCategoryLabel(state.selectedItems[0]?.category) || 'Món đồ này')
-            : `${state.selectedItems.length} món đồ đã chọn`;
-        if (duplicateTryOnInfo.existingResult && typeof window.showResultInline === 'function') {
-            showResultInline(duplicateTryOnInfo.existingResult);
-            state.currentResultId = duplicateTryOnInfo.existingResult.id;
-            state.resultImage = duplicateTryOnInfo.existingResult.imageUrl || null;
-            if (typeof window.updateGalleryUI === 'function') {
-                updateGalleryUI();
+    if (duplicateTryOnInfo?.isDuplicate && !state.mixMatchMode) {
+        if (!window._pendingDuplicateRetry) {
+            window._pendingDuplicateRetry = true;
+            if (typeof window.updateUI === 'function') window.updateUI();
+
+            const itemLabel = state.selectedItems.length === 1
+                ? (state.selectedItems[0]?.name || getCategoryLabel(state.selectedItems[0]?.category) || 'Món đồ này')
+                : `${state.selectedItems.length} món đồ`;
+
+            if (duplicateTryOnInfo.existingResult && typeof window.showResultInline === 'function') {
+                const confirmed = await window.showConfirmDialog({
+                    type: 'tryon',
+                    title: 'Đã có kết quả!',
+                    message: `Bạn đã thử ${itemLabel} với ảnh mẫu này rồi. Xem lại kết quả đã lưu hoặc nhấn "Vẫn thử lại" để tạo lại.`,
+                    icon: '👀',
+                    confirmText: 'Xem lại',
+                    cancelText: 'Đóng'
+                });
+
+                if (confirmed) {
+                    window._pendingDuplicateRetry = false;
+                    if (typeof window.updateUI === 'function') window.updateUI();
+
+                    showResultInline(duplicateTryOnInfo.existingResult);
+                    state.currentResultId = duplicateTryOnInfo.existingResult.id;
+                    state.resultImage = duplicateTryOnInfo.existingResult.imageUrl || null;
+                    if (typeof window.updateGalleryUI === 'function') {
+                        updateGalleryUI();
+                    }
+                }
+            } else {
+                showToast(`Bạn đã thử ${itemLabel} với ảnh mẫu này rồi. Nhấn lại để tiếp tục.`, 'warning');
             }
+            return;
+        } else {
+            // Second click: Proceed with retry
+            window._pendingDuplicateRetry = false;
+            if (typeof window.updateUI === 'function') window.updateUI();
         }
-        showToast(
-            duplicateTryOnInfo.existingResult
-                ? `${itemLabel} với ảnh mẫu hiện tại đã có kết quả rồi. Fitly đang mở lại kết quả cũ để tránh tạo ảnh trùng và tốn gem thêm.`
-                : `${itemLabel} với ảnh mẫu hiện tại đã được try-on trước đó. Fitly đã dừng request để tránh tạo kết quả trùng và mất gem lần nữa.`,
-            'warning'
-        );
-        return;
+    } else {
+        window._pendingDuplicateRetry = false;
     }
 
     if (
         typeof window.shouldWarnBeforeRetryTryOn === 'function'
         && window.shouldWarnBeforeRetryTryOn(state.selectedItems, { modelImage: state.modelImage || null })
     ) {
+        // We only warn if it's not a hard duplicate but still suspicious. Allow it though.
         const itemLabel = state.selectedItems.length === 1
             ? (state.selectedItems[0]?.name || getCategoryLabel(state.selectedItems[0]?.category) || 'Món đồ này')
-            : `${state.selectedItems.length} món đồ đã chọn`;
-        showToast(
-            `${itemLabel} với ảnh mẫu hiện tại đã được try-on trước đó. Fitly đã dừng request để tránh tạo kết quả trùng và mất gem lần nữa.`,
-            'warning'
-        );
-        return;
+            : `${state.selectedItems.length} món đồ`;
+        showToast(`Bạn đã thử ${itemLabel} với ảnh mẫu này rồi.`, 'warning');
     }
 
     const useMock = event?.shiftKey;
@@ -448,21 +537,15 @@ async function processTryOn(event) {
     // [Domain:DuplicatePrevention] STEP 5 — Lock the dedup key BEFORE sending to backend.
     _activeTryOnKeys.add(dedupKey);
 
-    // [Domain:DuplicatePrevention] STEP 6 — Optimistic mark: register this combo as "tried"
-    // BEFORE the backend call. Prevents the 10-30s window where guard has nothing to check.
-    // If the request fails, the mark remains — this is intentional (fail-safe: block retry
-    // on failed requests too, user can change model/clothing to retry).
-    if (typeof window.markClothingAsTried === 'function') {
-        window.markClothingAsTried(state.selectedItems, { modelImage: state.modelImage || null });
-    }
     const tryOnMode = resolveTryOnModeForSelection(state.selectedItems);
     console.log('[DEBUG-TRYON] mode:', tryOnMode);
     console.log('[DEBUG-TRYON] Confirmed by user, starting processing...');
     let progressInterval = null;
+    let isTryOnSuccess = false;
     try {
         const clothingImagesPayload = await Promise.all(state.selectedItems.map(async (item, idx) => {
             let imagePayload = item.imageUrl;
-            
+
             // Convert local assets to base64
             if (imagePayload && imagePayload.startsWith('/assets/')) {
                 try {
@@ -474,7 +557,7 @@ async function processTryOn(event) {
                         reader.onloadend = () => resolve(reader.result);
                         reader.readAsDataURL(blob);
                     });
-                } catch(e) { console.error('Base64 convert error:', e) }
+                } catch (e) { console.error('Base64 convert error:', e) }
             } else if (imagePayload?.startsWith('http') && window.fetchImageViaBackground) {
                 try {
                     const dataUrl = await fetchImageViaBackground(imagePayload, item.sourceUrl || state.clothingSourceUrl || null);
@@ -488,7 +571,7 @@ async function processTryOn(event) {
 
         console.log('[DEBUG-TRYON] 📤 Sending PROCESS_TRYON message to background...');
         console.log('[DEBUG-TRYON] clothingImagesPayload:', clothingImagesPayload.length, 'items');
-        
+
         // Convert modelImage to base64 if it's a local asset
         let finalModelImage = state.modelImage;
         if (finalModelImage && finalModelImage.startsWith('/assets/')) {
@@ -501,7 +584,7 @@ async function processTryOn(event) {
                     reader.onloadend = () => resolve(reader.result);
                     reader.readAsDataURL(blob);
                 });
-            } catch(e) { console.error('Base64 convert error:', e) }
+            } catch (e) { console.error('Base64 convert error:', e) }
         }
 
         setLoadingStage('uploading');
@@ -533,8 +616,10 @@ async function processTryOn(event) {
                     source_url: state.clothingSourceUrl,
                     quality: 'standard',
                     use_mock: useMock,
-                    bypass_cache: false,  // FIX: Let backend cache work — prevents duplicate gem charges on retry
-                    provider_preference: 'replicate',
+                    bypass_cache: state.mixMatchMode || window._pendingDuplicateRetry || false,
+                    // Force the try-on flow onto OpenRouter models.
+                    // Replicate is intentionally disabled for this path.
+                    provider_preference: 'openrouter',
                     disable_provider_fallback: true,
                     tryon_mode: tryOnMode
                 }
@@ -617,6 +702,7 @@ async function processTryOn(event) {
                 }
                 // Gems were not deducted by backend for cache hits (gems_used=0) — nothing to do
 
+                isTryOnSuccess = true;
                 updateUI();
                 return;
             }
@@ -644,7 +730,9 @@ async function processTryOn(event) {
                 } catch (refundError) {
                     console.error('[Fitly] Refund request failed:', refundError);
                 }
-                showErrorOverlay(true, imageValidation.error);
+                showErrorOverlay(true, imageValidation.error, {
+                    diagnostic: `URL: ${response.result_image_url?.substring(0, 80)}... | Code: ${imageValidation.errorCode || 'unknown'}`,
+                });
                 updateUI();
                 return;
             }
@@ -691,6 +779,7 @@ async function processTryOn(event) {
                     // Request went through (non-cached), so gems were spent
                     state.gemsBalance -= response.gems_used || GEM_COST_STANDARD;
                 }
+                isTryOnSuccess = true;
                 updateUI();
                 return;
             }
@@ -727,6 +816,7 @@ async function processTryOn(event) {
             await loadUserModels();
             await loadRecentClothing();
             updateProgress(100);
+            isTryOnSuccess = true;
             updateUI();
         } else {
             const errorMessage = response.error || t('error_occurred');
@@ -814,7 +904,14 @@ async function processTryOn(event) {
                 updateUI();
             }
 
-            showErrorOverlay(true, errorMessage);
+            const diagnosticMsg = [];
+            if (response.errorCode) diagnosticMsg.push(`Code: ${response.errorCode}`);
+            if (response.detail) diagnosticMsg.push(`Detail: ${response.detail}`);
+            if (response.provider_debug) diagnosticMsg.push(`Debug: ${JSON.stringify(response.provider_debug)}`);
+
+            showErrorOverlay(true, errorMessage, {
+                diagnostic: diagnosticMsg.length > 0 ? diagnosticMsg.join(' | ') : undefined
+            });
         }
     } catch (error) {
         console.error('[DEBUG-TRYON] ❌ OUTER CATCH — unexpected error:', error);
@@ -825,9 +922,11 @@ async function processTryOn(event) {
     } finally {
         clearInterval(progressInterval);
         state.tryonProcessing = false;
-        // [Domain:DuplicatePrevention] STEP 7 — Release the active key, mark as completed.
+        // [Domain:DuplicatePrevention] STEP 7 — Release the active key, mark as completed ONLY on success.
         _activeTryOnKeys.delete(dedupKey);
-        _completedTryOnKeys.add(dedupKey);
+        if (isTryOnSuccess) {
+            _completedTryOnKeys.add(dedupKey);
+        }
         state.activeTryOnRequestId = null;
         state.canCancelTryOn = false;
         state.isCancellingTryOn = false;

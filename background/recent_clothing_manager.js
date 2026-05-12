@@ -55,9 +55,103 @@ function collectRecentClothingIdentityVariants(item = {}) {
         item.image_url,
         item.originalUrl,
         item.original_image_url,
+        item._originalUrl,
         item.sourceUrl,
         item.source_url,
     );
+}
+
+function isWardrobeBackedItem(item = {}) {
+    const id = item?.id ? String(item.id) : '';
+    return item?.saved === true
+        || Boolean(item?.storage_type)
+        || Boolean(item?.image_hash)
+        || Boolean(item?.original_image_url)
+        || (Boolean(id) && !id.startsWith('clothing-') && !id.startsWith('capture-') && !id.startsWith('item-'));
+}
+
+function getRecentItemTimestamp(item = {}) {
+    if (Number.isFinite(item.timestamp)) return item.timestamp;
+    const createdAt = item.created_at || item.createdAt;
+    if (createdAt) {
+        const parsed = new Date(createdAt).getTime();
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    return 0;
+}
+
+function mergeRecentClothingRecords(existing = {}, incoming = {}) {
+    const incomingIsWardrobe = isWardrobeBackedItem(incoming);
+    const existingIsWardrobe = isWardrobeBackedItem(existing);
+    const primary = incomingIsWardrobe && !existingIsWardrobe ? incoming : existing;
+    const secondary = primary === incoming ? existing : incoming;
+
+    const imageUrl = primary.imageUrl || primary.image_url || secondary.imageUrl || secondary.image_url || '';
+    const originalUrl = primary.originalUrl
+        || primary.original_image_url
+        || primary._originalUrl
+        || secondary.originalUrl
+        || secondary.original_image_url
+        || secondary._originalUrl
+        || imageUrl;
+    const sourceUrl = primary.sourceUrl || primary.source_url || secondary.sourceUrl || secondary.source_url || '';
+    const timestamp = Math.max(getRecentItemTimestamp(existing), getRecentItemTimestamp(incoming), Date.now());
+
+    return {
+        ...secondary,
+        ...primary,
+        id: primary.id || secondary.id,
+        imageUrl,
+        image_url: primary.image_url || primary.imageUrl || secondary.image_url || secondary.imageUrl || imageUrl,
+        originalUrl,
+        original_image_url: primary.original_image_url || primary.originalUrl || secondary.original_image_url || secondary.originalUrl || originalUrl,
+        sourceUrl,
+        source_url: primary.source_url || primary.sourceUrl || secondary.source_url || secondary.sourceUrl || sourceUrl,
+        name: (primary.name && primary.name !== 'Item') ? primary.name : (secondary.name || primary.name || 'Item'),
+        category: primary.category || secondary.category || null,
+        subCategory: primary.subCategory || primary.sub_category || secondary.subCategory || secondary.sub_category || undefined,
+        sub_category: primary.sub_category || primary.subCategory || secondary.sub_category || secondary.subCategory || undefined,
+        sourceType: primary.sourceType || primary.source_type || secondary.sourceType || secondary.source_type || 'online',
+        source_type: primary.source_type || primary.sourceType || secondary.source_type || secondary.sourceType || 'online',
+        timestamp,
+        tryCount: Math.max(Number(existing.tryCount) || 0, Number(incoming.tryCount) || 0),
+        saved: Boolean(existing.saved || incoming.saved || incomingIsWardrobe || existingIsWardrobe),
+        is_owned: primary.is_owned !== undefined ? primary.is_owned : secondary.is_owned,
+        is_favorite: Boolean(primary.is_favorite || secondary.is_favorite),
+        image_hash: primary.image_hash || secondary.image_hash || undefined,
+        cachedKey: primary.cachedKey || primary.cached_key || secondary.cachedKey || secondary.cached_key || null,
+    };
+}
+
+function findMatchingRecentClothingIndex(items, incoming) {
+    if (!Array.isArray(items) || !incoming) return -1;
+
+    const incomingId = incoming.id ? String(incoming.id) : '';
+    const incomingHash = incoming.image_hash || incoming.imageHash || null;
+    const incomingVariants = collectRecentClothingIdentityVariants(incoming);
+
+    return items.findIndex(item => {
+        if (!item) return false;
+        if (incomingId && item.id && String(item.id) === incomingId) return true;
+        if (incomingHash && (item.image_hash || item.imageHash) === incomingHash) return true;
+        return trackedVariantSetsOverlap(incomingVariants, collectRecentClothingIdentityVariants(item));
+    });
+}
+
+function dedupeRecentClothingItems(items = []) {
+    const deduped = [];
+
+    items.forEach(item => {
+        if (!item) return;
+        const matchIndex = findMatchingRecentClothingIndex(deduped, item);
+        if (matchIndex >= 0) {
+            deduped[matchIndex] = mergeRecentClothingRecords(deduped[matchIndex], item);
+            return;
+        }
+        deduped.push(item);
+    });
+
+    return deduped;
 }
 
 function isDataImageUrl(url) {
@@ -139,50 +233,52 @@ export async function handleGetRecentClothing() {
         });
     }
 
+    items = dedupeRecentClothingItems(items);
+
     const wardrobeItems = data.demo_wardrobe || [];
     if (wardrobeItems.length > 0) {
-        // Dedup by BOTH URL AND ID to prevent duplicates when image URLs differ
-        // (e.g., external URL in recent_clothing vs Supabase Storage URL in wardrobe)
-        const existingUrls = new Set(
-            items.flatMap(i => [
-                i.imageUrl || i.image_url,
-                i.originalUrl || i.original_image_url || null,
-                i.sourceUrl || i.source_url || null,
-            ].filter(Boolean))
-        );
-        const existingIds = new Set(
-            items.map(i => i.id).filter(Boolean)
-        );
         for (const wItem of wardrobeItems) {
             const url = wItem.image_url || wItem.imageUrl;
             const originalUrl = wItem.original_image_url || wItem.originalUrl || url;
-            const sourceUrl = wItem.source_url || '';
+            const sourceUrl = wItem.source_url || wItem.sourceUrl || '';
             // Skip if tombstoned (user previously deleted this item)
             if (url && deletedUrls.has(url)) continue;
-            // Skip if ID already exists (strongest dedup — same DB record)
-            if (wItem.id && existingIds.has(wItem.id)) continue;
-            // Skip if URL already exists
-            if (url && (existingUrls.has(url) || existingUrls.has(originalUrl))) continue;
-            // Skip if sourceUrl matches an existing item (same product page = same item)
-            if (sourceUrl && sourceUrl.startsWith('http') && existingUrls.has(sourceUrl)) continue;
-            items.push({
+            if (originalUrl && deletedUrls.has(originalUrl)) continue;
+
+            const wardrobeEntry = {
                 id: wItem.id,
                 imageUrl: url,
+                image_url: url,
                 originalUrl,
+                original_image_url: originalUrl,
                 sourceUrl,
+                source_url: sourceUrl,
                 name: wItem.name || 'Item',
                 category: wItem.category || null,
+                subCategory: wItem.subCategory || wItem.sub_category || undefined,
+                sub_category: wItem.subCategory || wItem.sub_category || undefined,
                 sourceType: 'online',
+                source_type: 'online',
                 timestamp: wItem.created_at ? new Date(wItem.created_at).getTime() : Date.now(),
                 tryCount: 0,
                 saved: true,
-            });
-            existingUrls.add(url);
-            if (originalUrl) existingUrls.add(originalUrl);
-            if (sourceUrl) existingUrls.add(sourceUrl);
-            if (wItem.id) existingIds.add(wItem.id);
+                is_owned: wItem.is_owned,
+                is_favorite: wItem.is_favorite,
+                storage_type: wItem.storage_type,
+                image_hash: wItem.image_hash,
+            };
+
+            const matchIndex = findMatchingRecentClothingIndex(items, wardrobeEntry);
+            if (matchIndex >= 0) {
+                items[matchIndex] = mergeRecentClothingRecords(items[matchIndex], wardrobeEntry);
+                continue;
+            }
+
+            items.push(wardrobeEntry);
         }
     }
+
+    items = dedupeRecentClothingItems(items);
 
     if (items.length === 0) {
         items = demoState.recentClothing;
@@ -193,37 +289,48 @@ export async function handleGetRecentClothing() {
 
 export async function handleSaveRecentClothing(data) {
     const storage = await chrome.storage.local.get('recent_clothing');
-    let recentClothing = storage.recent_clothing || [];
-    const incomingOriginalUrl = data.originalUrl || data.imageUrl;
+    let recentClothing = dedupeRecentClothingItems(storage.recent_clothing || []);
+    const incomingOriginalUrl = data.originalUrl || data.original_image_url || data.imageUrl;
 
-    const exists = recentClothing.find(item =>
-        item.imageUrl === data.imageUrl
-        || (item.originalUrl && item.originalUrl === incomingOriginalUrl)
-    );
-    if (exists) {
-        recentClothing = recentClothing.filter(item =>
-            item.id !== exists.id
-        );
-        exists.imageUrl = data.imageUrl;
-        exists.originalUrl = incomingOriginalUrl;
-        exists.timestamp = Date.now();
-        exists.tryCount = (exists.tryCount || 1) + 1;
-        if (!exists.name && data.sourceUrl && !data.sourceUrl.startsWith('data:') && !data.sourceUrl.startsWith('blob:')) {
+    const incomingRecord = {
+        id: data.id,
+        imageUrl: data.imageUrl,
+        image_url: data.imageUrl,
+        originalUrl: incomingOriginalUrl,
+        original_image_url: incomingOriginalUrl,
+        sourceUrl: data.sourceUrl || data.source_url || null,
+        source_url: data.sourceUrl || data.source_url || null,
+        name: data.name || null,
+        category: data.category || null,
+        sourceType: data.sourceType || null,
+        cachedKey: data.cachedKey || null,
+        saved: !!data.saved,
+    };
+
+    const existingIndex = findMatchingRecentClothingIndex(recentClothing, incomingRecord);
+    if (existingIndex >= 0) {
+        const exists = recentClothing[existingIndex];
+        recentClothing.splice(existingIndex, 1);
+        const merged = mergeRecentClothingRecords(exists, incomingRecord);
+        merged.timestamp = Date.now();
+        merged.tryCount = (exists.tryCount || 1) + 1;
+        merged.saved = Boolean(exists.saved || data.saved);
+        if (!merged.name && data.sourceUrl && !data.sourceUrl.startsWith('data:') && !data.sourceUrl.startsWith('blob:')) {
             try {
                 const hostname = new URL(data.sourceUrl).hostname.replace(/^www\./, '');
                 // Skip aggregator domains — they're not useful source names
                 const _AGGREGATORS = ['google.', 'gstatic.com', 'pinterest.', 'bing.com', 'yandex.', 'facebook.com', 'instagram.com'];
                 if (!_AGGREGATORS.some(agg => hostname.includes(agg))) {
-                    exists.name = hostname;
+                    merged.name = hostname;
                 }
             } catch (_urlErr) {
                 // Invalid URL format — name stays empty, fallback to 'Item'
             }
         }
-        if (!exists.category && data.category) {
-            exists.category = data.category;
+        if (!merged.category && data.category) {
+            merged.category = data.category;
         }
-        recentClothing.unshift(exists);
+        recentClothing.unshift(merged);
     } else {
         const isLocalUpload = data.imageUrl.startsWith('data:') || data.imageUrl.startsWith('blob:');
 

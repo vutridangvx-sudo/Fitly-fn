@@ -529,10 +529,10 @@ export function getAllowedCategories() {
  */
 export function getCategoryDisplayName(category) {
   const displayNames = {
-    'top': 'Áo',
-    'bottom': 'Quần',
-    'dress': 'Váy/Đầm',
-    'shoes': 'Giày',
+    'top': typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo',
+    'bottom': typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần',
+    'dress': typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm',
+    'shoes': typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày',
     'accessories': 'Phụ kiện'
   }
   

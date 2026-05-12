@@ -314,8 +314,6 @@
             canvas.height = height;
             const ctx = canvas.getContext('2d');
             if (!ctx) return null;
-            // FIX #11: Enable CORS so canvas stays untainted for cross-origin images
-            imgEl.crossOrigin = 'anonymous';
             ctx.drawImage(imgEl, 0, 0, width, height);
             return canvas.toDataURL('image/jpeg', 0.9);
         } catch (_error) {

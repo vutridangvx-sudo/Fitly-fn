@@ -19,6 +19,11 @@ function loadModule() {
     window.eval(moduleCode);
 }
 
+async function flushAsyncWork() {
+    await Promise.resolve();
+    await Promise.resolve();
+}
+
 describe('handleIncomingCapturedClothingImage', () => {
     beforeEach(() => {
         document.body.innerHTML = `
@@ -28,6 +33,13 @@ describe('handleIncomingCapturedClothingImage', () => {
 
         chrome.runtime.sendMessage.mockReset();
         chrome.runtime.sendMessage.mockResolvedValue({ success: true });
+        chrome.runtime.onMessage = {
+            addListener: vi.fn(),
+        };
+        chrome.storage.session = {
+            get: vi.fn().mockResolvedValue({}),
+            remove: vi.fn().mockResolvedValue(),
+        };
 
         window.state = {
             selectedItems: [],
@@ -196,5 +208,73 @@ describe('handleIncomingCapturedClothingImage', () => {
             'Món đồ này đã có trong lựa chọn hiện tại rồi.',
             'info'
         );
+    });
+
+    it('does not toggle the same item back off when duplicate capture handlers share one picker result', async () => {
+        let resolvePicker;
+        const sharedPickerPromise = new Promise((resolve) => {
+            resolvePicker = resolve;
+        });
+
+        window.resolveUsableImageForSidebar.mockResolvedValue({
+            ok: true,
+            displayUrl: 'data:image/jpeg;base64,proxied-image',
+            via: 'proxy',
+        });
+        window.showQuickCategoryPicker = vi.fn(() => sharedPickerPromise);
+        global.showQuickCategoryPicker = window.showQuickCategoryPicker;
+        window.toggleClothingSelection = vi.fn((item) => {
+            window.state.selectedItems.push(item);
+        });
+        global.toggleClothingSelection = window.toggleClothingSelection;
+
+        const first = window.handleIncomingCapturedClothingImage({
+            imageUrl: 'https://cdn.example.com/item.jpg',
+            originalUrl: 'https://cdn.example.com/item.jpg',
+            sourceUrl: 'https://shop.example.com/products/1',
+            saveToHistory: false,
+            trackRecentCapture: false,
+        });
+
+        const second = window.handleIncomingCapturedClothingImage({
+            imageUrl: 'https://cdn.example.com/item.jpg',
+            originalUrl: 'https://cdn.example.com/item.jpg',
+            sourceUrl: 'https://shop.example.com/products/1',
+            saveToHistory: false,
+            trackRecentCapture: true,
+        });
+
+        resolvePicker({ category: 'top', isOwned: false });
+
+        const [firstResult, secondResult] = await Promise.all([first, second]);
+
+        expect(firstResult.success).toBe(true);
+        expect(secondResult).toEqual({ success: false, skipped: 'dedup-after-picker' });
+        expect(window.toggleClothingSelection).toHaveBeenCalledTimes(1);
+        expect(window.state.selectedItems).toHaveLength(1);
+    });
+
+    it('opens the wardrobe modal from direct message payload when the sidebar is already open', async () => {
+        window.state.authenticated = true;
+        window.listenForMessages();
+
+        const handler = chrome.runtime.onMessage.addListener.mock.calls[0][0];
+        const item = {
+            imageUrl: 'data:image/jpeg;base64,web-item',
+            originalUrl: 'https://shop.example.com/images/web-item.jpg',
+            pageUrl: 'https://shop.example.com/products/web-item',
+            detectedCategory: 'top',
+            sourceName: 'shop.example.com',
+        };
+
+        handler({
+            type: 'SHOW_WARDROBE_CATEGORY_MODAL',
+            item,
+        });
+        await flushAsyncWork();
+
+        expect(window.openAddWardrobeModal).toHaveBeenCalledWith(item);
+        expect(chrome.storage.session.get).not.toHaveBeenCalled();
+        expect(chrome.storage.session.remove).toHaveBeenCalledWith(['pending_wardrobe_item']);
     });
 });

@@ -495,6 +495,56 @@ describe('inject_image_hover_button', () => {
         }));
     });
 
+    it('does not reinject product-gallery buttons while hover controls are active', async () => {
+        window.__fitlyIsProductPage = true;
+
+        const mediaGallery = document.createElement('div');
+        mediaGallery.className = 'main-image';
+
+        const slide = document.createElement('div');
+        slide.className = 'slider__item is-active';
+        slide.dataset.mediaId = 'active-slide';
+
+        const mediaWrapper = document.createElement('div');
+        mediaWrapper.className = 'product-media-wrapper';
+
+        const aspectBox = document.createElement('div');
+        aspectBox.className = 'img-ar img-ar--contain';
+
+        const img = document.createElement('img');
+        markLoadedImage(img, 'https://cdn.example.com/hover-stability.jpg');
+
+        aspectBox.appendChild(img);
+        mediaWrapper.appendChild(aspectBox);
+        slide.appendChild(mediaWrapper);
+        mediaGallery.appendChild(slide);
+        document.body.appendChild(mediaGallery);
+
+        defineRect(slide, { left: 60, top: 50, width: 340, height: 470 });
+        defineRect(mediaWrapper, { left: 60, top: 50, width: 340, height: 470 });
+        defineRect(aspectBox, { left: 60, top: 50, width: 340, height: 470 });
+        defineRect(img, { left: 60, top: 50, width: 340, height: 470 });
+
+        window.eval(scriptCode);
+        await vi.advanceTimersByTimeAsync(700);
+
+        const host = aspectBox.querySelector('[data-fitly-shadow-host]');
+        expect(host).not.toBeNull();
+
+        const container = host.shadowRoot.querySelector('.fitly-hover-container');
+        expect(container).not.toBeNull();
+
+        aspectBox.dispatchEvent(new MouseEvent('mouseenter'));
+        expect(container.classList.contains('visible')).toBe(true);
+
+        slide.classList.add('is-hovered-by-site');
+        await vi.advanceTimersByTimeAsync(400);
+
+        expect(host.isConnected).toBe(true);
+        expect(aspectBox.querySelector('[data-fitly-shadow-host]')).toBe(host);
+        expect(container.classList.contains('visible')).toBe(true);
+    });
+
     it('stores real product metadata for context-menu imports on Google result cards', async () => {
         const locationSpy = vi.spyOn(window, 'location', 'get')
             .mockReturnValue(new URL('https://www.google.com/search?q=blue+tee'));

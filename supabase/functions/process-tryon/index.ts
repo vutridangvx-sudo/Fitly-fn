@@ -65,6 +65,7 @@ import {
   buildDirectOutfitTransferPrompt,
   buildStyleItemsContentParts,
   buildTryOnPrompt,
+  hasHairstyleItem,
   pickPrimaryReferenceItem,
   resolveTryOnMode,
   sortClothingItemsForStyling,
@@ -72,6 +73,7 @@ import {
 } from '../lib/legacy_prompt_builder.ts'
 import { IdentityVerifier } from '../lib/prompt_engine/IdentityVerifier.ts'
 import { IdentityRefiner } from '../lib/prompt_engine/IdentityRefiner.ts'
+import { routeModel } from '../lib/model_router.ts'
 
 // Note: OutputGuard removed from main flow — Pipeline handled its own guard logic
 
@@ -139,6 +141,10 @@ type ExtendedClothingItem = ClothingItem & {
   pattern?: string
   fit_intent?: 'fitted' | 'regular' | 'relaxed' | 'oversized'
   silhouette_notes?: string
+}
+
+function isAutoHairstyleItem(item: ExtendedClothingItem | ClothingItem | undefined): boolean {
+  return item?.category === 'hairstyle' && item?.hairstyle_mode === 'auto'
 }
 
 function normalizeHeadwearMode(value: unknown): ClothingItem['headwear_mode'] | undefined {
@@ -444,8 +450,8 @@ serve(async (req: Request) => {
       clothing_images,
       quality = 'standard',
       bypass_cache = false,
-      provider_preference = 'auto',
-      disable_provider_fallback = false,
+      provider_preference = 'openrouter',
+      disable_provider_fallback = true,
       edit_mode = false,
       edit_prompt,
       edit_request_raw,
@@ -491,7 +497,7 @@ serve(async (req: Request) => {
         })
       }
 
-      if (typeof edit_scope !== 'string' || !['auto', 'general', 'color', 'accessory', 'style', 'scene'].includes(edit_scope)) {
+      if (typeof edit_scope !== 'string' || !['auto', 'general', 'color', 'accessory', 'style', 'scene', 'hairstyle'].includes(edit_scope)) {
         return new Response(JSON.stringify({
           error: 'INVALID_INPUT',
           message: 'edit_scope không hợp lệ'
@@ -517,7 +523,8 @@ serve(async (req: Request) => {
           status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         })
       }
-      if (clothing_images.length > 4) {
+      const referenceImageItemCount = clothing_images.filter((item: ExtendedClothingItem) => !isAutoHairstyleItem(item)).length
+      if (referenceImageItemCount > 4) {
         return new Response(JSON.stringify({ error: 'Tối đa 4 món đồ mỗi lần thử' }), {
           status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         })
@@ -589,14 +596,19 @@ serve(async (req: Request) => {
     // 6. Check cache
     let cacheKey = ''
     if (!edit_mode && !shouldBypassCache) {
-      const clothingDataList = clothing_images.map((c: { image: string }) => c.image)
+      const clothingDataList = clothing_images.map((item: ExtendedClothingItem) =>
+        isAutoHairstyleItem(item) ? 'fitly:auto-hairstyle' : item.image
+      )
       const headwearModeSignature = clothing_images
         .map((item: ExtendedClothingItem) => item.headwear_mode === 'replace_reference' ? 'replace_reference' : 'preserve_original')
+        .join('|')
+      const hairstyleModeSignature = clothing_images
+        .map((item: ExtendedClothingItem) => isAutoHairstyleItem(item) ? 'auto_hairstyle' : 'no_auto_hairstyle')
         .join('|')
       cacheKey = await generateCacheKey(
         model_image,
         clothingDataList,
-        `${quality}:${resolvedTryOnMode}:headwear=${headwearModeSignature}`,
+        `${quality}:${resolvedTryOnMode}:headwear=${headwearModeSignature}:hair=${hairstyleModeSignature}`,
       )
       const { data: cachedResult } = await userClient
         .from('tryon_history')
@@ -608,6 +620,16 @@ serve(async (req: Request) => {
         .maybeSingle()
       if (cachedResult?.result_image_url) {
         console.log('[process-tryon] Cache hit:', cacheKey)
+        
+        // FIX: Update created_at and completed_at so the cached item floats to the top of history
+        // This prevents the bug where old cached items vanish on reload because they aren't in the top 50.
+        userClient.from('tryon_history').update({
+          created_at: new Date().toISOString(),
+          completed_at: new Date().toISOString()
+        }).eq('id', cachedResult.id).then(({ error }) => {
+          if (error) console.error('[process-tryon] Failed to bump cached tryon timestamp:', error)
+        })
+
         return new Response(JSON.stringify({
           tryon_id: cachedResult.id,
           result_image_url: cachedResult.result_image_url,
@@ -777,6 +799,10 @@ serve(async (req: Request) => {
           ) as ExtendedClothingItem[]
           clothingImageUrls = await Promise.all(
             sortedClothing.map(async (item) => {
+              if (isAutoHairstyleItem(item)) {
+                return ''
+              }
+
               const itemImage = item.image || ''
               if (!itemImage) {
                 throw new Error(`Missing clothing image for category ${item.category || 'unknown'}`)
@@ -835,20 +861,20 @@ serve(async (req: Request) => {
     }
     const allImageUrls = edit_mode
       ? (referenceImageUrl ? [modelImageUrl, referenceImageUrl] : [modelImageUrl])
-      : [modelImageUrl, ...clothingImageUrls, modelImageUrl]
+      : [modelImageUrl, ...clothingImageUrls.filter(Boolean), modelImageUrl]
 
     const openRouterContentParts = edit_mode
       ? buildEditContentParts(finalPrompt, modelImageUrl, referenceImageUrl)
       : resolvedTryOnMode === 'copy_outfit'
         ? buildCopyOutfitContentParts({
-            bodyImageUrl: modelImageUrl,
-            referenceImageUrl: clothingImageUrls[0],
-            prompt: finalPrompt,
-          })
+          bodyImageUrl: modelImageUrl,
+          referenceImageUrl: clothingImageUrls[0],
+          prompt: finalPrompt,
+        })
         : buildStyleItemsContentParts({
-            bodyImageUrl: modelImageUrl,
-            clothingItems: sortedClothing as ClothingItem[],
-            clothingImageUrls,
+          bodyImageUrl: modelImageUrl,
+          clothingItems: sortedClothing as ClothingItem[],
+          clothingImageUrls,
           prompt: finalPrompt,
         })
     allImageUrls.forEach((url, i) => console.log(`[process-tryon] Image[${i}]: ${url.substring(0, 80)}...`))
@@ -857,7 +883,7 @@ serve(async (req: Request) => {
       .from('tryon_history')
       .update({
         model_image_url: modelImageUrl,
-        clothing_image_urls: edit_mode ? [] : clothingImageUrls,
+        clothing_image_urls: edit_mode ? [] : clothingImageUrls.filter(Boolean),
       })
       .eq('id', tryonId)
       .eq('status', 'processing')
@@ -880,9 +906,20 @@ serve(async (req: Request) => {
     let prediction: ReplicatePrediction | undefined
     let usedProvider: 'openrouter' | 'replicate' = 'replicate'
     let usedModel: string = REPLICATE_MODEL
+    const providerDebug: Array<{ provider: string; error: string }> = []
+
+    // ── Smart model routing — pick cheapest model capable for this task ──────
+    const modelRoute = routeModel({
+      editMode: edit_mode,
+      editScope: edit_mode ? edit_scope : undefined,
+      tryOnMode: edit_mode ? undefined : resolvedTryOnMode,
+      quality: quality as 'standard' | 'hd',
+      itemCount: edit_mode ? 0 : (clothing_images?.length ?? 0),
+    })
+    console.log(`[process-tryon] 🧭 Model route: ${modelRoute.reason} | preferred=${modelRoute.preferred}`)
 
     const providerOrder = disableProviderFallback
-      ? [providerPreference === 'auto' ? 'replicate' : providerPreference]
+      ? [providerPreference === 'auto' ? 'openrouter' : providerPreference]
       : providerPreference === 'openrouter'
         ? ['openrouter', 'replicate']
         : providerPreference === 'auto'
@@ -936,6 +973,8 @@ serve(async (req: Request) => {
             break
           } catch (replicateError) {
             lastReplicateError = replicateError
+            const errorText = replicateError instanceof Error ? replicateError.message : String(replicateError)
+            providerDebug.push({ provider: `replicate:${REPLICATE_MODEL}`, error: errorText.substring(0, 500) })
             console.error(`[process-tryon] ❌ Replicate error (attempt ${attempt + 1}/${MAX_RETRIES + 1}):`, replicateError)
             if (String(replicateError).includes('422')) break
           }
@@ -952,18 +991,21 @@ serve(async (req: Request) => {
         continue
       }
 
-      console.log(`[process-tryon] [${modeLabel}] PROVIDER: OpenRouter (${OPENROUTER_MODEL}) for user ${userId}...`)
+      console.log(`[process-tryon] [${modeLabel}] PROVIDER: OpenRouter | routed=${modelRoute.preferred} for user ${userId}...`)
       try {
         const openRouterResult = await callOpenRouterWithRetry(
           openrouterApiKey,
           openRouterContentParts,
           2,
+          modelRoute.candidates,
         )
         aiResultImageUrl = openRouterResult.imageUrl
         usedProvider = 'openrouter'
-        usedModel = openRouterResult.model || OPENROUTER_MODEL
+        usedModel = openRouterResult.model || modelRoute.preferred
         console.log('[process-tryon] ✅ OpenRouter succeeded')
       } catch (openrouterError) {
+        const errorText = openrouterError instanceof Error ? openrouterError.message : String(openrouterError)
+        providerDebug.push({ provider: `openrouter:${modelRoute.candidates.join('|')}`, error: errorText.substring(0, 500) })
         console.error('[process-tryon] OpenRouter failed, trying next provider if available:', openrouterError)
       }
     }
@@ -1012,19 +1054,24 @@ serve(async (req: Request) => {
         })
       }
 
+      const providerFailureDetail = providerDebug.length > 0
+        ? providerDebug.map(entry => `${entry.provider}: ${entry.error}`).join(' | ')
+        : 'No provider produced a result image URL. Check provider API keys and model availability.'
       const refundResult = await refundTryOnIfProcessing(
         serviceClient,
         userId,
         tryonId,
         gemsRequired,
-        'AI_PROCESSING_FAILED: All AI providers failed',
+        `AI_PROCESSING_FAILED: ${providerFailureDetail}`,
       )
-      console.error('[process-tryon] 🔴 All AI providers failed.')
+      console.error('[process-tryon] 🔴 All AI providers failed.', providerFailureDetail)
       return new Response(JSON.stringify({
         error: 'AI_PROCESSING_FAILED',
         message: 'AI gặp sự cố tạm thời. Gems đã được hoàn lại, thử lại sau nha~ ✨',
         tryon_id: tryonId,
         gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+        detail: providerFailureDetail,
+        provider_debug: providerDebug,
       }), {
         status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
@@ -1035,7 +1082,7 @@ serve(async (req: Request) => {
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
       const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
-      const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference')
+      const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference' || isAutoHairstyleItem(item))
       let refinementAttempted = false
       const replicateVerifier = replicateApiKey ? new IdentityVerifier(replicateApiKey) : null
       const replicateRefiner = replicateApiKey ? new IdentityRefiner(replicateApiKey, REPLICATE_MODEL) : null

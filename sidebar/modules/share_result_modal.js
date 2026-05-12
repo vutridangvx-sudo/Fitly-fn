@@ -316,7 +316,7 @@
         const displayTitle = title || 'Outfit Transfer Result';
         const shareUrl = imageUrl;
         const encodedUrl = encodeURIComponent(shareUrl);
-        const shareText = `Xem outfit "${displayTitle}" của tôi! 👗✨`;
+        const shareText = typeof t === "function" ? t("share_outfit_text", {default: `Xem outfit "${displayTitle}" của tôi! 👗✨`}).replace("{title}", displayTitle) : `Xem outfit "${displayTitle}" của tôi! 👗✨`;
         const encodedText = encodeURIComponent(shareText);
         const encodedTitle = encodeURIComponent(displayTitle);
 
@@ -329,7 +329,7 @@
                 <div class="srm-header">
                     <div class="srm-header-title">
                         ${ICONS.share}
-                        <span>Chia sẻ outfit</span>
+                        <span>${typeof t === "function" ? t("share_outfit", {default: "Chia sẻ outfit"}) : "Chia sẻ outfit"}</span>
                     </div>
                     <button class="srm-close-btn" id="srm-close-btn">${ICONS.close}</button>
                 </div>
@@ -339,12 +339,12 @@
                     <img class="srm-preview-img" src="${imageUrl}" alt="${displayTitle}" />
                     <div class="srm-preview-info">
                         <div class="srm-preview-title">${displayTitle}</div>
-                        <div class="srm-preview-subtitle">Outfit thử đồ AI</div>
+                        <div class="srm-preview-subtitle">${typeof t === "function" ? t("ai_tryon_outfit", {default: "Outfit thử đồ AI"}) : "Outfit thử đồ AI"}</div>
                     </div>
                 </div>
 
                 <!-- Social buttons -->
-                <div class="srm-social-label">Chia sẻ qua mạng xã hội</div>
+                <div class="srm-social-label">${typeof t === "function" ? t("share_social", {default: "Chia sẻ qua mạng xã hội"}) : "Chia sẻ qua mạng xã hội"}</div>
                 <div class="srm-social-grid">
                     <button class="srm-social-btn facebook" data-platform="facebook">
                         ${ICONS.facebook}
@@ -369,7 +369,7 @@
                 </div>
 
                 <!-- Copy Link -->
-                <div class="srm-copy-label">Hoặc sao chép link</div>
+                <div class="srm-copy-label">${typeof t === "function" ? t("or_copy_link", {default: "Hoặc sao chép link"}) : "Hoặc sao chép link"}</div>
                 <div class="srm-copy-row">
                     <input class="srm-copy-input" value="${shareUrl}" readonly />
                     <button class="srm-copy-btn" id="srm-copy-btn">${ICONS.copy}</button>
@@ -379,11 +379,11 @@
                 <div class="srm-actions">
                     <button class="srm-action-btn" id="srm-download-btn">
                         <span class="material-symbols-outlined">download</span>
-                        Tải ảnh
+                        ${typeof t === "function" ? t("download_image", {default: "Tải ảnh"}) : "Tải ảnh"}
                     </button>
                     <button class="srm-action-btn primary" id="srm-share-native-btn">
                         <span class="material-symbols-outlined">share</span>
-                        Chia sẻ khác
+                        ${typeof t === "function" ? t("share_other", {default: "Chia sẻ khác"}) : "Chia sẻ khác"}
                     </button>
                 </div>
             </div>

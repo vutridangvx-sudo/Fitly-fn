@@ -545,8 +545,8 @@ async function _confirmUploadClothing() {
             closeUploadClothingModal();
 
             const categoryLabels = {
-                top: 'Áo', bottom: 'Quần', dress: 'Váy/Đầm',
-                outerwear: 'Áo khoác', shoes: 'Giày', accessories: 'Phụ kiện'
+                top: typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo', bottom: typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần', dress: typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm',
+                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'
             };
             const catLabel = categoryLabels[chosenCategory] || chosenCategory;
 

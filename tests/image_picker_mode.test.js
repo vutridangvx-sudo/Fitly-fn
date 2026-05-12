@@ -115,9 +115,10 @@ describe('image_picker_mode', () => {
             data: {
                 srcUrl: 'data:image/jpeg;base64,rendered-from-picker',
                 originalUrl: 'https://cdn.example.com/product-large.jpg?width=1946',
-                pageUrl: 'http://localhost:3000/',
+                pageUrl: window.location.href,
             }
         });
+        expect(image.crossOrigin).toBeNull();
         expect(window.__fitlyPickerTestHooks.cleanedUp).toBe(true);
     });
 

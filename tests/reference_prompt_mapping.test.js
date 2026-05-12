@@ -141,6 +141,9 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('EYE / FACE ANCHORING (MOST CRITICAL)')
     expect(prompt).toContain('Freeze the entire region from eyebrows to cheekbones')
     expect(prompt).toContain('eyelid crease depth')
+    expect(prompt).toContain('HEAD / NECK / SHOULDER SEAM LOCK')
+    expect(prompt).toContain('Do NOT generate a new torso and paste the original head onto it')
+    expect(prompt).toContain('chin-to-neck-to-collar alignment must remain anatomically continuous')
     expect(prompt).toContain('Do NOT idealize, standardize, athleticize')
     expect(prompt).toContain('Do NOT age-up, age-down, mature, infantilize')
     expect(prompt).toContain('FIT INTENTION: preserve oversized/relaxed/fitted silhouette exactly')
@@ -201,6 +204,9 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('Preserve headroom, footroom, margins, and body placement in the frame')
     expect(prompt).toContain('EYE / FACE ANCHORING (MOST CRITICAL)')
     expect(prompt).toContain('eyebrow-to-eye spacing')
+    expect(prompt).toContain('HEAD / NECK / SHOULDER SEAM LOCK')
+    expect(prompt).toContain('Do NOT generate a new torso and paste the original head onto it')
+    expect(prompt).toContain('collar must wrap around the original neck naturally')
   })
 
   it('allows explicit headwear replacement in copy outfit mode prompt', () => {
@@ -231,5 +237,40 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('Treat the reference headwear as a required part of the requested outfit')
     expect(prompt).toContain('its lower edge must stay above the eyebrows')
     expect(prompt).not.toContain('If the original person wears a hardhat, helmet, glasses, or safety gear, preserve it exactly')
+  })
+
+  it('describes AI-generated hairstyle without requiring a hairstyle reference image', () => {
+    const prompt = buildTryOnPrompt({
+      systemPrompt: '',
+      quality: 'standard',
+      clothingItems: [
+        { category: 'top', name: 'White Shirt', image: 'https://example.com/shirt.jpg' },
+        { category: 'hairstyle', name: 'AI tự tạo kiểu tóc', hairstyle_mode: 'auto' },
+      ],
+    })
+
+    expect(prompt).toContain('AI tự tạo kiểu tóc')
+    expect(prompt).toContain('AUTO HAIRSTYLE STYLING')
+    expect(prompt).toContain('choose a flattering hairstyle that matches the outfit')
+    expect(prompt).toContain('Keep the person\'s face, skin tone, body, pose, and hairline unchanged')
+    expect(prompt).toContain('Keep the EXACT same face, hairline, skin tone, body shape from the original photo')
+    expect(prompt).not.toContain('Keep the EXACT same face, hair, skin tone, body shape from the original photo')
+  })
+
+  it('keeps AI-generated hairstyle as text-only style guidance in content parts', () => {
+    const parts = buildStyleItemsContentParts({
+      bodyImageUrl: 'https://example.com/body.jpg',
+      prompt: 'VIRTUAL CLOTHING TRY-ON - STRICT ACCURACY REQUIRED',
+      clothingItems: [
+        { category: 'top', name: 'White Shirt', image: 'https://example.com/shirt.jpg' },
+        { category: 'hairstyle', name: 'AI tự tạo kiểu tóc', hairstyle_mode: 'auto' },
+      ],
+      clothingImageUrls: [
+        'https://example.com/shirt.jpg',
+      ],
+    })
+
+    expect(parts.some(part => part.text?.includes('AUTO HAIRSTYLE STYLING'))).toBe(true)
+    expect(parts.filter(part => part.type === 'image_url' && part.image_url.url === 'https://example.com/shirt.jpg')).toHaveLength(1)
   })
 })

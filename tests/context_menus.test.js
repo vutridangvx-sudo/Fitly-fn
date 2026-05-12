@@ -68,9 +68,13 @@ describe('context menu merchant source handling', () => {
         });
 
         await vi.advanceTimersByTimeAsync(500);
-        expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
-            type: 'SHOW_WARDROBE_CATEGORY_MODAL'
-        });
+        expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'SHOW_WARDROBE_CATEGORY_MODAL',
+            item: expect.objectContaining({
+                imageUrl: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:fitly',
+                pageUrl: 'https://shop.example.com/products/blue-tee',
+            }),
+        }));
     });
 
     it('uses the merchant product URL as sourceUrl for try-on captures', async () => {

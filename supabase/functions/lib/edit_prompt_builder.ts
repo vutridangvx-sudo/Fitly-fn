@@ -12,13 +12,14 @@
  * Reference: remix-of-style-try-on/edit-try-on-result
  */
 
-export type EditScope = 'auto' | 'general' | 'color' | 'accessory' | 'style' | 'scene'
+export type EditScope = 'auto' | 'general' | 'color' | 'accessory' | 'style' | 'scene' | 'hairstyle'
 
-const VALID_EDIT_SCOPES = new Set<EditScope>(['auto', 'general', 'color', 'accessory', 'style', 'scene'])
+const VALID_EDIT_SCOPES = new Set<EditScope>(['auto', 'general', 'color', 'accessory', 'style', 'scene', 'hairstyle'])
 const SCENE_REQUEST_PATTERN = /\b(background|scene|setting|location|studio|office|street|coffee shop|cafe|sunset|minimalist)\b/i
 const COLOR_REQUEST_PATTERN = /\bcolor\b|\bwhite\b|\bblack\b|\bblue\b|\bred\b|\bbeige\b|\bnavy\b|\bgreen\b/i
 const ACCESSORY_REQUEST_PATTERN = /\b(sunglasses|watch|hat|handbag|belt|earrings)\b/i
 const STYLE_REQUEST_PATTERN = /\b(tuck|roll up|unbutton|blazer|neater|fitted|casual)\b/i
+const HAIRSTYLE_REQUEST_PATTERN = /\b(hair|hairstyle|haircut|kiểu tóc|tóc)\b/i
 
 export function resolveEditScope(
     presetText: string,
@@ -34,6 +35,7 @@ export function resolveEditScope(
     if (SCENE_REQUEST_PATTERN.test(normalizedRequest)) return 'scene'
     if (COLOR_REQUEST_PATTERN.test(normalizedRequest)) return 'color'
     if (ACCESSORY_REQUEST_PATTERN.test(normalizedRequest)) return 'accessory'
+    if (HAIRSTYLE_REQUEST_PATTERN.test(normalizedRequest)) return 'hairstyle'
     if (STYLE_REQUEST_PATTERN.test(normalizedRequest)) return 'style'
     return 'general'
 }
@@ -74,6 +76,12 @@ function buildScopeRules(scope: Exclude<EditScope, 'auto'>): string {
 - Change only the environment behind the subject according to the request.
 - Keep the person's face, hair, body, clothing, pose, and framing unchanged.
 - The person must remain anchored naturally in the same position and scale.`
+        case 'hairstyle':
+            return `ALLOWED CHANGE SCOPE:
+- Change ONLY the person's hairstyle according to the hairstyle reference image provided.
+- Match the exact hair color, cut, length, texture, volume, and styling from the reference.
+- Do NOT change clothing, accessories, face identity, skin tone, body shape, or pose.
+- The face from hairline-down MUST remain 100% identical to the original person.`
         default:
             return `ALLOWED CHANGE SCOPE:
 - Change only the specific detail requested by the user.
@@ -82,10 +90,15 @@ function buildScopeRules(scope: Exclude<EditScope, 'auto'>): string {
 }
 
 function buildSharedEditRules(scope: Exclude<EditScope, 'auto'>, identitySourceLabel: string): string {
+    // [Domain:Hairstyle] STEP 2 — when scope is 'hairstyle', drop "hairstyle" from identity lock
+    const identityHairLock = scope === 'hairstyle'
+        ? 'hairline'   // preserve hairline but NOT hairstyle itself — it is being changed
+        : 'hairline, hairstyle'
+
     return `GLOBAL RULES:
 - Treat this as a local correction to IMAGE 1. Do NOT regenerate a new person or a new composition from scratch.
 - The output person MUST be recognizable as the SAME individual from ${identitySourceLabel}.
-- Preserve exact face identity: eye shape, eyebrows, nose bridge width, lips, jawline, ears, skin tone, hairline, hairstyle, and expression.
+- Preserve exact face identity: eye shape, eyebrows, nose bridge width, lips, jawline, ears, skin tone, ${identityHairLock}, and expression.
 - Preserve exact body geometry from IMAGE 1: HEAD-TO-BODY ratio, shoulder width, chest / bust / pectoral size, ribcage width, waist curve, arm length, leg length, hand size, and overall silhouette.
 - Do NOT slim, widen, stretch, enlarge the head, shorten the torso, lengthen limbs, or make the person more athletic, toned, muscular, or fashion-model-like.
 - Preserve the exact pose, stance, camera angle, crop, distance, perspective, and lighting from IMAGE 1.

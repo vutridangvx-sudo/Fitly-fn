@@ -30,6 +30,9 @@ describe('identity lock prompt guard', () => {
     expect(parts[0].text).toContain('camera distance, crop tightness, headroom, footroom')
     expect(parts[0].text).toContain('full-body/head-to-toe')
     expect(parts[0].text).toContain('zoomed-in, auto-cropped, or reframed')
+    expect(parts[0].text).toContain('HEAD / NECK / SHOULDER SEAM LOCK')
+    expect(parts[0].text).toContain('head cannot look pasted onto a newly generated torso')
+    expect(parts[0].text).toContain('chin-to-neck-to-collar alignment')
   })
 
   it('verification guard allows explicit headwear replacement when requested', () => {
@@ -68,6 +71,9 @@ describe('identity lock prompt guard', () => {
     expect(parts[0].text).toContain('hardhat, helmet, hat, glasses, or safety gear')
     expect(parts[0].text).toContain('camera distance, crop tightness, headroom, footroom')
     expect(parts[0].text).toContain('Do NOT zoom in or crop tighter')
+    expect(parts[0].text).toContain('HEAD / NECK / SHOULDER SEAM LOCK')
+    expect(parts[0].text).toContain('Do NOT generate a new torso and paste INPUT B\'s head onto it')
+    expect(parts[0].text).toContain('collar edge must wrap around INPUT B\'s original neck naturally')
   })
 
   it('refinement guard allows replacing existing headwear when explicitly requested', () => {
@@ -86,8 +92,8 @@ describe('identity lock prompt guard', () => {
 
   it('openrouter identity parser only accepts exact MATCH', () => {
     expect(parseIdentityLockVerdict('MATCH')).toEqual({ match: true, verdict: 'MATCH' })
-    expect(parseIdentityLockVerdict('Answer: MATCH')).toEqual({ match: false, verdict: 'ANSWERMATCH' })
-    expect(parseIdentityLockVerdict('')).toEqual({ match: false, verdict: 'UNCERTAIN_VERDICT' })
+    expect(parseIdentityLockVerdict('Answer: MATCH')).toEqual({ match: false, verdict: 'UNCERTAIN' })
+    expect(parseIdentityLockVerdict('')).toEqual({ match: false, verdict: 'UNCERTAIN' })
   })
 
   it('replicate fallback prompts carry the same geometry checks', () => {

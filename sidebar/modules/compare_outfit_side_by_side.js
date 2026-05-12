@@ -354,7 +354,7 @@ function openCompareShareSheet() {
     overlay.innerHTML = `
         <div class="compare-share-sheet">
             <div class="compare-share-sheet-header">
-                <h3>📤 Chia sẻ để hỏi ý kiến</h3>
+                <h3>📤 ${typeof t === 'function' ? t('share_for_opinion', {default: 'Chia sẻ để hỏi ý kiến'}) : 'Chia sẻ để hỏi ý kiến'}</h3>
                 <button class="compare-share-sheet-close" onclick="closeCompareShareSheet()">
                     <span class="material-symbols-outlined">close</span>
                 </button>
@@ -378,7 +378,7 @@ function openCompareShareSheet() {
                     <div class="compare-share-social-icon dl">
                         <span class="material-symbols-outlined" style="font-size:22px">download</span>
                     </div>
-                    <span class="compare-share-social-label">Tải ảnh</span>
+                    <span class="compare-share-social-label">${typeof t === 'function' ? t('download_image', {default: 'Tải ảnh'}) : 'Tải ảnh'}</span>
                 </button>
             </div>
         </div>
@@ -431,8 +431,8 @@ async function handleCompareShare(platform) {
         if (navigator.share && navigator.canShare) {
             const file = new File([blob], 'fitly-compare.png', { type: 'image/png' });
             const shareData = {
-                title: 'Chọn outfit nào? 🤔',
-                text: 'Giúp mình chọn outfit nào đẹp hơn nhé! A hay B? 👗✨ #Fitly #OutfitCompare',
+                title: typeof t === 'function' ? t('choose_which_outfit', {default: 'Chọn outfit nào? 🤔'}) : 'Chọn outfit nào? 🤔',
+                text: typeof t === 'function' ? t('help_choose_outfit', {default: 'Giúp mình chọn outfit nào đẹp hơn nhé! A hay B? 👗✨ #Fitly #OutfitCompare'}) : 'Giúp mình chọn outfit nào đẹp hơn nhé! A hay B? 👗✨ #Fitly #OutfitCompare',
                 files: [file]
             };
 
@@ -453,7 +453,7 @@ async function handleCompareShare(platform) {
         URL.revokeObjectURL(url);
 
         // Open social platform
-        const shareText = encodeURIComponent('Giúp mình chọn outfit nào đẹp hơn nhé! A hay B? 👗✨ #Fitly');
+        const shareText = encodeURIComponent(typeof t === 'function' ? t('help_choose_outfit_short', {default: 'Giúp mình chọn outfit nào đẹp hơn nhé! A hay B? 👗✨ #Fitly'}) : 'Giúp mình chọn outfit nào đẹp hơn nhé! A hay B? 👗✨ #Fitly');
         const socialUrls = {
             instagram: null, // IG doesn't have web share URL, just download
             twitter: `https://twitter.com/intent/tweet?text=${shareText}`,

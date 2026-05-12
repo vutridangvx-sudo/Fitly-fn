@@ -89,12 +89,15 @@ async function init() {
         // Models chain: loadUserModels → loadModelImage (dependency)
         loadUserModels().then(() => loadModelImage()),
         // Independent loads — no dependencies between them
-        checkPendingImage(),
-        loadHiddenClothingIds(),
-        loadRecentClothing(),
         loadSelectedItems(),
-        loadResults(),
+        loadRecentClothing(),
     ]);
+
+    // Group 2: Background lazy-loading
+    // Do not await these, let them load asynchronously so the UI isn't blocked.
+    loadResults().catch(e => console.warn('Background loadResults failed:', e));
+    loadHiddenClothingIds().catch(e => console.warn('Background loadHiddenClothingIds failed:', e));
+    checkPendingImage().catch(e => console.warn('Background checkPendingImage failed:', e));
 
     // Group 2: Depends on clothing data being loaded
     await checkPendingClothingImage();

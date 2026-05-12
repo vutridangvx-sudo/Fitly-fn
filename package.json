@@ -1,6 +1,6 @@
 {
     "name": "@fitly/extension",
-    "version": "1.1.1",
+    "version": "1.1.4",
     "private": true,
     "description": "Fitly Chrome Extension",
     "scripts": {
@@ -15,12 +15,22 @@
         "test:tryon:multi": "node tests/tryon_runner.mjs --suite multi_item",
         "test:tryon:hardhat": "node tests/tryon_runner.mjs --suite hardhat",
         "test:tryon:onmodel": "node tests/tryon_runner.mjs --suite on_model",
-        "test:tryon:dry": "node tests/tryon_runner.mjs --dry-run"
+        "test:tryon:dry": "node tests/tryon_runner.mjs --dry-run",
+        "test:e2e": "playwright test",
+        "test:e2e:ui": "playwright test --ui",
+        "test:e2e:smoke": "playwright test tests/e2e/extension_loads.e2e.js",
+        "test:e2e:headed": "playwright test --headed",
+        "debug:detection": "playwright test tests/e2e/debug_fashion_detection.e2e.js --headed",
+        "debug:hover": "playwright test tests/e2e/debug_hover_buttons.e2e.js --headed",
+        "debug:messaging": "playwright test tests/e2e/debug_extension_messaging.e2e.js --headed",
+        "debug:demo": "playwright test tests/e2e/demo_tryon.e2e.js --headed",
+        "debug:all": "playwright test tests/e2e/ --headed --timeout=30000"
     },
     "dependencies": {
         "@supabase/supabase-js": "^2.97.0"
     },
     "devDependencies": {
+        "@playwright/test": "^1.59.1",
         "@vitest/ui": "^1.2.0",
         "fake-indexeddb": "^6.2.5",
         "jsdom": "^28.1.0",

@@ -106,7 +106,7 @@ function setupWardrobeOwnershipFilterControl() {
             wardrobeState.ownership = pill.dataset.ownership || 'all';
             syncWardrobeOwnershipFilterUi();
             setWardrobeOwnershipMenuOpen(false);
-            renderWardrobeGrid();
+            requestAnimationFrame(() => renderWardrobeGrid());
         });
     });
 
@@ -177,14 +177,19 @@ function initWardrobe() {
     const clearSearchBtn = document.getElementById('wardrobe-search-clear');
 
     if (searchInput) {
+        let searchTimeout;
         searchInput.addEventListener('input', (e) => {
             wardrobeState.search = e.target.value.toLowerCase().trim();
             clearSearchBtn?.classList.toggle('hidden', !wardrobeState.search);
-            // Global search: re-render active tab content
-            if (wardrobeState.activeTab === 'clothing') {
-                renderWardrobeGrid();
-            }
-            // TODO: Add outfits/collections filtering when their renderers support search
+            
+            if (searchTimeout) clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                // Global search: re-render active tab content
+                if (wardrobeState.activeTab === 'clothing') {
+                    renderWardrobeGrid();
+                }
+                // TODO: Add outfits/collections filtering when their renderers support search
+            }, 300);
         });
     }
 
@@ -208,7 +213,7 @@ function initWardrobe() {
             categoryTabs.forEach(t => t.classList.remove('active'));
             tab.classList.add('active');
             wardrobeState.category = tab.dataset.category;
-            renderWardrobeGrid();
+            requestAnimationFrame(() => renderWardrobeGrid());
         });
     });
 
@@ -224,7 +229,7 @@ function initWardrobe() {
                 icon.style.transition = 'transform 0.3s ease';
             }
             if (wardrobeState.activeTab === 'clothing') {
-                renderWardrobeGrid();
+                requestAnimationFrame(() => renderWardrobeGrid());
             }
         });
     }
@@ -1379,14 +1384,14 @@ async function renderCollectionsGrid() {
     const res = await chrome.runtime.sendMessage({ type: 'GET_COLLECTIONS' });
     const collections = res?.collections || [];
 
-    if (countEl) countEl.textContent = `${collections.length} bộ sưu tập`;
+    if (countEl) countEl.textContent = typeof t === 'function' ? t('collections_count_var', {default: `${collections.length} bộ sưu tập`}).replace('{count}', collections.length) : `${collections.length} bộ sưu tập`;
 
     if (collections.length === 0) {
         grid.innerHTML = `
             <div class="collections-empty" style="grid-column: span 2;">
                 <span class="material-symbols-outlined">dashboard</span>
-                <span class="collections-empty-text">Chưa có bộ sưu tập nào</span>
-                <span class="collections-empty-text" style="font-size:11px;">Tạo bộ sưu tập để nhóm đồ theo ý muốn</span>
+                <span class="collections-empty-text">${typeof t === "function" ? t("no_collections", {default: "Chưa có bộ sưu tập nào"}) : "Chưa có bộ sưu tập nào"}</span>
+                <span class="collections-empty-text" style="font-size:11px;">${typeof t === "function" ? t("create_collection_hint", {default: "Tạo bộ sưu tập để nhóm đồ theo ý muốn"}) : "Tạo bộ sưu tập để nhóm đồ theo ý muốn"}</span>
             </div>
         `;
         return;
@@ -1394,7 +1399,7 @@ async function renderCollectionsGrid() {
 
     grid.innerHTML = collections.map(col => `
         <div class="collection-card" data-collection-id="${col.id}">
-            <button class="collection-card-delete" data-action="delete-collection" data-collection-id="${col.id}" title="Xóa">
+            <button class="collection-card-delete" data-action="delete-collection" data-collection-id="${col.id}" title="${typeof t === 'function' ? t('delete', {default: 'Xóa'}) : 'Xóa'}">
                 <span class="material-symbols-outlined">close</span>
             </button>
             <div>
@@ -1413,9 +1418,9 @@ async function renderCollectionsGrid() {
             const id = deleteBtn.dataset.collectionId;
             const confirmed = await showConfirmDialog({
                 type: 'delete', icon: '🗑️',
-                title: 'Xóa bộ sưu tập?',
-                message: 'Bộ sưu tập sẽ bị xóa vĩnh viễn. Các item bên trong không bị ảnh hưởng.',
-                confirmText: 'Xóa', cancelText: 'Hủy',
+                title: typeof t === 'function' ? t('delete_collection_title', {default: 'Xóa bộ sưu tập?'}) : 'Xóa bộ sưu tập?',
+                message: typeof t === 'function' ? t('delete_collection_msg', {default: 'Bộ sưu tập sẽ bị xóa vĩnh viễn. Các item bên trong không bị ảnh hưởng.'}) : 'Bộ sưu tập sẽ bị xóa vĩnh viễn. Các item bên trong không bị ảnh hưởng.',
+                confirmText: typeof t === 'function' ? t('delete', {default: 'Xóa'}) : 'Xóa', cancelText: typeof t === 'function' ? t('cancel', {default: 'Hủy'}) : 'Hủy',
             });
             if (confirmed) {
                 await chrome.runtime.sendMessage({ type: 'DELETE_COLLECTION', data: { id } });
@@ -1451,7 +1456,7 @@ async function openCollectionDetail(collectionId, colMeta) {
         itemsGrid.innerHTML = `
             <div class="collections-empty" style="grid-column: span 2;">
                 <span class="material-symbols-outlined">inbox</span>
-                <span class="collections-empty-text">Chưa có item nào trong bộ sưu tập này</span>
+                <span class="collections-empty-text">${typeof t === "function" ? t("no_items_in_collection", {default: "Chưa có item nào trong bộ sưu tập này"}) : "Chưa có item nào trong bộ sưu tập này"}</span>
             </div>
         `;
         return;
@@ -1467,7 +1472,7 @@ async function openCollectionDetail(collectionId, colMeta) {
                     <span class="thumbnail-label">${item.name || 'Item'}</span>
                 </div>
                 <div class="clothing-item-actions">
-                    <button class="clothing-action-btn delete-btn" data-action="remove-from-collection" data-item-id="${ci.item_id || item.id}" data-collection-id="${collectionId}" title="Bỏ khỏi bộ sưu tập">
+                    <button class="clothing-action-btn delete-btn" data-action="remove-from-collection" data-item-id="${ci.item_id || item.id}" data-collection-id="${collectionId}" title="${typeof t === 'function' ? t('remove_from_collection', {default: 'Bỏ khỏi bộ sưu tập'}) : 'Bỏ khỏi bộ sưu tập'}">
                         <span class="material-symbols-outlined">remove_circle_outline</span>
                     </button>
                 </div>

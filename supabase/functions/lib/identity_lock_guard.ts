@@ -14,14 +14,22 @@ import {
   type OpenRouterContentPart,
 } from './openrouter_executor.ts'
 
+function getEnv(name: string): string {
+  const denoGlobal = globalThis as typeof globalThis & {
+    Deno?: { env?: { get?: (key: string) => string | undefined } }
+  }
+
+  return denoGlobal.Deno?.env?.get?.(name) || ''
+}
+
 // ─── Face API Configuration ───────────────────────────────────────────────────
 // Set FACE_API_PROVIDER = 'facepp' | 'azure' and configure env vars below.
 // Face++ recommended for Phase 1 (better free tier).
-const FACE_API_PROVIDER = (Deno.env.get('FACE_API_PROVIDER') || 'facepp') as 'facepp' | 'azure'
-const FACEPP_API_KEY = Deno.env.get('FACEPP_API_KEY') || ''
-const FACEPP_API_SECRET = Deno.env.get('FACEPP_API_SECRET') || ''
-const AZURE_FACE_KEY = Deno.env.get('AZURE_FACE_KEY') || ''
-const AZURE_FACE_ENDPOINT = Deno.env.get('AZURE_FACE_ENDPOINT') || 'https://faceapi.cognitiveservices.azure.com/'
+const FACE_API_PROVIDER = (getEnv('FACE_API_PROVIDER') || 'facepp') as 'facepp' | 'azure'
+const FACEPP_API_KEY = getEnv('FACEPP_API_KEY')
+const FACEPP_API_SECRET = getEnv('FACEPP_API_SECRET')
+const AZURE_FACE_KEY = getEnv('AZURE_FACE_KEY')
+const AZURE_FACE_ENDPOINT = getEnv('AZURE_FACE_ENDPOINT') || 'https://faceapi.cognitiveservices.azure.com/'
 
 export interface IdentityLockVerifyResult {
   match: boolean
@@ -62,6 +70,7 @@ Respond with ONLY valid JSON (no markdown, no explanation outside the JSON):
 }
 
 ${buildEyeVerificationRule(allowHeadwearReplacement)}
+${buildHeadNeckShoulderVerificationRule()}
 ${buildHeadwearVerificationRule(allowHeadwearReplacement)}
 
 Additional checks:
@@ -101,7 +110,7 @@ async function compareFacesFacePP(
     formData.append('image_url2', imageUrl2)
     formData.append('mode', 'one_face_in_one') // Compare one face vs one face
 
-    const response = await fetch('https://api-cn.faceplusplus.com/facepp/v3/compare', {
+    const response = await fetch('https://api-us.faceplusplus.com/facepp/v3/compare', {
       method: 'POST',
       body: formData,
       signal: AbortSignal.timeout(10000),
@@ -240,6 +249,14 @@ function buildEyeVerificationRule(allowHeadwearReplacement: boolean): string {
 ${headwearLine}`
 }
 
+function buildHeadNeckShoulderVerificationRule(): string {
+  return `HEAD / NECK / SHOULDER SEAM LOCK:
+   - head cannot look pasted onto a newly generated torso
+   - head tilt, chin position, neck length/thickness, shoulder slope, shoulder width, and upper-chest anchor points must match IMAGE A
+   - chin-to-neck-to-collar alignment must be anatomically continuous with no hard seam, floating head, stretched neck, shifted collar, or mismatched lighting
+   - if the garment neckline changes, the collar/neck opening must still wrap around IMAGE A's original neck naturally`
+}
+
 function buildHeadwearRefinementRule(allowHeadwearReplacement: boolean): string {
   if (!allowHeadwearReplacement) {
     return `ACCESSORY / HEADWEAR LOCK:
@@ -264,6 +281,15 @@ function buildEyeRefinementRule(allowHeadwearReplacement: boolean): string {
 - Preserve EXACT eye shape, eyelid crease depth, iris color, pupil size, inter-pupil distance, eyebrow position, eyebrow-to-eye spacing, and under-eye texture from INPUT B.
 - Do NOT enlarge, shrink, round, narrow, sharpen, beautify, or smooth the eyes or under-eye area.
 ${headwearLine}`
+}
+
+function buildHeadNeckShoulderRefinementRule(): string {
+  return `HEAD / NECK / SHOULDER SEAM LOCK:
+- Do NOT generate a new torso and paste INPUT B's head onto it.
+- Preserve INPUT B's exact head tilt, chin position, neck length, neck thickness, shoulder slope, shoulder width, and upper-chest anchor points.
+- The chin-to-neck-to-collar alignment must stay anatomically continuous with no cut line, floating head, stretched neck, shifted shoulder base, or mismatched lighting.
+- The collar edge must wrap around INPUT B's original neck naturally and follow INPUT B's camera perspective.
+- If the garment neckline differs from INPUT B's original clothing, reconstruct only the garment edge and newly exposed skin; do NOT move the head, jaw, throat, collarbones, shoulders, or upper chest.`
 }
 
 function buildIdentityLockVerifyPrompt(allowHeadwearReplacement: boolean): string {
@@ -298,7 +324,8 @@ ${buildEyeVerificationRule(allowHeadwearReplacement)}
    - if loose/baggy clothing hides the torso, compare shoulder line, clavicle zone, ribcage width, upper-arm spacing, and where fabric tension starts
    - do NOT assume a fitter torso just because the outfit in IMAGE B looks cleaner or more fashionable
 ${buildHeadwearVerificationRule(allowHeadwearReplacement)}
-9) Background structure and perspective
+9) ${buildHeadNeckShoulderVerificationRule()}
+10) Background structure and perspective
 
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:
@@ -339,6 +366,8 @@ NON-NEGOTIABLE BODY GEOMETRY LOCK:
 ${buildEyeRefinementRule(allowHeadwearReplacement)}
 
 ${buildHeadwearRefinementRule(allowHeadwearReplacement)}
+
+${buildHeadNeckShoulderRefinementRule()}
 
 STRICT RULES:
 - Never copy person identity from INPUT A.

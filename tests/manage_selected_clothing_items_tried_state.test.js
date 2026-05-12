@@ -84,6 +84,23 @@ describe('selected clothing tried-state tracking', () => {
         expect(window.hasItemBeenTried('https://cdn.fitly.app/storage/user/new-item.jpg')).toBe(false);
     });
 
+    it('does not warn for a saved wardrobe item that has not been tried with the current model', () => {
+        window.state.results = [];
+        window.state.savedOutfitTryOnResults = [];
+        window.state.recentClothing = [{
+            id: 'wardrobe-2',
+            imageUrl: 'https://cdn.fitly.app/storage/user/new-item.jpg',
+            originalUrl: 'https://shop.example.com/images/new-item.jpg',
+            category: 'bottom',
+            name: 'Fresh Pants',
+            saved: true,
+        }];
+
+        expect(window.shouldWarnBeforeRetryTryOn(window.state.recentClothing, {
+            modelImage: 'https://cdn.fitly.app/models/model-a.jpg',
+        })).toBe(false);
+    });
+
     it('does not treat the same item as tried when the active model is different', () => {
         window.state.modelImage = 'https://cdn.fitly.app/models/model-b.jpg';
 

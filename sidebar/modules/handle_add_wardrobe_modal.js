@@ -66,7 +66,7 @@ function _setConfirmButtonLabel(text, icon = 'checkroom') {
 
 function _restoreConfirmButtonLabel() {
     const isOutfit = _selectedCategory === 'outfit';
-    _setConfirmButtonLabel(isOutfit ? 'Lưu vào Outfit' : 'Lưu vào tủ đồ', isOutfit ? 'style' : 'checkroom');
+    _setConfirmButtonLabel(isOutfit ? (typeof t === 'function' ? t('save_to_outfit', {default: 'Lưu vào Outfit'}) : 'Lưu vào Outfit') : (typeof t === 'function' ? t('save_to_wardrobe', {default: 'Lưu vào tủ đồ'}) : 'Lưu vào tủ đồ'), isOutfit ? 'style' : 'checkroom');
 }
 
 function _showModalNotice(message, options = {}) {
@@ -406,7 +406,7 @@ async function _confirmAddToWardrobe() {
             notifyUser('⚠️ Lưu có thể không thành công — vui lòng thử lại.', 'warning');
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = _selectedCategory === 'outfit' ? 'Lưu vào Outfit' : 'Lưu vào tủ đồ';
+                btn.textContent = _selectedCategory === 'outfit' ? (typeof t === 'function' ? t('save_to_outfit', {default: 'Lưu vào Outfit'}) : 'Lưu vào Outfit') : (typeof t === 'function' ? t('save_to_wardrobe', {default: 'Lưu vào tủ đồ'}) : 'Lưu vào tủ đồ');
             }
             return;
         }
@@ -423,7 +423,7 @@ async function _confirmAddToWardrobe() {
             notifyUser('⚠️ Không đủ bộ nhớ lưu trữ. Vui lòng xóa một số item cũ.', 'error');
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = _selectedCategory === 'outfit' ? 'Lưu vào Outfit' : 'Lưu vào tủ đồ';
+                btn.textContent = _selectedCategory === 'outfit' ? (typeof t === 'function' ? t('save_to_outfit', {default: 'Lưu vào Outfit'}) : 'Lưu vào Outfit') : (typeof t === 'function' ? t('save_to_wardrobe', {default: 'Lưu vào tủ đồ'}) : 'Lưu vào tủ đồ');
             }
             return;
         }
@@ -458,8 +458,8 @@ async function _confirmAddToWardrobe() {
                 const savedImageUrl = result.item?.image_url || result.item?.imageUrl || _pendingWardrobeItem.imageUrl;
                 const savedOriginalUrl = _pendingWardrobeItem.originalUrl || _pendingWardrobeItem.imageUrl;
                 const categoryLabels = {
-                    top: 'Áo', bottom: 'Quần', dress: 'Váy/Đầm',
-                    outerwear: 'Áo khoác', shoes: 'Giày', accessories: 'Phụ kiện'
+                    top: typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo', bottom: typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần', dress: typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm',
+                    outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'
                 };
                 const catLabel = categoryLabels[_selectedCategory] || _selectedCategory;
                 const duplicateMessage = _resolveTranslatedMessage('wardrobe_duplicate', 'Ảnh này đã có trong tủ đồ rồi');

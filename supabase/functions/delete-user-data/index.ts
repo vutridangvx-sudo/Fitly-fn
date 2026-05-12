@@ -13,7 +13,9 @@
  * 5. Trả về { success: true, deleted: { storage, db } }
  */
 
+// @ts-ignore
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+// @ts-ignore
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createCorsHeaders } from '../lib/security_headers.ts'
 
@@ -30,7 +32,10 @@ const USER_TABLES = [
     'profiles',
 ] as const;
 
-serve(async (req) => {
+// @ts-ignore
+declare const Deno: any;
+
+serve(async (req: Request) => {
     const origin = req.headers.get('Origin');
     const corsHeaders = createCorsHeaders(origin);
 
@@ -99,7 +104,7 @@ serve(async (req) => {
                         continue;
                     }
 
-                    const filePaths = files.map(f => `${folderPath}/${f.name}`);
+                    const filePaths = files.map((f: any) => `${folderPath}/${f.name}`);
                     const { error: removeErr } = await supabase.storage
                         .from(bucket)
                         .remove(filePaths);
@@ -111,7 +116,7 @@ serve(async (req) => {
                         console.log(`[delete-user-data] ✅ Deleted ${filePaths.length} files from ${bucket}/${folderPath}`);
                         storageResults[`${bucket}/${prefix}`] = { deleted: filePaths.length };
                     }
-                } catch (storageErr) {
+                } catch (storageErr: any) {
                     console.warn(`[delete-user-data] Storage exception ${bucket}/${folderPath}:`, storageErr.message);
                     storageResults[`${bucket}/${prefix}`] = { error: storageErr.message };
                 }
@@ -147,7 +152,7 @@ serve(async (req) => {
                     console.log(`[delete-user-data] ✅ Deleted from ${table}: ${count ?? 'unknown'} rows`);
                     dbResults[table] = { deleted: count ?? 'unknown' };
                 }
-            } catch (dbErr) {
+            } catch (dbErr: any) {
                 console.warn(`[delete-user-data] DB exception ${table}:`, dbErr.message);
                 dbResults[table] = { error: dbErr.message };
             }
@@ -161,7 +166,7 @@ serve(async (req) => {
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
         );
 
-    } catch (error) {
+    } catch (error: any) {
         console.error('[delete-user-data] Unhandled error:', error);
         return new Response(
             JSON.stringify({ error: 'Internal server error', message: error.message }),

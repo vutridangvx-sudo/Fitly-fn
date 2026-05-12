@@ -56,7 +56,21 @@ This replaces ALL current clothing on the person.
 • Waistline of the garment matches the person's natural waist (unless the design is deliberately empire, drop-waist, etc.).
 • Silhouette must match IMAGE_A: A-line stays A-line, bodycon stays fitted, flowy stays flowy.
 • Slit, if present, shows naturally based on the person's leg position.
-• Strap/sleeve type exactly matches: spaghetti, off-shoulder, long-sleeve, etc.`,
+• Strap/sleeve type exactly matches: spaghetti, off-shoulder, long-sleeve, etc.
+
+DRESS REPLACEMENT RULE (CRITICAL):
+• You MUST completely STRIP and REMOVE ALL existing clothing from the person BEFORE applying the new dress/jumpsuit.
+• This includes: current top, current bottom (pants, skirt, shorts), current dress — ALL of it must be erased with ZERO traces remaining.
+• If the person is currently wearing a SKIRT or DRESS:
+  — Remove the ENTIRE old skirt/dress first — every pixel of the old fabric must disappear.
+  — If the new dress is SHORTER than the old skirt/dress: reconstruct BARE LEGS/SKIN below the new hemline, matching the person's skin tone, lighting, and anatomy.
+  — If the new dress is LONGER than the old skirt/dress: the new fabric simply covers more leg area.
+  — Do NOT let ANY trace of the old skirt/dress hemline, fabric, color, or texture remain visible under or around the new dress.
+• If the person is currently wearing PANTS + TOP:
+  — Remove BOTH the top and the pants completely before applying the dress.
+  — Reconstruct bare skin for areas the new dress exposes (arms, legs, neckline).
+• COMMON AI MISTAKE: Leaving the old skirt visible below a shorter new dress, or blending old dress fabric with new dress fabric. This is WRONG — the old garment must be 100% gone.
+• VERIFICATION: Check the output — can you see ANY trace of the person's original clothing? If YES → REDO.`,
 
     ITEM_OUTERWEAR: `[GARMENT GUIDE — OUTERWEAR]
 The person MUST WEAR the outerwear PROPERLY ON THEIR BODY:

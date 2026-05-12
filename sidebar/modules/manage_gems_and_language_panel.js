@@ -349,13 +349,7 @@ async function refreshLocalizedViews() {
     const tasks = [];
     const schedule = (name, fn) => {
         if (typeof fn !== 'function') return;
-        tasks.push(
-            Promise.resolve()
-                .then(() => fn())
-                .catch((error) => {
-                    console.warn(`[i18n] Failed to refresh ${name}:`, error);
-                })
-        );
+        tasks.push({ name, fn });
     };
 
     // Small controls / dynamic chips / tooltips
@@ -388,7 +382,16 @@ async function refreshLocalizedViews() {
         schedule('updateGemPackagePrices', window.updateGemPackagePrices);
     }
 
-    await Promise.allSettled(tasks);
+    // Execute sequentially yielding to the main thread to prevent UI freezing
+    for (const task of tasks) {
+        try {
+            task.fn();
+            // Yield to event loop to allow browser painting
+            await new Promise(resolve => setTimeout(resolve, 0));
+        } catch (error) {
+            console.warn(`[i18n] Failed to refresh ${task.name}:`, error);
+        }
+    }
 }
 
 function updateGemPackagePrices() {
@@ -418,8 +421,9 @@ async function loadLanguagePreference() {
         if (loadLocalePreference) {
             state.locale = await loadLocalePreference();
         } else {
+            // Fallback: check storage then browser language, default to 'en'
             const data = await chrome.storage.local.get('extension_locale');
-            state.locale = data.extension_locale || 'en';
+            state.locale = data.extension_locale || _detectBrowserLocale();
         }
         applyDocumentLocale(state.locale);
         updateUIStrings();
@@ -428,10 +432,29 @@ async function loadLanguagePreference() {
         // Sync header flag + auth language display
         if (typeof updateHeaderLanguageDisplay === 'function') updateHeaderLanguageDisplay();
     } catch (e) {
-        state.locale = 'en';
+        state.locale = _detectBrowserLocale();
         applyDocumentLocale(state.locale);
-        updateGemPackagePrices(); // Fallback: show USD prices
+        updateGemPackagePrices();
     }
+}
+
+/** Detect best supported locale from browser's language list. Fallback: 'en'. */
+function _detectBrowserLocale() {
+    const { SUPPORTED_LOCALES, DEFAULT_LOCALE } = window.i18nHelpers || {};
+    const supported = SUPPORTED_LOCALES || ['en', 'vi', 'ja', 'ko', 'zh', 'th', 'id', 'es', 'fr'];
+    const fallback = DEFAULT_LOCALE || 'en';
+    const candidates = [
+        ...(Array.isArray(navigator.languages) ? navigator.languages : []),
+        navigator.language,
+    ].filter(Boolean);
+
+    for (const lang of candidates) {
+        const base = lang.split('-')[0];
+        if (supported.includes(lang)) return lang;
+        if (supported.includes(base)) return base;
+    }
+
+    return fallback;
 }
 
 initFloatingPanels();

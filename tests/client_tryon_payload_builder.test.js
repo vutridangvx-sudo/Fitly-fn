@@ -81,4 +81,19 @@ describe('client try-on payload builder', () => {
     expect(payload.headwear_mode).toBe('replace_reference')
     expect(payload.transfer_mode).toBe('full_outfit')
   })
+
+  it('marks AI hairstyle items without sending a reference image', () => {
+    const payload = window.buildTryOnPayloadItem({
+      category: 'hairstyle',
+      name: 'AI tự tạo kiểu tóc',
+      imageUrl: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+      isAutoHairstyle: true,
+    }, 2, 'style_items', 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E')
+
+    expect(payload.category).toBe('hairstyle')
+    expect(payload.name).toBe('AI tự tạo kiểu tóc')
+    expect(payload.image).toBeUndefined()
+    expect(payload.hairstyle_mode).toBe('auto')
+    expect(payload.transfer_mode).toBe('single_item')
+  })
 })

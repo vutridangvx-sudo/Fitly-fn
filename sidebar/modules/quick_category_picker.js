@@ -20,8 +20,10 @@
  */
 
 let _quickPickerResolve = null;
+let _quickPickerPromise = null;
 let _quickPickerModal = null;
 let _quickPickerOpenedAt = 0;
+let _quickPickerImageKey = null;
 
 // FIX: Tăng guard để tránh click từ website propagate đóng modal ngay
 const QUICK_PICKER_BACKDROP_CLICK_GUARD_MS = 1400;
@@ -38,9 +40,16 @@ const QUICK_PICKER_CATEGORIES = [
 /**
  * Show quick category picker and wait for user selection.
  * @param {string} imageUrl — preview image URL (can be data:, blob:, or http)
+ * @param {object} [options]
+ * @param {string} [options.defaultCategory] — pre-selected category (from URL/metadata inference)
  * @returns {Promise<{ category: string, isOwned: boolean }|null>} — selection object or null if cancelled
  */
 function showQuickCategoryPicker(imageUrl, options = {}) {
+    const imageKey = _getPickerImageKey(imageUrl);
+    if (_quickPickerModal && _quickPickerPromise && imageKey && imageKey === _quickPickerImageKey) {
+        return _quickPickerPromise;
+    }
+
     // FIX: Capture timestamp TRƯỚC khi dismiss để tránh reset về 0
     // Nếu set timestamp sau dismissQuickCategoryPicker, _quickPickerOpenedAt bị
     // reset về 0 ở trong dismiss → click guard (Date.now() - 0 >> 900ms) bị bypass.
@@ -52,7 +61,8 @@ function showQuickCategoryPicker(imageUrl, options = {}) {
     // Set timestamp sau dismiss (dismiss không ghi đè vì resolve đã null)
     _quickPickerOpenedAt = openedAt;
 
-    return new Promise((resolve) => {
+    _quickPickerImageKey = imageKey;
+    _quickPickerPromise = new Promise((resolve) => {
         _quickPickerResolve = resolve;
         _quickPickerModal = _createPickerModal(imageUrl, options);
         document.body.appendChild(_quickPickerModal);
@@ -73,6 +83,8 @@ function showQuickCategoryPicker(imageUrl, options = {}) {
             if (firstChip) firstChip.focus();
         });
     });
+
+    return _quickPickerPromise;
 }
 
 function dismissQuickCategoryPicker(result) {
@@ -88,6 +100,8 @@ function dismissQuickCategoryPicker(result) {
         }, 200);
     }
     _quickPickerOpenedAt = 0;
+    _quickPickerImageKey = null;
+    _quickPickerPromise = null;
     if (_quickPickerResolve) {
         _quickPickerResolve(result);
         _quickPickerResolve = null;
@@ -98,13 +112,20 @@ function _createPickerModal(imageUrl, options = {}) {
     const {
         hideOwnership = false,
         confirmTextKey = 'wardrobe.btn_try',
-        confirmTextFallback = 'Tiếp tục'
+        confirmTextFallback = 'Tiếp tục',
+        defaultCategory = null,
     } = options;
 
     const overlay = document.createElement('div');
     overlay.className = 'quick-category-picker-overlay';
+    let backdropPointerStarted = false;
+    overlay.addEventListener('pointerdown', (e) => {
+        backdropPointerStarted = e.target === overlay;
+    }, true);
     overlay.addEventListener('click', (e) => {
         if (e.target !== overlay) return;
+        if (!backdropPointerStarted) return;
+        backdropPointerStarted = false;
 
         // The website click that opened the side panel can land on the freshly mounted overlay.
         if ((Date.now() - _quickPickerOpenedAt) < QUICK_PICKER_BACKDROP_CLICK_GUARD_MS) return;
@@ -153,8 +174,8 @@ function _createPickerModal(imageUrl, options = {}) {
     const chipsContainer = document.createElement('div');
     chipsContainer.className = 'qcp-chips';
 
-    // Category chips — now select but don't dismiss
-    let _pickerSelectedCategory = null;
+    // Category chips — select but don't dismiss; pre-select defaultCategory if provided
+    let _pickerSelectedCategory = defaultCategory || null;
     let _pickerIsOwned = false;
 
     for (const cat of QUICK_PICKER_CATEGORIES) {
@@ -163,6 +184,9 @@ function _createPickerModal(imageUrl, options = {}) {
         chip.type = 'button';
         chip.dataset.category = cat.key;
         chip.innerHTML = `${cat.emoji} <span>${_t(cat.labelKey, cat.fallback)}</span>`;
+        if (cat.key === defaultCategory) {
+            chip.classList.add('active');
+        }
         chip.addEventListener('click', () => {
             _pickerSelectedCategory = cat.key;
             chipsContainer.querySelectorAll('.qcp-chip').forEach(c => c.classList.remove('active'));
@@ -197,11 +221,11 @@ function _createPickerModal(imageUrl, options = {}) {
         });
     }
 
-    // Confirm button
+    // Confirm button — enabled immediately if a default category is pre-selected
     const confirmBtn = document.createElement('button');
     confirmBtn.className = 'btn btn-primary btn-full qcp-confirm-btn';
     confirmBtn.type = 'button';
-    confirmBtn.disabled = true;
+    confirmBtn.disabled = !defaultCategory;
     confirmBtn.innerHTML = `<span class="material-symbols-outlined">check</span> <span>${_t(confirmTextKey, confirmTextFallback)}</span>`;
     confirmBtn.addEventListener('click', () => {
         if (_pickerSelectedCategory) {
@@ -230,6 +254,11 @@ function _t(key, fallback) {
     const result = t(key);
     // t() returns the key string when no translation found — use fallback in that case
     return (result && result !== key) ? result : fallback;
+}
+
+function _getPickerImageKey(imageUrl) {
+    if (typeof imageUrl !== 'string') return '';
+    return imageUrl.length > 512 ? imageUrl.slice(0, 512) : imageUrl;
 }
 
 // Expose to window

@@ -229,11 +229,11 @@ async function showCollectionPicker(itemId, itemType = 'clothing') {
             bodyEl.innerHTML = `
                 <div class="fitly-picker-empty">
                     <span class="material-symbols-outlined" style="font-size: 48px; margin-bottom: 12px; opacity: 0.5;">inbox</span>
-                    <p>Chưa có bộ sưu tập nào.</p>
+                    <p>${typeof t === "function" ? t("no_collections", {default: "Chưa có bộ sưu tập nào."}) : "Chưa có bộ sưu tập nào."}</p>
                 </div>
                 <button class="fitly-picker-create-btn" id="fitly-picker-create">
                     <span class="material-symbols-outlined">add</span>
-                    Tạo bộ sưu tập mới
+                    ${typeof t === "function" ? t("create_new_collection", {default: "Tạo bộ sưu tập mới"}) : "Tạo bộ sưu tập mới"}
                 </button>
             `;
         } else {
@@ -251,7 +251,7 @@ async function showCollectionPicker(itemId, itemType = 'clothing') {
                 </div>
                 <button class="fitly-picker-create-btn" id="fitly-picker-create">
                     <span class="material-symbols-outlined">add</span>
-                    Tạo bộ sưu tập mới
+                    ${typeof t === "function" ? t("create_new_collection", {default: "Tạo bộ sưu tập mới"}) : "Tạo bộ sưu tập mới"}
                 </button>
             `;
         }
@@ -298,7 +298,7 @@ async function showCollectionPicker(itemId, itemType = 'clothing') {
                 const name = prompt('Tên bộ sưu tập mới:');
                 if (!name?.trim()) return;
                 
-                createBtn.innerHTML = '<span class="material-symbols-outlined" style="animation: spin 1s linear infinite;">progress_activity</span> Đang tạo...';
+                createBtn.innerHTML = '<span class="material-symbols-outlined" style="animation: spin 1s linear infinite;">progress_activity</span> ${typeof t === "function" ? t("creating_collection", {default: "Đang tạo..."}) : "Đang tạo..."}';
                 createBtn.style.pointerEvents = 'none';
 
                 const emojis = ['📁', '💎', '🌸', '🔥', '⭐', '🎨', '🏖️', '💼', '🎉', '👔'];

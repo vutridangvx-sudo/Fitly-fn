@@ -99,16 +99,17 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     // STEP 2: Xử lý phần còn lại — ASYNC (sidePanel đã mở ở trên)
     (async () => {
         try {
-            // Lấy URL ảnh từ context phù hợp
-            // Priority 1: srcUrl (thẻ <img> trực tiếp)
-            // Priority 2: Session storage (background-image hoặc element phức tạp)
-            // Priority 3: linkUrl nếu chính link đó thật sự là ảnh
-            let imageUrl = info.srcUrl || null;
+            // Lấy URL ảnh từ context phù hợp.
+            // Priority 1: freshContextImage từ content script — có logic DOM thông minh
+            //             để tránh logo/voucher/overlay trên trang sản phẩm (Shopee...).
+            // Priority 2: srcUrl do Chrome cung cấp khi right-click trực tiếp trên <img>.
+            // Priority 3: linkUrl nếu chính link đó thật sự là ảnh.
+            const freshContextImage = await getFreshContextMenuImage();
+            let imageUrl = freshContextImage?.url || info.srcUrl || null;
             let altText = '';
             let nearbyText = '';
             let productTitle = '';
             let productUrl = '';
-            const freshContextImage = await getFreshContextMenuImage();
 
             if (freshContextImage) {
                 altText = freshContextImage.altText || '';
@@ -126,13 +127,11 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
             console.log('[Fitly][DEBUG-CTX] mediaType:', info.mediaType || 'NULL');
             console.log('[Fitly][DEBUG-CTX] imageUrl (initial):', imageUrl?.substring(0, 100) || 'NULL');
 
-            // Nếu không có srcUrl, ưu tiên ảnh content script vừa detect thay vì linkUrl của product page
+            // Nếu vẫn không có ảnh, chỉ dùng linkUrl khi link đó thật sự là ảnh.
+            // Không dùng linkUrl product page làm ảnh vì sẽ khiến sidebar nhận nhầm URL trang.
             if (!imageUrl) {
-                console.log('[Fitly][DEBUG-CTX] No srcUrl — checking fresh session image...');
-                if (freshContextImage?.url) {
-                    imageUrl = freshContextImage.url;
-                    console.log('[Fitly][DEBUG-CTX] Got imageUrl from session:', imageUrl?.substring(0, 100));
-                } else if (looksLikeImageUrl(info.linkUrl)) {
+                console.log('[Fitly][DEBUG-CTX] No srcUrl/session image — checking linkUrl image fallback...');
+                if (looksLikeImageUrl(info.linkUrl)) {
                     imageUrl = info.linkUrl;
                     console.log('[Fitly][DEBUG-CTX] Using linkUrl because it looks like an image');
                 } else {

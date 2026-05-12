@@ -25,6 +25,13 @@
     if (window.__fitlyRegionCaptureActive) return;
     window.__fitlyRegionCaptureActive = true;
 
+    // [Security] Escape HTML to prevent XSS in innerHTML usage
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
     const MIN_CAPTURE_SIZE = 30; // Minimum selection size in CSS pixels
 
     // ==========================================
@@ -445,12 +452,12 @@
         const processing = shadow.querySelector('.fitly-processing');
         if (processing) {
             processing.innerHTML = `
-                <div class="fitly-processing-text" style="color: #fca5a5;">⚠️ ${message}</div>
+                <div class="fitly-processing-text" style="color: #fca5a5;">⚠️ ${escapeHtml(message)}</div>
             `;
             return;
         }
 
-        banner.innerHTML = `⚠️ ${message}`;
+        banner.innerHTML = `⚠️ ${escapeHtml(message)}`;
         banner.style.background = 'linear-gradient(135deg, #dc2626, #f97316)';
     }
 

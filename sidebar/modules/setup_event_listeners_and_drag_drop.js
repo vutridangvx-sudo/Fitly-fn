@@ -377,7 +377,7 @@ function setupDragAndDrop() {
         if (dragOverlay) return dragOverlay;
         dragOverlay = document.createElement('div');
         dragOverlay.className = 'drag-overlay';
-        dragOverlay.innerHTML = `<div class="drag-content"><span class="drag-icon">📸</span><span class="drag-text">Thả ảnh vào đây</span></div>`;
+        dragOverlay.innerHTML = `<div class="drag-content"><span class="drag-icon">📸</span><span class="drag-text">${typeof t === "function" ? t("drop_image_here", {default: "Thả ảnh vào đây"}) : "Thả ảnh vào đây"}</span></div>`;
         return dragOverlay;
     }
 
@@ -914,7 +914,7 @@ async function loadCachedFallback(imgElement, cachedKey) {
 
         imgElement.style.display = 'none';
         const parent = imgElement.closest('.clothing-history-item') || imgElement.closest('.quick-carousel-item');
-        if (parent) { parent.title = 'Ảnh không khả dụng'; parent.style.opacity = '0.5'; }
+        if (parent) { parent.title = typeof t === 'function' ? t('image_unavailable', {default: 'Ảnh không khả dụng'}) : 'Ảnh không khả dụng'; parent.style.opacity = '0.5'; }
     } catch (error) {
         console.warn('[Fitly] Cache fallback failed:', error.message);
     }

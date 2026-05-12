@@ -116,7 +116,7 @@ describe('auth/profile duplicate try-on warning UI', () => {
         vi.restoreAllMocks();
     });
 
-    it('disables the try-on button and shows an inline warning for duplicate selections', () => {
+    it('enables the try-on button but shows an inline warning for duplicate selections', () => {
         window.getDuplicateTryOnSelectionInfo.mockReturnValue({
             isDuplicate: true,
             existingResult: { id: 'result-1' },
@@ -126,7 +126,7 @@ describe('auth/profile duplicate try-on warning UI', () => {
 
         window.updateUI();
 
-        expect(window.elements.tryOnBtn.disabled).toBe(true);
+        expect(window.elements.tryOnBtn.disabled).toBe(false);
         expect(window.elements.tryOnBtn.classList.contains('is-duplicate-selection')).toBe(true);
         expect(window.elements.tryOnBtn.textContent).toContain('Already tried this combo');
         expect(window.elements.duplicateTryOnWarning.classList.contains('hidden')).toBe(false);

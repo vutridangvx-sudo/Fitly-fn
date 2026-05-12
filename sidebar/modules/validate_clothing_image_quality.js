@@ -187,6 +187,10 @@ async function deepValidateBeforeTryOn(items, options = {}) {
 
     // STEP 1: Validate từng item
     for (const item of items) {
+        if (item?.hairstyle_mode === 'auto' || item?.hairstyleMode === 'auto' || item?.isAutoHairstyle === true) {
+            continue;
+        }
+
         // Skip items đã được dismiss
         if (state._dismissedQualityWarnings.has(item.imageUrl)) continue;
 

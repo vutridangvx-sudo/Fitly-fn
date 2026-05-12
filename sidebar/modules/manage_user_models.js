@@ -490,7 +490,7 @@ function syncModelImagePanState() {
 
     if (canPan) {
         modelImageContainer.dataset.panHint = t('user_model.drag_preview_hint', {
-            default: 'Kéo lên/xuống để xem ảnh'
+            default: typeof t === 'function' ? t('scroll_to_view_photos', {default: 'Kéo lên/xuống để xem ảnh'}) : 'Kéo lên/xuống để xem ảnh'
         });
     } else {
         modelImageContainer.removeAttribute('data-pan-hint');
@@ -649,7 +649,7 @@ function openImagePopup(imageUrl) {
     img.onerror = () => {
         img.style.display = 'none';
         const errMsg = document.createElement('p');
-        errMsg.textContent = 'Không thể tải ảnh — URL có thể đã hết hạn';
+        errMsg.textContent = typeof t === 'function' ? t('cannot_load_image_expired', {default: 'Không thể tải ảnh — URL có thể đã hết hạn'}) : 'Không thể tải ảnh — URL có thể đã hết hạn';
         errMsg.style.cssText = 'color: rgba(255,255,255,0.7); font-size: 14px; text-align: center;';
         overlay.appendChild(errMsg);
     };

@@ -64,11 +64,31 @@ describe('quick_category_picker backdrop guard', () => {
         const pickerPromise = window.showQuickCategoryPicker('https://cdn.example.com/coat.jpg');
         const overlay = document.querySelector('.quick-category-picker-overlay');
 
-        vi.setSystemTime(new Date('2026-04-02T00:00:01.200Z'));
+        vi.setSystemTime(new Date('2026-04-02T00:00:01.500Z'));
+        overlay?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
         overlay?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
         await expect(pickerPromise).resolves.toBeNull();
         vi.advanceTimersByTime(200);
         expect(document.querySelector('.quick-category-picker-overlay')).toBeNull();
+    });
+
+    it('reuses the open picker when the same captured image arrives again', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-04-02T00:00:00Z'));
+
+        const firstPromise = window.showQuickCategoryPicker('https://cdn.example.com/coat.jpg');
+        const firstOverlay = document.querySelector('.quick-category-picker-overlay');
+        const secondPromise = window.showQuickCategoryPicker('https://cdn.example.com/coat.jpg');
+
+        expect(secondPromise).toBe(firstPromise);
+        expect(document.querySelectorAll('.quick-category-picker-overlay')).toHaveLength(1);
+        expect(document.querySelector('.quick-category-picker-overlay')).toBe(firstOverlay);
+
+        document.querySelector('[data-category="top"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.querySelector('.qcp-confirm-btn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+        await expect(firstPromise).resolves.toEqual({ category: 'top', isOwned: false });
+        vi.advanceTimersByTime(200);
     });
 });

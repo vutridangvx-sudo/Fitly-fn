@@ -54,8 +54,8 @@ function refreshLoadingCancelButton() {
     elements.loadingCancelBtn.classList.toggle('hidden', !shouldShow);
     elements.loadingCancelBtn.disabled = !!state.isCancellingTryOn;
     elements.loadingCancelBtn.textContent = state.isCancellingTryOn
-        ? 'Đang dừng...'
-        : 'Dừng thử đồ';
+        ? (typeof t === 'function' ? t('stopping', {default: 'Đang dừng...'}) : 'Đang dừng...')
+        : (typeof t === 'function' ? t('stop_tryon', {default: 'Dừng thử đồ'}) : 'Dừng thử đồ');
 }
 
 function showLoading(show, text = null) {
@@ -169,10 +169,21 @@ function refreshOverlayI18n() {
     refreshLoadingCancelButton();
 }
 
-function showErrorOverlay(show, message = null) {
+function showErrorOverlay(show, message = null, options = {}) {
     if (elements.errorOverlay) {
         elements.errorOverlay.classList.toggle('hidden', !show);
-        if (show && message && elements.errorMessageText) elements.errorMessageText.textContent = message;
+        if (show && message && elements.errorMessageText) {
+            elements.errorMessageText.textContent = message;
+        }
+        // Show diagnostic detail (collapsed) for debugging
+        const detailEl = document.getElementById('error-diagnostic-detail');
+        if (show && options.diagnostic && detailEl) {
+            detailEl.textContent = options.diagnostic;
+            detailEl.classList.remove('hidden');
+        } else if (detailEl) {
+            detailEl.textContent = '';
+            detailEl.classList.add('hidden');
+        }
     }
 }
 

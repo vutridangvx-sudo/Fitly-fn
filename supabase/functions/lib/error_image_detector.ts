@@ -218,7 +218,7 @@ export async function fetchAndDecodeImagePixels(
       for (let i = 0; i < binaryString.length; i++) {
         bytes[i] = binaryString.charCodeAt(i)
       }
-      return decodeImageFromBytes(bytes, maxDim)
+      return await decodeImageFromBytes(bytes, maxDim)
     }
 
     // Fetch remote URL
@@ -231,7 +231,7 @@ export async function fetchAndDecodeImagePixels(
 
     const blob = await response.arrayBuffer()
     const bytes = new Uint8Array(blob)
-    return decodeImageFromBytes(bytes, maxDim)
+    return await decodeImageFromBytes(bytes, maxDim)
   } catch {
     return null
   }
@@ -241,10 +241,10 @@ export async function fetchAndDecodeImagePixels(
  * Decode PNG or JPEG bytes into RGBA pixels + dimensions.
  * Handles PNG (RGBA) and JPEG (RGB→RGBA) natively in Deno.
  */
-function decodeImageFromBytes(
+async function decodeImageFromBytes(
   bytes: Uint8Array,
   maxDim: number,
-): { pixels: Uint8Array; width: number; height: number } | null {
+): Promise<{ pixels: Uint8Array; width: number; height: number } | null> {
   if (bytes.length < 8) return null
 
   // JPEG detection
@@ -257,7 +257,7 @@ function decodeImageFromBytes(
     bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 &&
     bytes[4] === 0x0D && bytes[5] === 0x0A && bytes[6] === 0x1A && bytes[7] === 0x0A
   ) {
-    return decodePng(bytes, maxDim)
+    return await decodePng(bytes, maxDim)
   }
 
   return null
@@ -421,7 +421,7 @@ function approximateJpegFromDCDelta(
  * Reads IHDR for dimensions, decompresses IDAT chunks, applies filter bytes.
  * Handles RGB and RGBA PNGs with basic filter types (0=None, 1=Sub, 2=Up).
  */
-function decodePng(bytes: Uint8Array, maxDim: number): { pixels: Uint8Array; width: number; height: number } | null {
+async function decodePng(bytes: Uint8Array, maxDim: number): Promise<{ pixels: Uint8Array; width: number; height: number } | null> {
   if (bytes.length < 29) return null
 
   // Read IHDR
@@ -463,9 +463,7 @@ function decodePng(bytes: Uint8Array, maxDim: number): { pixels: Uint8Array; wid
   // Decompress with pako-style inflate (built into Deno)
   let decompressed: Uint8Array
   try {
-    // Deno has built-in CompressionStream (gzip/deflate)
-    const ds = decompressDeflate(compressed)
-    decompressed = ds
+    decompressed = await decompressDeflate(compressed)
   } catch {
     // Last-resort fallback: return grayscale approximation
     return approximateFromRawBytes(bytes, outW, outH)
@@ -491,28 +489,13 @@ function decodePng(bytes: Uint8Array, maxDim: number): { pixels: Uint8Array; wid
 
 /** Inflate deflate stream (built into Deno) */
 async function decompressDeflate(data: Uint8Array): Promise<Uint8Array> {
-  // Deno 1.x+ has CompressionStream
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const ds = new DecompressionStream('deflate-raw')
-  const writer = ds.writable.getWriter()
-  writer.write(data)
-  writer.close()
-  const reader = ds.readable.getReader()
-  const chunks: Uint8Array[] = []
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    chunks.push(value)
-  }
-  const totalLen = chunks.reduce((s, c) => s + c.length, 0)
-  const result = new Uint8Array(totalLen)
-  let p = 0
-  for (const chunk of chunks) {
-    result.set(chunk, p)
-    p += chunk.length
-  }
-  return result
+  const normalizedBuffer = data.buffer instanceof ArrayBuffer
+    ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+    : Uint8Array.from(data).buffer
+  const compressedStream = new Blob([normalizedBuffer]).stream()
+    .pipeThrough(new DecompressionStream('deflate'))
+  const buffer = await new Response(compressedStream).arrayBuffer()
+  return new Uint8Array(buffer)
 }
 
 /** Reconstruct full RGBA image from PNG scanlines with filter undoing */
@@ -690,25 +673,12 @@ export async function detectErrorImage(
   const decoded = await fetchAndDecodeImagePixels(imageUrl, 256)
 
   if (!decoded) {
-    // Could not decode — treat as suspicious but check with vision model
-    if (openrouterApiKey && !options.skipVision) {
-      const vision = await classifyImageSemantically(openrouterApiKey, imageUrl)
-      if (!vision.valid) {
-        return {
-          isError: true,
-          isValid: false,
-          signal: 'VISION_CLASSIFICATION',
-          reason: `Image could not be decoded and vision model classified as INVALID (${vision.verdict})`,
-          confidence: 0.9,
-          debug: { entropy: -1, colorUniformity: -1, edgeDensity: -1, visionVerdict: vision.verdict },
-        }
-      }
-    }
-    // Fail open: if we can't decode and vision isn't available, pass through
+    // Fail open on undecodable formats. Vision-only rejection proved too noisy
+    // for generated try-on results, especially when providers return PNG data URLs.
     return {
       isError: false,
       isValid: true,
-      reason: 'Could not decode image; passed through (no API key or vision skipped)',
+      reason: 'Could not decode image; passed through conservatively',
     }
   }
 
@@ -724,15 +694,12 @@ export async function detectErrorImage(
   debug.entropy = entropy
   console.log(`[ErrorImageDetector] Entropy: ${entropy.toFixed(3)} bits (threshold: ${ENTROPY_REJECT_THRESHOLD})`)
 
+  const suspiciousSignals: Array<{ signal: ErrorDetectorSignal; reason: string }> = []
   if (entropy < ENTROPY_REJECT_THRESHOLD) {
-    return {
-      isError: true,
-      isValid: false,
+    suspiciousSignals.push({
       signal: 'ENTROPY',
       reason: `Shannon entropy ${entropy.toFixed(2)} bits — too uniform, likely a solid-color error placeholder`,
-      confidence: 0.92,
-      debug,
-    }
+    })
   }
 
   // ── Step 3: Signal 2 — Color Uniformity ──────────────────────────────────
@@ -741,14 +708,10 @@ export async function detectErrorImage(
   console.log(`[ErrorImageDetector] Color uniformity: ${(uniformity * 100).toFixed(1)}% (threshold: ${(UNIFORMITY_REJECT_THRESHOLD * 100).toFixed(0)}%)`)
 
   if (uniformity > UNIFORMITY_REJECT_THRESHOLD) {
-    return {
-      isError: true,
-      isValid: false,
+    suspiciousSignals.push({
       signal: 'COLOR_UNIFORMITY',
       reason: `${(uniformity * 100).toFixed(0)}% of pixels share the dominant hue — likely a solid-color or near-solid error image`,
-      confidence: 0.88,
-      debug,
-    }
+    })
   }
 
   // ── Step 4: Signal 3 — Edge Density ──────────────────────────────────────
@@ -757,14 +720,56 @@ export async function detectErrorImage(
   console.log(`[ErrorImageDetector] Edge density: ${edgeDensity.toFixed(2)} (threshold: ${EDGE_REJECT_THRESHOLD})`)
 
   if (edgeDensity < EDGE_REJECT_THRESHOLD) {
-    return {
-      isError: true,
-      isValid: false,
+    suspiciousSignals.push({
       signal: 'EDGE_DENSITY',
       reason: `Edge density ${edgeDensity.toFixed(2)} — too flat, likely an error placeholder or blank image`,
-      confidence: 0.85,
-      debug,
+    })
+  }
+
+  if (suspiciousSignals.length >= 2) {
+    // Pixel signals suggest error, but require vision confirmation to avoid false positives.
+    // Decoder approximations (JPEG fast-decode fallback) can produce low-entropy pixel data
+    // for valid images, causing spurious rejections without vision check.
+    if (openrouterApiKey && !options.skipVision) {
+      const vision = await classifyImageSemantically(openrouterApiKey, imageUrl)
+      debug.visionVerdict = vision.verdict
+      console.log(`[ErrorImageDetector] ≥2 signals suspicious — vision confirmation: ${vision.verdict}`)
+
+      if (!vision.valid) {
+        return {
+          isError: true,
+          isValid: false,
+          signal: suspiciousSignals[0].signal,
+          reason: suspiciousSignals.map(({ reason }) => reason).join(' | ') + ` | Vision confirmed INVALID: ${vision.verdict}`,
+          confidence: 0.95,
+          debug,
+        }
+      }
+
+      // Vision says VALID — override pixel signals, pass through
+      console.log(`[ErrorImageDetector] ✅ Vision overrode pixel signals — image is VALID`)
+      return {
+        isError: false,
+        isValid: true,
+        reason: `Vision confirmed VALID despite ${suspiciousSignals.length} suspicious pixel signals`,
+        debug,
+      }
     }
+
+    // No API key / vision skipped: reject only if all 3 signals fire (high confidence)
+    if (suspiciousSignals.length >= 3) {
+      return {
+        isError: true,
+        isValid: false,
+        signal: suspiciousSignals[0].signal,
+        reason: suspiciousSignals.map(({ reason }) => reason).join(' | '),
+        confidence: 0.92,
+        debug,
+      }
+    }
+
+    // 2 signals, no vision: pass through conservatively
+    console.log(`[ErrorImageDetector] 2 pixel signals but no vision key — passing through`)
   }
 
   // ── Step 5: Signal 4 — Semantic Vision (final gate) ─────────────────────
@@ -773,12 +778,12 @@ export async function detectErrorImage(
     debug.visionVerdict = vision.verdict
     console.log(`[ErrorImageDetector] Vision classification: ${vision.verdict}`)
 
-    if (!vision.valid) {
+    if (!vision.valid && suspiciousSignals.length >= 1) {
       return {
         isError: true,
         isValid: false,
-        signal: 'VISION_CLASSIFICATION',
-        reason: `Vision model classified image as INVALID: ${vision.verdict}`,
+        signal: suspiciousSignals[0].signal,
+        reason: `${suspiciousSignals[0].reason} | Vision model classified image as INVALID: ${vision.verdict}`,
         confidence: 0.9,
         debug,
       }
@@ -793,3 +798,4 @@ export async function detectErrorImage(
     debug,
   }
 }
+

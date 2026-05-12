@@ -37,7 +37,8 @@ describe('callEdgeWithRetry tryon mode passthrough', () => {
 
     expect(payload.tryon_mode).toBe('copy_outfit')
     expect(payload.bypass_cache).toBe(true)
-    expect(payload.provider_preference).toBe('auto')
+    expect(payload.provider_preference).toBe('openrouter')
+    expect(payload.disable_provider_fallback).toBe(true)
     expect(payload.model_image).toContain('data:image/jpeg')
     expect(payload.clothing_images).toHaveLength(1)
   })
@@ -56,5 +57,51 @@ describe('callEdgeWithRetry tryon mode passthrough', () => {
     const payload = JSON.parse(options.body)
 
     expect(payload.provider_preference).toBe('replicate')
+  })
+
+  it('keeps an explicit fallback override', async () => {
+    await callEdgeWithRetry({
+      modelImage: 'data:image/jpeg;base64,model',
+      clothingImages: [{ image: 'data:image/jpeg;base64,cloth' }],
+      quality: 'standard',
+      accessToken: 'user-token',
+      providerPreference: 'openrouter',
+      disableProviderFallback: false,
+      bypassCache: true,
+    })
+
+    const [, options] = global.fetch.mock.calls[0]
+    const payload = JSON.parse(options.body)
+
+    expect(payload.provider_preference).toBe('openrouter')
+    expect(payload.disable_provider_fallback).toBe(false)
+  })
+
+  it('surfaces raw 503 text when the edge gateway does not return JSON', async () => {
+    const responseBody = 'upstream connect error or disconnect/reset before headers'
+    global.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 503,
+      clone() {
+        return this
+      },
+      json: async () => {
+        throw new Error('not json')
+      },
+      text: async () => responseBody,
+      headers: {
+        get: () => null,
+      },
+    }))
+
+    await expect(callEdgeWithRetry({
+      modelImage: 'data:image/jpeg;base64,model',
+      clothingImages: [{ image: 'data:image/jpeg;base64,cloth' }],
+      quality: 'standard',
+      accessToken: 'user-token',
+    })).rejects.toMatchObject({
+      errorCode: 'HTTP_503',
+      message: responseBody,
+    })
   })
 })

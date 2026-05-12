@@ -85,7 +85,7 @@ COMMON MISTAKE TO AVOID:
 ✅ CORRECT: Face is the EXACT same person from IMAGE_B, just wearing different clothes
 ✅ CORRECT: Eyes are pixel-identical to IMAGE_B — same shape, size, crease, color
 
-VERIFICATION: Before outputting, zoom in mentally on the face. Compare eye shape, eye size, nose shape, jawline, skin tone, and ethnicity against IMAGE_B (the SECOND image). Pay SPECIAL attention to whether the eyes look the same. If they don't match → REDO.`,
+VERIFICATION: Before outputting, zoom in mentally on the face. Compare eye shape, eye size, nose shape, jawline, skin tone, and ethnicity against IMAGE_B (the FIRST image, original person). Pay SPECIAL attention to whether the eyes look the same. If they don't match → REDO.`,
 
     MULTI_PASS_CONTINUATION: `[MULTI-PASS MODE — CONTINUATION]
 This is step {step_number} of {total_steps} in a multi-step outfit application.

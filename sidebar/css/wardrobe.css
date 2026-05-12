@@ -1395,17 +1395,6 @@
   color: var(--color-primary-light, #e2d1c3);
 }
 
-.bubble-category-select {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-}
 
 .selected-item-bubble.active-main-bubble {
   border-color: var(--color-primary);
