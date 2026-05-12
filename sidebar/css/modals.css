@@ -607,8 +607,13 @@
 }
 
 @keyframes spinIcon {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .spin-icon {
@@ -672,6 +677,25 @@
   color: white;
   box-shadow: 0 4px 12px rgba(141, 110, 99, 0.35);
   transform: translateY(-1px);
+}
+
+/* Upload modal outfit chip — purple accent, full-width */
+.upload-category-chip--outfit {
+  flex: 1 1 100%;
+  border-color: rgba(124, 58, 237, 0.4);
+  color: #7c3aed;
+}
+
+.upload-category-chip--outfit:hover {
+  border-color: #7c3aed;
+  background: rgba(124, 58, 237, 0.08);
+}
+
+.upload-category-chip--outfit.active {
+  background: linear-gradient(135deg, #7c3aed, #6d28d9);
+  border-color: #6d28d9;
+  color: white;
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35);
 }
 
 /* Confirm Button */
@@ -1460,6 +1484,25 @@
   color: white;
   box-shadow: 0 4px 12px rgba(141, 110, 99, 0.35);
   transform: translateY(-1px);
+}
+
+/* Outfit chip — visually distinct (purple accent, full-width) */
+.qcp-chip--outfit {
+  flex: 1 1 100%;
+  border-color: rgba(124, 58, 237, 0.4);
+  color: #7c3aed;
+}
+
+.qcp-chip--outfit:hover {
+  border-color: #7c3aed;
+  background: rgba(124, 58, 237, 0.08);
+}
+
+.qcp-chip--outfit.active {
+  background: linear-gradient(135deg, #7c3aed, #6d28d9);
+  border-color: #6d28d9;
+  color: white;
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35);
 }
 
 /* Quick Category Picker Confirm Button */

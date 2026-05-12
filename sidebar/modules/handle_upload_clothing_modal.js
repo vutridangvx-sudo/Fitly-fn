@@ -28,7 +28,7 @@ const UPLOAD_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const UPLOAD_MIN_WIDTH = 100;
 const UPLOAD_MIN_HEIGHT = 100;
 const UPLOAD_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories']);
+const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'outfit']);
 const UPLOAD_BACKDROP_CLICK_GUARD_MS = 900;
 
 // ==========================================
@@ -94,6 +94,10 @@ function _normalizeUploadCategory(category) {
         phukien: 'accessories',
         accessory: 'accessories',
         accessories: 'accessories',
+        outfit: 'outfit',
+        cabo: 'outfit',
+        lookbook: 'outfit',
+        fulloutfit: 'outfit',
     };
 
     const mapped = aliasMap[normalized] || normalized;
@@ -545,8 +549,8 @@ async function _confirmUploadClothing() {
             closeUploadClothingModal();
 
             const categoryLabels = {
-                top: typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo', bottom: typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần', dress: typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm',
-                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'
+                top: typeof t === 'function' ? t('upload_modal.categories.top', { default: 'Áo' }) : 'Áo', bottom: typeof t === 'function' ? t('upload_modal.categories.bottom', { default: 'Quần' }) : 'Quần', dress: typeof t === 'function' ? t('upload_modal.categories.dress', { default: 'Váy/Đầm' }) : 'Váy/Đầm',
+                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện'
             };
             const catLabel = categoryLabels[chosenCategory] || chosenCategory;
 

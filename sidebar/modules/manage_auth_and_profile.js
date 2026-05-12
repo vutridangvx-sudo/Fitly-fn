@@ -417,14 +417,14 @@ function updateUI() {
         if (state.isProcessing) {
             elements.tryOnBtn.innerHTML = `<span class="btn-spinner"></span> ${t('processing')}...`;
         } else if (!hasModel || !hasClothing) {
-            const btnText = state.mixMatchMode ? t('already_tried_mix_match', { default: 'Phối đồ' }) : t('try_on_button.try_now');
+            const btnText = state.mixMatchMode ? t('try_on_button.already_tried_mix_match', { default: 'Phối đồ' }) : t('try_on_button.try_now');
             elements.tryOnBtn.innerHTML = `✨ ${btnText} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
             elements.tryOnBtn.classList.remove('confirm-retry-btn');
         } else if (!hasGems) {
             elements.tryOnBtn.innerHTML = `💎 ${t('try_on_button.not_enough_gems')}`;
             elements.tryOnBtn.classList.remove('confirm-retry-btn');
         } else if (state.mixMatchMode) {
-            const btnText = t('already_tried_mix_match', { default: 'Phối đồ' });
+            const btnText = t('try_on_button.already_tried_mix_match', { default: 'Phối đồ' });
             elements.tryOnBtn.innerHTML = `✨ ${btnText} <span class="gem-cost">(${triesRemaining} ${t('tries_remaining')})</span>`;
             elements.tryOnBtn.classList.remove('confirm-retry-btn');
         } else if (duplicateTryOnInfo.isDuplicate && !isPendingRetry) {

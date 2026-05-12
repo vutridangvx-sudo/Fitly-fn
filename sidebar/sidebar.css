@@ -9,9 +9,8 @@
  * Now: Split into 15 component files in css/
  */
 
-/* Fonts */
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined');
+/* Fonts are loaded locally from sidebar/index.html via ../fonts/fonts.css.
+   Remote Google Fonts imports are blocked by MV3 extension CSP. */
 
 /* Design System */
 @import url('css/tokens.css');

@@ -4,11 +4,8 @@
  * Design: Modern Soft Aesthetic / Minimalist Luxury
  */
 
-/* Import Manrope (Body) and Playfair Display (Headings) */
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap');
-
-/* Import Material Icons */
-@import url('https://fonts.googleapis.com/icon?family=Material+Icons+Round|Material+Symbols+Outlined');
+/* Fonts are loaded locally from popup HTML via ../fonts/fonts.css.
+   Remote Google Fonts imports are blocked by MV3 extension CSP. */
 
 /* ===========================================
    DESIGN TOKENS - Synced with Web App

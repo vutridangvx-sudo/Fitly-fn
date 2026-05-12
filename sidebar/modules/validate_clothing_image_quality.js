@@ -910,8 +910,8 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
                 ${activeTryOnMode === 'copy_outfit'
                     ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
                     : (state.mixMatchMode
-                        ? (t('mix_match_on') || 'Phối đồ') + ' - dùng flow chọn từng món cho toàn bộ items'
-                        : (t('mix_match_off') || 'Item đơn') + ' - dùng flow thay từng món (giống bản web)')}
+                        ? (t('mix_match_on') || 'Phối đồ') + ' - ' + (t('quality_warning.mix_match_on_desc', { default: 'dùng flow chọn từng món cho toàn bộ items' }))
+                        : (t('mix_match_off') || 'Item đơn') + ' - ' + (t('quality_warning.mix_match_off_desc', { default: 'dùng flow thay từng món (giống bản web)' })))}
             </div>
         </div>
     `;
@@ -965,8 +965,8 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
         const summaryText = selectedTryOnMode === 'copy_outfit'
             ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
             : (state.mixMatchMode
-                ? (t('mix_match_on') || 'Phối đồ') + ' - dùng flow chọn từng món cho toàn bộ items'
-                : (t('mix_match_off') || 'Item đơn') + ' - dùng flow thay từng món (giống bản web)');
+                ? (t('mix_match_on') || 'Phối đồ') + ' - ' + (t('quality_warning.mix_match_on_desc', { default: 'dùng flow chọn từng món cho toàn bộ items' }))
+                : (t('mix_match_off') || 'Item đơn') + ' - ' + (t('quality_warning.mix_match_off_desc', { default: 'dùng flow thay từng món (giống bản web)' })));
 
         summaryEls.forEach((el) => {
             el.textContent = summaryText;
