@@ -96,6 +96,42 @@ describe('identity lock prompt guard', () => {
     expect(parseIdentityLockVerdict('')).toEqual({ match: false, verdict: 'UNCERTAIN' })
   })
 
+  it('hairstyle scope does NOT allow headwear changes in verification guard', () => {
+    // BODY_SILHOUETTE_DRIFT fix: auto hairstyle must NOT enable headwear replacement.
+    // The guard should still lock headwear when only hairstyle is requested.
+    const parts = buildIdentityVerificationContentParts({
+      originalPersonImageUrl: 'https://example.com/person.jpg',
+      candidateResultImageUrl: 'https://example.com/result.jpg',
+      allowHeadwearReplacement: false,
+      requestedCategories: ['top', 'hairstyle'],
+    })
+
+    const prompt = parts[0].text
+    // Headwear must be preserved (not replaced)
+    expect(prompt).toContain('IMAGE B must preserve it naturally')
+    expect(prompt).not.toContain('intentional headwear replacement is allowed')
+    // Hairstyle scope must explicitly say headwear is off-limits
+    expect(prompt).toContain('do NOT alter, remove, or replace any hat')
+    expect(prompt).toContain('visible uncovered hair only')
+    // Scope instruction must distinguish hairstyle from headwear replacement
+    expect(prompt).toContain('A hairstyle request permits changing visible uncovered hair ONLY')
+  })
+
+  it('hairstyle scope does NOT allow headwear changes in refinement guard', () => {
+    const parts = buildIdentityRefinementContentParts({
+      draftResultImageUrl: 'https://example.com/draft.jpg',
+      originalPersonImageUrl: 'https://example.com/person.jpg',
+      clothingReferenceImageUrls: ['https://example.com/shirt.jpg'],
+      allowHeadwearReplacement: false,
+      requestedCategories: ['top', 'hairstyle'],
+    })
+
+    const prompt = parts[0].text
+    // Headwear must be preserved (not replaced)
+    expect(prompt).toContain('preserve it exactly and naturally')
+    expect(prompt).not.toContain('Intentional headwear replacement is enabled')
+  })
+
   it('replicate fallback prompts carry the same geometry checks', () => {
     const verifierSrc = readFileSync(
       resolve(process.cwd(), 'supabase/functions/lib/prompt_engine/IdentityVerifier.ts'),

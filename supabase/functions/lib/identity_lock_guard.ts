@@ -45,6 +45,10 @@ export interface IdentityLockRefineResult {
   success: boolean
 }
 
+export interface IdentityLockChangeScope {
+  requestedCategories?: string[]
+}
+
 /** Environment check for Face API availability */
 export function isFaceApiConfigured(): boolean {
   if (FACE_API_PROVIDER === 'facepp') {
@@ -57,7 +61,72 @@ const OPENROUTER_VISION_VERIFIER_MODEL = 'google/gemini-2.5-flash'
 
 // ─── Structured JSON Output Prompt ───────────────────────────────────────────
 
-function buildStructuredIdentityVerifyPrompt(allowHeadwearReplacement: boolean): string {
+function normalizeCategory(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, '_')
+}
+
+function uniqueCategories(categories: string[] | undefined): string[] {
+  return Array.from(
+    new Set(
+      (categories || [])
+        .map(normalizeCategory)
+        .filter(Boolean),
+    ),
+  )
+}
+
+function categoryAllowedZone(category: string): string {
+  switch (category) {
+    case 'top':
+      return 'upper-body garment surface: neckline, sleeves, shirt/blouse/tee panels, and fabric drape over the torso'
+    case 'outerwear':
+      return 'outerwear surface over the upper body: jacket/coat/cardigan panels, sleeves, collar, and open-front drape'
+    case 'bottom':
+      return 'lower-body garment surface: waistband, hips, thighs, knees, pant/skirt legs, hems, and covered ankle area'
+    case 'dress':
+    case 'jumpsuit':
+    case 'full_outfit':
+      return 'requested outfit garment surface across upper and lower body, including neckline, waist, skirt/pant legs, and hems'
+    case 'shoes':
+      return 'footwear surface at the feet only'
+    case 'accessory':
+    case 'accessories':
+      return 'the accessory placement area only, such as face, head, neck, shoulder, waist, hand, or wrist depending on the item'
+    case 'hairstyle':
+      return 'visible uncovered hair only — do NOT alter, remove, or replace any hat, helmet, hood, headscarf, cap, or headwear; change only hair that is actually visible and not covered by headwear'
+    default:
+      return `${category} item surface only`
+  }
+}
+
+export function buildIdentityLockChangeScopeInstruction(
+  scope?: IdentityLockChangeScope,
+): string {
+  const categories = uniqueCategories(scope?.requestedCategories)
+  if (categories.length === 0) {
+    return `REQUESTED CHANGE SCOPE:
+- No explicit garment scope was provided, so use the strict whole-person identity/body lock.
+- Clothing may change only where clearly required by the try-on result; body anatomy, pose, framing, and untouched regions must remain identical.`
+  }
+
+  const zones = categories.map(category => `- ${category}: ${categoryAllowedZone(category)}`).join('\n')
+
+  return `REQUESTED CHANGE SCOPE:
+The user intentionally requested these item categories:
+${zones}
+
+Scope-aware decision rules:
+- Do NOT mark MISMATCH solely because clothing color, fabric, cut, waistband, hemline, sleeve line, pant-leg width, skirt shape, or garment silhouette changes inside the requested garment zones.
+- Compare anatomy and landmarks underneath the garment, not the old garment's surface silhouette.
+- Still mark MISMATCH if head size, neck geometry, shoulder width, arm length, leg length, anatomical waist/hip position, stance, pose, camera framing, crop, visible body coverage, or background structure changes.
+- Still mark MISMATCH if an unrequested region changes. For example, a bottom-only request must preserve the face, head/headwear unless explicit headwear replacement is requested, upper-body clothing, arms/hands, background, and upper-torso landmarks. A hairstyle request permits changing visible uncovered hair ONLY — it does NOT permit removing, replacing, or altering any hat, helmet, hood, headscarf, cap, or headwear.
+- A changed garment fit is acceptable only when it remains physically draped on the original person's unchanged body.`
+}
+
+function buildStructuredIdentityVerifyPrompt(
+  allowHeadwearReplacement: boolean,
+  scope?: IdentityLockChangeScope,
+): string {
   return `Compare IMAGE A (original person) and IMAGE B (try-on result).
 
 CRITICAL GOAL: Determine if IMAGE B shows the SAME person as IMAGE A.
@@ -72,6 +141,7 @@ Respond with ONLY valid JSON (no markdown, no explanation outside the JSON):
 ${buildEyeVerificationRule(allowHeadwearReplacement)}
 ${buildHeadNeckShoulderVerificationRule()}
 ${buildHeadwearVerificationRule(allowHeadwearReplacement)}
+${buildIdentityLockChangeScopeInstruction(scope)}
 
 Additional checks:
 - Face identity: eyes, nose, lips, jawline, cheekbone structure, facial proportions
@@ -292,7 +362,10 @@ function buildHeadNeckShoulderRefinementRule(): string {
 - If the garment neckline differs from INPUT B's original clothing, reconstruct only the garment edge and newly exposed skin; do NOT move the head, jaw, throat, collarbones, shoulders, or upper chest.`
 }
 
-function buildIdentityLockVerifyPrompt(allowHeadwearReplacement: boolean): string {
+function buildIdentityLockVerifyPrompt(
+  allowHeadwearReplacement: boolean,
+  scope?: IdentityLockChangeScope,
+): string {
   return `Compare IMAGE A (original person) and IMAGE B (try-on result).
 
 CRITICAL GOAL: IMAGE B must be the SAME PERSON as IMAGE A, with the SAME body geometry.
@@ -327,13 +400,18 @@ ${buildHeadwearVerificationRule(allowHeadwearReplacement)}
 9) ${buildHeadNeckShoulderVerificationRule()}
 10) Background structure and perspective
 
+${buildIdentityLockChangeScopeInstruction(scope)}
+
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:
 - MATCH
 - MISMATCH`
 }
 
-function buildIdentityLockRefinementPrompt(allowHeadwearReplacement: boolean): string {
+function buildIdentityLockRefinementPrompt(
+  allowHeadwearReplacement: boolean,
+  scope?: IdentityLockChangeScope,
+): string {
   return `IDENTITY LOCK REFINEMENT (STRICT)
 
 INPUT A: Draft try-on result image (use this ONLY as the outfit / garment source)
@@ -346,6 +424,8 @@ TASK:
 - Preserve INPUT B exactly for camera distance, crop tightness, headroom, footroom, and the amount of body visible.
 - If INPUT B is full-body/head-to-toe, the output MUST remain full-body/head-to-toe. Do NOT zoom in or crop tighter.
 - Preserve INPUT B exactly for age group and developmental stage. If INPUT B is a child, the output must remain the same child.
+
+${buildIdentityLockChangeScopeInstruction(scope)}
 
 NON-NEGOTIABLE BODY GEOMETRY LOCK:
 - Head size relative to shoulders and torso MUST remain identical to INPUT B.
@@ -382,9 +462,15 @@ export function buildIdentityVerificationContentParts(params: {
   originalPersonImageUrl: string
   candidateResultImageUrl: string
   allowHeadwearReplacement?: boolean
+  requestedCategories?: string[]
 }): OpenRouterContentPart[] {
   return [
-    { type: 'text', text: buildIdentityLockVerifyPrompt(Boolean(params.allowHeadwearReplacement)) },
+    {
+      type: 'text',
+      text: buildIdentityLockVerifyPrompt(Boolean(params.allowHeadwearReplacement), {
+        requestedCategories: params.requestedCategories,
+      }),
+    },
     { type: 'text', text: 'IMAGE A (original person):' },
     { type: 'image_url', image_url: { url: params.originalPersonImageUrl } },
     { type: 'text', text: 'IMAGE B (try-on result):' },
@@ -398,9 +484,15 @@ export function buildIdentityRefinementContentParts(params: {
   clothingReferenceImageUrls: string[]
   clothingReferenceLabels?: string[]
   allowHeadwearReplacement?: boolean
+  requestedCategories?: string[]
 }): OpenRouterContentPart[] {
   const parts: OpenRouterContentPart[] = [
-    { type: 'text', text: buildIdentityLockRefinementPrompt(Boolean(params.allowHeadwearReplacement)) },
+    {
+      type: 'text',
+      text: buildIdentityLockRefinementPrompt(Boolean(params.allowHeadwearReplacement), {
+        requestedCategories: params.requestedCategories,
+      }),
+    },
     { type: 'text', text: '=== INPUT A: DRAFT TRY-ON RESULT (extract garments only) ===' },
     { type: 'image_url', image_url: { url: params.draftResultImageUrl } },
     { type: 'text', text: '=== INPUT B: ORIGINAL TARGET PERSON (identity and body geometry source) ===' },
@@ -489,6 +581,7 @@ export async function verifyIdentityLock(
     originalPersonImageUrl: string
     candidateResultImageUrl: string
     allowHeadwearReplacement?: boolean
+    requestedCategories?: string[]
   }
 ): Promise<IdentityLockVerifyResult> {
   try {
@@ -496,7 +589,9 @@ export async function verifyIdentityLock(
     const structuredParts: OpenRouterContentPart[] = [
       {
         type: 'text',
-        text: buildStructuredIdentityVerifyPrompt(Boolean(params.allowHeadwearReplacement)),
+        text: buildStructuredIdentityVerifyPrompt(Boolean(params.allowHeadwearReplacement), {
+          requestedCategories: params.requestedCategories,
+        }),
       },
       { type: 'text', text: 'IMAGE A (original person):' },
       { type: 'image_url', image_url: { url: params.originalPersonImageUrl } },
@@ -625,6 +720,7 @@ export async function refineIdentityLock(
     clothingReferenceImageUrls: string[]
     clothingReferenceLabels?: string[]
     allowHeadwearReplacement?: boolean
+    requestedCategories?: string[]
   }
 ): Promise<IdentityLockRefineResult> {
   try {

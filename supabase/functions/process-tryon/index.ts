@@ -44,6 +44,7 @@ import {
   type GarmentFidelityGuardResult,
 } from '../lib/garment_fidelity_guard.ts'
 import { detectErrorImage } from '../lib/error_image_detector.ts'
+import { checkContentSafety } from '../lib/content_safety_guard.ts'
 import {
   sanitizeInput,
   generateCacheKey,
@@ -132,6 +133,7 @@ async function ensureGuardUsableImageUrl(
 type GuardResultStatus = 'pass' | 'refined' | 'failed'
 
 type TryOnGuardResults = {
+  content_safety: GuardResultStatus  // Guard 0 — NSFW/minor/violence pre-screen
   error_image: GuardResultStatus   // Guard 1 — catches placeholder/error images
   body_lock: GuardResultStatus     // Guard 3 — identity verification
   garment_fidelity: GuardResultStatus // Guard 4 — garment color fidelity
@@ -681,6 +683,29 @@ serve(async (req: Request) => {
       })
     }
 
+    // 6.8 Content safety pre-screen (runs BEFORE gem deduction)
+    if (openrouterApiKey && model_image) {
+      const safetyImageUrl = model_image.startsWith('http')
+        ? model_image
+        : model_image.startsWith('data:')
+          ? model_image
+          : `data:image/jpeg;base64,${model_image}`
+
+      const safetyResult = await checkContentSafety(openrouterApiKey, safetyImageUrl)
+      console.log(`[process-tryon] Content safety: safe=${safetyResult.safe}${safetyResult.signal ? `, signal=${safetyResult.signal}` : ''}`)
+
+      if (!safetyResult.safe) {
+        return new Response(JSON.stringify({
+          error: 'CONTENT_BLOCKED',
+          message: safetyResult.reason || 'Content blocked by safety policy',
+          signal: safetyResult.signal,
+        }), {
+          status: 451,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+    }
+
     // 7. Deduct gems
     const { data: newBalance, error: deductError } = await userClient.rpc('deduct_gems_atomic', {
       p_user_id: userId, p_amount: gemsRequired, p_tryon_id: tryonId,
@@ -734,6 +759,7 @@ serve(async (req: Request) => {
     let warning: string | null = null
     const warningCodes: string[] = []
     const guardResults: TryOnGuardResults = {
+      content_safety: 'pass',
       error_image: 'pass',
       body_lock: 'pass',
       garment_fidelity: 'pass',
@@ -1082,7 +1108,17 @@ serve(async (req: Request) => {
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
       const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
-      const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference' || isAutoHairstyleItem(item))
+      // Auto hairstyle changes hair only — it must NOT unlock headwear replacement.
+      // Only explicit headwear_mode === 'replace_reference' allows the guard to
+      // accept hat/helmet/headwear changes.  Previously isAutoHairstyleItem was
+      // included here, which caused the identity-lock guard to ignore hat drift
+      // when the user selected "AI tự tạo kiểu tóc" (BODY_SILHOUETTE_DRIFT bug).
+      const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference')
+      const identityGuardCategories = resolvedTryOnMode === 'copy_outfit'
+        ? ['full_outfit']
+        : sortedClothing
+          .map(item => String(item.category || '').trim().toLowerCase())
+          .filter(Boolean)
       let refinementAttempted = false
       const replicateVerifier = replicateApiKey ? new IdentityVerifier(replicateApiKey) : null
       const replicateRefiner = replicateApiKey ? new IdentityRefiner(replicateApiKey, REPLICATE_MODEL) : null
@@ -1095,6 +1131,7 @@ serve(async (req: Request) => {
             originalPersonImageUrl: modelImageUrl,
             candidateResultImageUrl: candidateUrl,
             allowHeadwearReplacement,
+            requestedCategories: identityGuardCategories,
           })
           console.log('[process-tryon] Identity lock verification (openrouter):', verifyResult.verdict)
           return verifyResult
@@ -1106,6 +1143,7 @@ serve(async (req: Request) => {
             candidateUrl,
             phase,
             allowHeadwearReplacement,
+            identityGuardCategories,
           )
           console.log('[process-tryon] Identity lock verification (replicate):', verifyResult.verdict)
           return verifyResult
@@ -1130,6 +1168,7 @@ serve(async (req: Request) => {
             clothingReferenceImageUrls: clothingImageUrls,
             clothingReferenceLabels,
             allowHeadwearReplacement,
+            requestedCategories: identityGuardCategories,
           })
 
           if (refineResult.success && refineResult.imageUrl) {
@@ -1146,6 +1185,7 @@ serve(async (req: Request) => {
             clothingImageUrls,
             resolvedTryOnMode === 'copy_outfit',
             allowHeadwearReplacement,
+            identityGuardCategories,
           )
 
           if (refineResult.success && refineResult.refinedImageUrl) {
