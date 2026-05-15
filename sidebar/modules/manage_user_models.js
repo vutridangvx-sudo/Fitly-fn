@@ -16,6 +16,49 @@
 
 let modelImagePanResizeObserver = null;
 
+// ============================================================================
+// MODEL PHOTO CONSENT GATE — Require acknowledgment before first model upload
+// ============================================================================
+const _MODEL_CONSENT_KEY = 'fitly_model_photo_consent';
+
+/**
+ * Ensure user has acknowledged the model photo usage agreement.
+ * Shows a one-time consent dialog on first upload. Persisted in chrome.storage.local.
+ * Skipped for sources that are already user-owned (e.g. tryon_result, cloud_sync).
+ *
+ * @returns {Promise<boolean>} true if consent granted, false if declined
+ */
+async function _ensureModelPhotoConsent() {
+    // Check persistent consent flag
+    try {
+        const store = await chrome.storage.local.get(_MODEL_CONSENT_KEY);
+        if (store[_MODEL_CONSENT_KEY]) return true;
+    } catch (_) { /* proceed to dialog */ }
+
+    // Fallback: if dialog is unavailable (e.g. during tests), allow
+    if (typeof window.showConfirmDialog !== 'function') return true;
+
+    const confirmed = await window.showConfirmDialog({
+        type: 'warning',
+        title: t('model_consent.title') || 'Photo Usage Agreement',
+        message: (t('model_consent.message')
+            || 'By uploading a model photo, you confirm that:\n\n'
+            + '1. This is your own photo, or you have the person\'s explicit consent.\n'
+            + '2. You will not use photos of celebrities or public figures.\n'
+            + '3. You understand that results are for personal use only.\n\n'
+            + 'Fitly may block photos that violate this policy.'),
+        icon: '📸',
+        confirmText: t('model_consent.confirm') || 'I Agree',
+        cancelText: t('cancel') || 'Cancel',
+    });
+
+    if (confirmed) {
+        chrome.storage.local.set({ [_MODEL_CONSENT_KEY]: true }).catch(() => {});
+    }
+
+    return confirmed;
+}
+
 async function loadUserModels() {
     console.log('[ModelLoad] ▶ START loadUserModels()');
     try {
@@ -309,6 +352,17 @@ async function loadMoreModels() {
 }
 
 async function addUserModel(imageUrl, source = 'upload', originalHash = null) {
+    // CONSENT GATE — require acknowledgment for user-uploaded photos.
+    // Skip for sources that are already user-owned or system-managed.
+    const skipConsentSources = ['tryon_result', 'cloud_sync', 'demo', 'public'];
+    if (!skipConsentSources.includes(source)) {
+        const consentOk = await _ensureModelPhotoConsent();
+        if (!consentOk) {
+            showToast(t('model_consent.declined') || 'Please accept the photo usage agreement to upload.', 'warning');
+            return false;
+        }
+    }
+
     try {
         const response = await chrome.runtime.sendMessage({
             type: 'ADD_USER_MODEL',

@@ -440,9 +440,13 @@ export async function handleGetUserModels() {
                         return timeB - timeA;
                     });
 
-                    // FIX 1: Use mergedModels (not models) to slice — prevents race condition
+                    // FIX: Separate user models from public models before slicing.
+                    // Only limit user-uploaded models to MAX_USER_MODELS; public fallbacks
+                    // should always be included so selectedModelId never becomes orphaned.
                     if (mergedModels.length > 0) {
-                        models = mergedModels.slice(0, MAX_USER_MODELS);
+                        const userOnly = mergedModels.filter(m => !m.isPublic);
+                        const publicOnly = mergedModels.filter(m => m.isPublic);
+                        models = [...userOnly.slice(0, MAX_USER_MODELS), ...publicOnly];
                     }
 
                     const defaultModel = cloudModels.find(m => m.is_default);

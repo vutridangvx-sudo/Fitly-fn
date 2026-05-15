@@ -612,7 +612,7 @@
   display: flex;
   flex-direction: row;
   /* Dynamic height based on content — no fixed height to avoid whitespace */
-  aspect-ratio: 3 / 4;
+  aspect-ratio: var(--compare-image-aspect-ratio, 3 / 4);
   max-height: 520px;
   min-height: 250px;
   background: var(--color-background-secondary);
@@ -627,11 +627,12 @@
 
 /* Before/after images keep a shared stage height so the person scale stays stable. */
 .slider-image-before {
-  width: auto;
+  width: 100%;
   height: 100%;
   object-fit: contain;
   object-position: center top;
-  max-width: none;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 /* Before wrapper = left panel, takes slider % width */
@@ -650,11 +651,12 @@
 
 /* After image (result - right side) */
 .slider-image-after {
-  width: auto;
+  width: 100%;
   height: 100%;
   object-fit: contain;
   object-position: center top;
-  max-width: none;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 /* After wrapper = right panel, takes remaining width */

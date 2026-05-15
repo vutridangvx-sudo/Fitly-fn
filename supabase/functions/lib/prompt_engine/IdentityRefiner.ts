@@ -18,7 +18,32 @@ export interface RefinementResult {
     error?: string
 }
 
-function buildIdentityRefinementPrompt(mode: string, allowHeadwearReplacement: boolean): string {
+function buildScopeInstruction(requestedCategories: string[] = []): string {
+    const categories = Array.from(
+        new Set(
+            requestedCategories
+                .map(category => category.trim().toLowerCase())
+                .filter(Boolean),
+        ),
+    )
+
+    if (categories.length === 0) {
+        return `REQUESTED CHANGE SCOPE:
+- No explicit garment scope was provided. Apply the strict whole-person identity/body lock.`
+    }
+
+    return `REQUESTED CHANGE SCOPE:
+- Intended categories: ${categories.join(', ')}
+- Change only the requested item regions. Do not rewrite unrelated clothing or body areas.
+- A requested garment may change color, fabric, cut, waistband, hemline, pant-leg width, sleeve line, or garment silhouette inside its own region.
+- Preserve anatomy and landmarks underneath the garment: head size, neck, shoulders, arm length, leg length, anatomical waist/hip position, stance, pose, framing, crop, visible body coverage, background, and all unrequested regions.`
+}
+
+function buildIdentityRefinementPrompt(
+    mode: string,
+    allowHeadwearReplacement: boolean,
+    requestedCategories: string[] = [],
+): string {
     const headwearRule = allowHeadwearReplacement
         ? `ACCESSORY / HEADWEAR MODE:
 - Intentional headwear replacement is enabled for this request.
@@ -57,6 +82,8 @@ TASK:
 - If INPUT B is full-body/head-to-toe, the output MUST remain full-body/head-to-toe.
   Do NOT zoom in, crop tighter, or convert it into a half-body shot.
 - Preserve INPUT B exactly for the same age group / developmental stage. If INPUT B is a child, the output must remain the same child.
+
+${buildScopeInstruction(requestedCategories)}
 
 NON-NEGOTIABLE BODY GEOMETRY LOCK:
 - Head size relative to shoulders and torso MUST remain identical to INPUT B.
@@ -107,13 +134,18 @@ export class IdentityRefiner {
         clothingImageUrls: string[],
         isOutfitMode: boolean = false,
         allowHeadwearReplacement: boolean = false,
+        requestedCategories: string[] = [],
     ): Promise<RefinementResult> {
         console.log('[IdentityRefiner] Starting identity refinement pass...')
 
         const mode = isOutfitMode ? 'FULL OUTFIT' : 'INDIVIDUAL ITEMS'
 
         // Build the refinement prompt
-        const refinementPrompt = buildIdentityRefinementPrompt(mode, allowHeadwearReplacement)
+        const refinementPrompt = buildIdentityRefinementPrompt(
+            mode,
+            allowHeadwearReplacement,
+            requestedCategories,
+        )
 
         // Build multi-image prompt parts
         const promptParts = [

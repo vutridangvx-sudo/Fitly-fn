@@ -23,4 +23,14 @@ describe('edit_request_builder', () => {
     expect(prompt).not.toContain('Keep the exact same background, location, objects, and composition')
     expect(prompt.length).toBeLessThanOrEqual(500)
   })
+
+  it('recognizes hairstyle edits and preserves headwear by default', () => {
+    const prompt = buildProtectedEditRequest('AI gợi ý kiểu tóc phù hợp', 'hairstyle')
+
+    expect(resolveEditScope('AI gợi ý kiểu tóc phù hợp')).toBe('hairstyle')
+    expect(prompt).toContain('Change only visible uncovered hair')
+    expect(prompt).toContain('keep hat, helmet, hood, headscarf, cap, glasses, and safety gear unchanged')
+    expect(prompt).not.toContain('remove')
+    expect(prompt.length).toBeLessThanOrEqual(620)
+  })
 })

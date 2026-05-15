@@ -30,28 +30,44 @@ export async function handleFetchImage(data) {
             return 'image/jpeg';
         };
 
-        const buildOptions = (includeCredentials = false) => {
-            const opts = {
-                headers: {
-                    'Accept': 'image/*',
-                },
+        // [Domain:FetchProxy] STEP 1 — Browser-like headers to avoid CDN 403 blocks.
+        // Many e-commerce CDNs (Shopee, Lazada, Zara, H&M) reject requests
+        // without a valid User-Agent or Sec-Fetch-* headers.
+        const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+
+        const buildOptions = (strategy = 'basic') => {
+            const headers = {
+                'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+                'User-Agent': BROWSER_UA,
             };
+            if (strategy === 'browser' || strategy === 'full') {
+                headers['Sec-Fetch-Dest'] = 'image';
+                headers['Sec-Fetch-Mode'] = 'no-cors';
+                headers['Sec-Fetch-Site'] = 'cross-site';
+                headers['Accept-Language'] = 'en-US,en;q=0.9,vi;q=0.8';
+            }
+            const opts = { headers };
             if (sourceUrl) {
                 opts.referrer = sourceUrl;
                 opts.referrerPolicy = 'no-referrer-when-downgrade';
             }
-            if (includeCredentials) {
+            if (strategy === 'full') {
                 opts.credentials = 'include';
             }
             return opts;
         };
 
-        let response = await fetch(url, buildOptions(false));
-        console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 1 status:', response.status, response.statusText);
-        // If blocked and we have a source page, retry with cookies
+        // [Domain:FetchProxy] STEP 2 — 3-attempt retry: basic → browser headers → full with cookies
+        let response = await fetch(url, buildOptions('basic'));
+        console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 1 (basic) status:', response.status, response.statusText);
+
+        if (!response.ok) {
+            response = await fetch(url, buildOptions('browser'));
+            console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 2 (browser headers) status:', response.status, response.statusText);
+        }
         if (!response.ok && sourceUrl) {
-            response = await fetch(url, buildOptions(true));
-            console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 2 (with credentials) status:', response.status, response.statusText);
+            response = await fetch(url, buildOptions('full'));
+            console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 3 (full + credentials) status:', response.status, response.statusText);
         }
         if (!response.ok) {
             console.error('[Fitly][DEBUG-FETCH-PROXY] ❌ FAILED: HTTP', response.status);

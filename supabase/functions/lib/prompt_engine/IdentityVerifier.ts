@@ -18,7 +18,33 @@ export interface IdentityVerifyResult {
     phase: 'initial' | 'refined'
 }
 
-function buildIdentityVerifyPrompt(allowHeadwearReplacement: boolean): string {
+function buildScopeInstruction(requestedCategories: string[] = []): string {
+    const categories = Array.from(
+        new Set(
+            requestedCategories
+                .map(category => category.trim().toLowerCase())
+                .filter(Boolean),
+        ),
+    )
+
+    if (categories.length === 0) {
+        return `REQUESTED CHANGE SCOPE:
+- No explicit garment scope was provided. Apply the strict whole-person identity/body lock.`
+    }
+
+    return `REQUESTED CHANGE SCOPE:
+- Intended categories: ${categories.join(', ')}
+- Do NOT return MISMATCH solely because requested garment color, fabric, cut, waistband, hemline, pant-leg width, sleeve line, or garment silhouette changed inside those intended item regions.
+- Compare anatomy and landmarks underneath the garment, not the old garment's surface silhouette.
+- If IMAGE A has bulky, loose, boxy, padded, or thick clothing and IMAGE B replaces it with a thinner or more fitted requested garment, do NOT treat the removed clothing bulk as torso/body drift. Judge unchanged anatomy using head size, neck, shoulder anchors, arm spacing, waist/hip landmark position, pose, crop, and physically plausible drape on the same body.
+- Return MISMATCH only when the anatomical landmarks themselves move, scale, or appear copied from the clothing/model reference.
+- Still return MISMATCH if head size, neck geometry, shoulder width, arm length, leg length, anatomical waist/hip position, stance, pose, framing, crop, visible body coverage, background, or any unrequested body/clothing region changed.`
+}
+
+function buildIdentityVerifyPrompt(
+    allowHeadwearReplacement: boolean,
+    requestedCategories: string[] = [],
+): string {
     return `Compare IMAGE A (original person) and IMAGE B (try-on result).
 
 CRITICAL GOAL: IMAGE B must be the SAME PERSON as IMAGE A.
@@ -52,6 +78,8 @@ Check strictly:
         ? 'Intentional headwear replacement is allowed for this request. Do NOT treat a changed hardhat/helmet/hat as mismatch if the face below the eyebrows, eye shape, nose, jawline, head-to-body ratio, and neck/shoulder geometry still match IMAGE A.'
         : 'If IMAGE A has a hardhat, helmet, hat, glasses, or safety gear, IMAGE B must preserve it naturally'}
 
+${buildScopeInstruction(requestedCategories)}
+
 If ANY check fails or is uncertain => MISMATCH.
 Answer EXACTLY one word:
 - MATCH
@@ -74,6 +102,7 @@ export class IdentityVerifier {
         tryOnResultUrl: string,
         phase: 'initial' | 'refined' = 'initial',
         allowHeadwearReplacement: boolean = false,
+        requestedCategories: string[] = [],
     ): Promise<IdentityVerifyResult> {
         console.log(`[IdentityVerifier] Running identity check (${phase})...`)
 
@@ -89,7 +118,7 @@ export class IdentityVerifier {
                     model: 'google/gemini-2.5-flash',
                     input: {
                         prompt: [
-                            buildIdentityVerifyPrompt(allowHeadwearReplacement),
+                            buildIdentityVerifyPrompt(allowHeadwearReplacement, requestedCategories),
                             '\nIMAGE A (original person):',
                             '\nIMAGE B (try-on result):',
                         ].join('\n'),

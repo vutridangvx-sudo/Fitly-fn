@@ -250,6 +250,13 @@ export async function callEdgeWithRetry({
         apiErr.retry_after = errorResult.retry_after || null;
         apiErr.detail = errorResult.detail || null;
         apiErr.provider_debug = errorResult.provider_debug || null;
+        apiErr.signal = errorResult.signal || null;
+        apiErr.tryon_id = errorResult.tryon_id || null;
+        apiErr.gems_remaining = errorResult.gems_remaining;
+        apiErr.warning_codes = Array.isArray(errorResult.warning_codes) ? errorResult.warning_codes : [];
+        apiErr.guard_results = errorResult.guard_results || null;
+        apiErr.guard_debug = errorResult.guard_debug || null;
+        apiErr.refunded = errorResult.refunded === true;
         throw apiErr;
     }
 

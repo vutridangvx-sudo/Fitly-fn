@@ -94,6 +94,21 @@ describe('client try-on payload builder', () => {
     expect(payload.name).toBe('AI tự tạo kiểu tóc')
     expect(payload.image).toBeUndefined()
     expect(payload.hairstyle_mode).toBe('auto')
+    expect(payload.headwear_mode).toBeUndefined()
     expect(payload.transfer_mode).toBe('single_item')
+  })
+
+  it('passes through explicit headwear removal mode for AI hairstyle requests', () => {
+    const payload = window.buildTryOnPayloadItem({
+      category: 'hairstyle',
+      name: 'AI tự tạo kiểu tóc',
+      imageUrl: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+      isAutoHairstyle: true,
+      headwearMode: 'remove_for_hairstyle',
+    }, 2, 'style_items', 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E')
+
+    expect(payload.image).toBeUndefined()
+    expect(payload.hairstyle_mode).toBe('auto')
+    expect(payload.headwear_mode).toBe('remove_for_hairstyle')
   })
 })

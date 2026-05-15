@@ -113,6 +113,20 @@ function listenForMessages() {
                     showAuthSection();
                 }
                 break;
+            case 'TRYON_RECOVERY':
+                if (message.data?.resultUrl && typeof addResult === 'function') {
+                    console.log('[Fitly] Recovered try-on result:', message.data.tryonId);
+                    addResult(message.data.resultUrl, null, null, null, message.data.tryonId, {
+                        status: 'completed',
+                        completedAt: new Date().toISOString(),
+                    });
+                    if (message.data.gemsRemaining !== undefined) {
+                        state.gemsBalance = message.data.gemsRemaining;
+                    }
+                    updateUI();
+                    showToast(t('tryon_recovery_success'), 'info');
+                }
+                break;
         }
     });
 }

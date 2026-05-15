@@ -422,6 +422,52 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     markSessionReady();
     console.log('[SW] Session ready gate OPENED');
 
+    // P0-2: Recover interrupted try-ons after SW restart
+    try {
+        const pending = await chrome.storage.session.get('fitly_pending_tryon');
+        const pendingTryon = pending.fitly_pending_tryon;
+        if (pendingTryon?.tryonId) {
+            const ageMs = Date.now() - (pendingTryon.timestamp || 0);
+            if (ageMs > 10 * 60 * 1000) {
+                console.log('[SW] Stale pending try-on (>10min), cleaning up:', pendingTryon.tryonId);
+                await chrome.storage.session.remove('fitly_pending_tryon');
+            } else if (pendingTryon.phase === 'uploading' || pendingTryon.phase === 'calling_edge') {
+                console.log(`[SW] Recovering interrupted try-on: ${pendingTryon.tryonId} (phase: ${pendingTryon.phase})`);
+                const token = await getAuthToken();
+                if (token) {
+                    const statusResp = await chrome.runtime.sendMessage({
+                        type: 'GET_TRYON_STATUS',
+                        data: { tryon_id: pendingTryon.tryonId },
+                    }).catch(() => null);
+
+                    if (statusResp?.success && statusResp.status === 'completed' && statusResp.result_url) {
+                        console.log('[SW] Try-on recovered from DB:', pendingTryon.tryonId);
+                        await chrome.storage.session.set({
+                            fitly_tryon_recovery: {
+                                tryonId: pendingTryon.tryonId,
+                                resultUrl: statusResp.result_url,
+                                gemsRemaining: statusResp.gems_remaining,
+                            },
+                        });
+                        chrome.runtime.sendMessage({
+                            type: 'TRYON_RECOVERY',
+                            data: {
+                                tryonId: pendingTryon.tryonId,
+                                resultUrl: statusResp.result_url,
+                                gemsRemaining: statusResp.gems_remaining,
+                            },
+                        }).catch(() => {});
+                    } else {
+                        console.log('[SW] Try-on not yet completed on server, cannot recover:', pendingTryon.tryonId);
+                    }
+                }
+                await chrome.storage.session.remove('fitly_pending_tryon');
+            }
+        }
+    } catch (recoveryErr) {
+        console.warn('[SW] Try-on recovery check failed (non-blocking):', recoveryErr.message);
+    }
+
     // Kiểm tra xem user có session không, nếu có thì bắt đầu sync
     const token = await getAuthToken();
     if (token) {

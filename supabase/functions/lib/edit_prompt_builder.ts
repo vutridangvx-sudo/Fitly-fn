@@ -13,6 +13,7 @@
  */
 
 export type EditScope = 'auto' | 'general' | 'color' | 'accessory' | 'style' | 'scene' | 'hairstyle'
+export type EditHeadwearMode = 'preserve_original' | 'remove_for_hairstyle'
 
 const VALID_EDIT_SCOPES = new Set<EditScope>(['auto', 'general', 'color', 'accessory', 'style', 'scene', 'hairstyle'])
 const SCENE_REQUEST_PATTERN = /\b(background|scene|setting|location|studio|office|street|coffee shop|cafe|sunset|minimalist)\b/i
@@ -54,7 +55,10 @@ function buildBackgroundRule(scope: Exclude<EditScope, 'auto'>): string {
 - Do NOT blur, simplify, replace, or restyle the background.`
 }
 
-function buildScopeRules(scope: Exclude<EditScope, 'auto'>): string {
+function buildScopeRules(
+    scope: Exclude<EditScope, 'auto'>,
+    headwearMode: EditHeadwearMode = 'preserve_original',
+): string {
     switch (scope) {
         case 'color':
             return `ALLOWED CHANGE SCOPE:
@@ -76,12 +80,25 @@ function buildScopeRules(scope: Exclude<EditScope, 'auto'>): string {
 - Change only the environment behind the subject according to the request.
 - Keep the person's face, hair, body, clothing, pose, and framing unchanged.
 - The person must remain anchored naturally in the same position and scale.`
-        case 'hairstyle':
+        case 'hairstyle': {
+            if (headwearMode === 'remove_for_hairstyle') {
+                return `ALLOWED CHANGE SCOPE:
+- Change ONLY the person's hairstyle.
+- Explicit headwear removal mode is enabled: remove headwear only as needed to reveal the requested hairstyle.
+- OBSERVE FIRST: identify what headwear the person is wearing and how much hair is visible. If the forehead is hidden, reconstruct it matching the face skin tone and proportions with the hairline aligned to the eyebrow position.
+- Preserve face identity, skin tone, head shape, body shape, pose, crop, clothing, background, and camera perspective.
+- The face from hairline-down MUST remain 100% identical to the original person.`
+            }
+
             return `ALLOWED CHANGE SCOPE:
 - Change ONLY the person's hairstyle according to the hairstyle reference image provided.
 - Match the exact hair color, cut, length, texture, volume, and styling from the reference.
+- OBSERVE FIRST: identify any headwear and note which hair is visible (front, sides, back, or none).
+- If headwear is present, preserve it exactly and change only visible uncovered hair.
+- If headwear covers all hair, treat the hairstyle change as a no-op and keep hidden hair unchanged.
 - Do NOT change clothing, accessories, face identity, skin tone, body shape, or pose.
 - The face from hairline-down MUST remain 100% identical to the original person.`
+        }
         default:
             return `ALLOWED CHANGE SCOPE:
 - Change only the specific detail requested by the user.
@@ -89,7 +106,11 @@ function buildScopeRules(scope: Exclude<EditScope, 'auto'>): string {
     }
 }
 
-function buildSharedEditRules(scope: Exclude<EditScope, 'auto'>, identitySourceLabel: string): string {
+function buildSharedEditRules(
+    scope: Exclude<EditScope, 'auto'>,
+    identitySourceLabel: string,
+    headwearMode: EditHeadwearMode = 'preserve_original',
+): string {
     // [Domain:Hairstyle] STEP 2 — when scope is 'hairstyle', drop "hairstyle" from identity lock
     const identityHairLock = scope === 'hairstyle'
         ? 'hairline'   // preserve hairline but NOT hairstyle itself — it is being changed
@@ -106,7 +127,7 @@ function buildSharedEditRules(scope: Exclude<EditScope, 'auto'>, identitySourceL
 
 ${buildBackgroundRule(scope)}
 
-${buildScopeRules(scope)}
+${buildScopeRules(scope, headwearMode)}
 
 OUTPUT:
 - Return one photorealistic corrected image.
@@ -117,7 +138,11 @@ OUTPUT:
 // STANDARD EDIT PROMPT (1 image — result only)
 // =============================================
 
-export function buildIsolatedEditPrompt(presetText: string, editScope: EditScope = 'auto'): string {
+export function buildIsolatedEditPrompt(
+    presetText: string,
+    editScope: EditScope = 'auto',
+    headwearMode: EditHeadwearMode = 'preserve_original',
+): string {
     const scope = resolveEditScope(presetText, editScope)
     return `IMAGE EDITING TASK - LOCAL CORRECTION ONLY
 
@@ -126,7 +151,7 @@ You will receive ONE image:
 
 EDIT REQUEST: "${presetText}"
 
-${buildSharedEditRules(scope, 'IMAGE 1')}`
+${buildSharedEditRules(scope, 'IMAGE 1', headwearMode)}`
 }
 
 // =============================================
@@ -139,7 +164,8 @@ ${buildSharedEditRules(scope, 'IMAGE 1')}`
  */
 export function buildIsolatedEditPromptWithReference(
     presetText: string,
-    editScope: EditScope = 'auto'
+    editScope: EditScope = 'auto',
+    headwearMode: EditHeadwearMode = 'preserve_original',
 ): string {
     const scope = resolveEditScope(presetText, editScope)
     return `IMAGE EDITING TASK - LOCAL CORRECTION ONLY
@@ -150,5 +176,5 @@ You will receive TWO images:
 
 EDIT REQUEST: "${presetText}"
 
-${buildSharedEditRules(scope, 'IMAGE 2')}`
+${buildSharedEditRules(scope, 'IMAGE 2', headwearMode)}`
 }

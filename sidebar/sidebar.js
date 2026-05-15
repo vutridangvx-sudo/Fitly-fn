@@ -104,6 +104,24 @@ async function init() {
     // NOTE: listenForMessages, listenForStorageChanges, setupAuthStateListener
     // đã được gọi ở đầu init() để không bỏ lỡ messages từ context menu
 
+    // P0-2: Check for recovered try-on from SW restart
+    chrome.storage.session.get('fitly_tryon_recovery').then(data => {
+        const recovery = data.fitly_tryon_recovery;
+        if (recovery?.resultUrl && typeof addResult === 'function') {
+            console.log('[Fitly] Applying recovered try-on result:', recovery.tryonId);
+            addResult(recovery.resultUrl, null, null, null, recovery.tryonId, {
+                status: 'completed',
+                completedAt: new Date().toISOString(),
+            });
+            if (recovery.gemsRemaining !== undefined) {
+                state.gemsBalance = recovery.gemsRemaining;
+            }
+            updateUI();
+            showToast(t('tryon_recovery_success'), 'info');
+            chrome.storage.session.remove('fitly_tryon_recovery').catch(() => {});
+        }
+    }).catch(() => {});
+
     // Add initialization for the new compare slider
     if (window.initializeCompareSlider) {
         window.initializeCompareSlider();

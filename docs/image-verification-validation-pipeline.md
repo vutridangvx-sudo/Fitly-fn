@@ -759,9 +759,29 @@ Add to the existing error code system in `process-tryon/index.ts`:
 | 1.4 | Integrate Face++ / Azure Face as identity tiebreaker | ✅ Done | `lib/identity_lock_guard.ts` | Face++ / Azure account |
 | 1.5 | Harden `garment_fidelity_guard.ts` — histogram + color name | ✅ Done | `lib/garment_fidelity_guard.ts` | None |
 | 1.6 | Wire Guard 1 into `process-tryon/index.ts` execution chain | ✅ Done | `process-tryon/index.ts` | Tasks 1.1–1.2 |
-| 1.7 | Add new error codes to client + service worker | ⬜ Pending | `handle_tryon_processing.js`, `process_tryon.js` | Tasks 1.1–1.6 |
-| 1.8 | Configure Face API env vars in Supabase dashboard | ⬜ Pending | Supabase project settings | Task 1.4 |
-| 1.9 | Unit tests + integration tests for all new guards | ⬜ Pending | `tests/` | All above |
+| 1.7 | Add new error codes to client + service worker | ✅ Done | `call_edge_with_retry.js`, `process_tryon.js`, `handle_tryon_processing.js` | Tasks 1.1–1.6 |
+| 1.8 | Document and validate Face API env vars | ✅ Done | `identity_lock_guard.ts`, Supabase project settings | Task 1.4 |
+| 1.9 | Unit tests + integration tests for all new guards | ✅ Done | `tests/` | All above |
+
+### Phase 1 Operational Setup
+
+Set these Supabase Edge Function environment variables before relying on the Face API tiebreaker in production:
+
+```bash
+FACE_API_PROVIDER=facepp
+FACEPP_API_KEY=<facepp-api-key>
+FACEPP_API_SECRET=<facepp-api-secret>
+```
+
+Azure Face API is also supported:
+
+```bash
+FACE_API_PROVIDER=azure
+AZURE_FACE_KEY=<azure-face-key>
+AZURE_FACE_ENDPOINT=<azure-face-endpoint>
+```
+
+`FACE_API_PROVIDER` defaults to `facepp`. If the selected provider is missing required credentials, `identity_lock_guard.ts` treats Face API as unconfigured and keeps the vision-only identity decision path.
 
 ### Phase 2 — Production Grade (Weeks 4–8)
 
@@ -821,6 +841,10 @@ tests/
   hallucination_guard.test.ts      [NEW]
   identity_lock_guard.test.ts      [MOD]
   garment_fidelity_guard.test.ts   [MOD]
+  call_edge_guard_errors.test.js   [NEW] Guard metadata passthrough from Edge errors
+  process_tryon_guard_error_passthrough.test.js [NEW] Background guard error passthrough
+  handle_tryon_guard_errors.test.js [NEW] Sidebar guard refund/balance handling
+  identity_lock_face_api_config.test.js [NEW] Face API env config coverage
 ```
 
 ---

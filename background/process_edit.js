@@ -19,14 +19,16 @@ import { buildProtectedEditRequest, resolveEditScope } from './edit_request_buil
  * Input:  token (JWT string), imageUrl, editRequest
  * Output: Response object từ Edge Function
  */
-async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null, editScope = 'auto') {
+async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null, editScope = 'auto', headwearMode = 'preserve_original') {
     const resolvedScope = resolveEditScope(editRequest, editScope);
+    const resolvedHeadwearMode = headwearMode === 'remove_for_hairstyle' ? 'remove_for_hairstyle' : 'preserve_original';
     const payload = {
         model_image: imageUrl,
         edit_mode: true,
-        edit_prompt: buildProtectedEditRequest(editRequest, resolvedScope),
+        edit_prompt: buildProtectedEditRequest(editRequest, resolvedScope, resolvedHeadwearMode),
         edit_request_raw: editRequest.trim(),
         edit_scope: resolvedScope,
+        edit_headwear_mode: resolvedHeadwearMode,
     };
     // Send original model photo as reference for face identity preservation
     if (referenceImageUrl) {
@@ -44,7 +46,7 @@ async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = nu
 }
 
 export async function handleEditImage(data) {
-    const { imageUrl, editRequest, modelUrl, editScope = 'auto' } = data || {};
+    const { imageUrl, editRequest, modelUrl, editScope = 'auto', headwearMode = 'preserve_original' } = data || {};
 
     if (!imageUrl) return { success: false, error: 'Thiếu ảnh gốc để chỉnh sửa' };
     if (!editRequest || editRequest.trim().length === 0) return { success: false, error: 'Vui lòng nhập yêu cầu chỉnh sửa' };
@@ -122,13 +124,13 @@ export async function handleEditImage(data) {
         }
 
         // STEP 2: Gọi Edge Function
-        const response = await callEditEdge(accessToken, imageUrl, editRequest, referenceImageUrl, editScope);
+        const response = await callEditEdge(accessToken, imageUrl, editRequest, referenceImageUrl, editScope, headwearMode);
 
         // STEP 3: Nếu 401/403 → thử refresh token và retry
         if (response.status === 401 || response.status === 403) {
             const newToken = await refreshAuthToken();
             if (newToken) {
-                const retryResp = await callEditEdge(newToken, imageUrl, editRequest, referenceImageUrl, editScope);
+                const retryResp = await callEditEdge(newToken, imageUrl, editRequest, referenceImageUrl, editScope, headwearMode);
                 if (retryResp.ok) {
                     const retryResult = await retryResp.json();
                     if (retryResult.gems_remaining !== undefined) {

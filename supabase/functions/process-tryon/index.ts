@@ -14,7 +14,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 // @ts-ignore: Deno runtime import — not resolvable by IDE TypeScript
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // Pipeline 4 tầng removed — using direct prompt approach (reference: remix-of-style-try-on)
-import { buildIsolatedEditPrompt, buildIsolatedEditPromptWithReference, type EditScope } from '../lib/edit_prompt_builder.ts'
+import { buildIsolatedEditPrompt, buildIsolatedEditPromptWithReference, type EditHeadwearMode, type EditScope } from '../lib/edit_prompt_builder.ts'
 // extractOutfitDescription no longer used — switched to direct 2-image approach
 // import { extractOutfitDescription } from '../lib/outfit_description_extractor.ts'
 
@@ -133,7 +133,7 @@ async function ensureGuardUsableImageUrl(
 type GuardResultStatus = 'pass' | 'refined' | 'failed'
 
 type TryOnGuardResults = {
-  content_safety: GuardResultStatus  // Guard 0 — NSFW/minor/violence pre-screen
+  content_safety: GuardResultStatus  // Guard 0 — NSFW/minor/violence/celebrity pre-screen
   error_image: GuardResultStatus   // Guard 1 — catches placeholder/error images
   body_lock: GuardResultStatus     // Guard 3 — identity verification
   garment_fidelity: GuardResultStatus // Guard 4 — garment color fidelity
@@ -150,7 +150,7 @@ function isAutoHairstyleItem(item: ExtendedClothingItem | ClothingItem | undefin
 }
 
 function normalizeHeadwearMode(value: unknown): ClothingItem['headwear_mode'] | undefined {
-  return value === 'replace_reference' || value === 'preserve_original'
+  return value === 'replace_reference' || value === 'preserve_original' || value === 'remove_for_hairstyle'
     ? value
     : undefined
 }
@@ -458,6 +458,7 @@ serve(async (req: Request) => {
       edit_prompt,
       edit_request_raw,
       edit_scope = 'auto',
+      edit_headwear_mode = 'preserve_original',
       reference_image,
       tryon_mode,
       tryon_id,
@@ -503,6 +504,13 @@ serve(async (req: Request) => {
         return new Response(JSON.stringify({
           error: 'INVALID_INPUT',
           message: 'edit_scope không hợp lệ'
+        }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
+      if (typeof edit_headwear_mode !== 'string' || !['preserve_original', 'remove_for_hairstyle'].includes(edit_headwear_mode)) {
+        return new Response(JSON.stringify({
+          error: 'INVALID_INPUT',
+          message: 'edit_headwear_mode không hợp lệ'
         }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
 
@@ -628,7 +636,7 @@ serve(async (req: Request) => {
         userClient.from('tryon_history').update({
           created_at: new Date().toISOString(),
           completed_at: new Date().toISOString()
-        }).eq('id', cachedResult.id).then(({ error }) => {
+        }).eq('id', cachedResult.id).then(({ error }: { error: { message: string; code?: string } | null }) => {
           if (error) console.error('[process-tryon] Failed to bump cached tryon timestamp:', error)
         })
 
@@ -775,14 +783,15 @@ serve(async (req: Request) => {
           ? edit_request_raw
           : edit_prompt.trim()
         const resolvedEditScope = edit_scope as EditScope
+        const resolvedEditHeadwearMode = edit_headwear_mode as EditHeadwearMode
         // Choose prompt based on whether reference image is available
         if (reference_image) {
           // Reference image available → use face-locked prompt with 2 images
-          finalPrompt = buildIsolatedEditPromptWithReference(editRequestText, resolvedEditScope)
+          finalPrompt = buildIsolatedEditPromptWithReference(editRequestText, resolvedEditScope, resolvedEditHeadwearMode)
           console.log('[process-tryon] EDIT MODE + FACE REFERENCE - prompt (identity-locked):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope)
         } else {
           // No reference → fallback to standard edit prompt (1 image only)
-          finalPrompt = buildIsolatedEditPrompt(editRequestText, resolvedEditScope)
+          finalPrompt = buildIsolatedEditPrompt(editRequestText, resolvedEditScope, resolvedEditHeadwearMode)
           console.log('[process-tryon] EDIT MODE - prompt (isolated, no reference):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope)
         }
       } else {
@@ -834,9 +843,31 @@ serve(async (req: Request) => {
                 throw new Error(`Missing clothing image for category ${item.category || 'unknown'}`)
               }
 
-              return itemImage.startsWith('http')
-                ? itemImage
-                : await uploadBase64ToStorage(userClient, userId, itemImage, 'temp-inputs', 'image/jpeg')
+              if (itemImage.startsWith('http')) {
+                // [Domain:ImageValidation] Pre-check HTTP URLs for accessibility.
+                // If client proxy failed (403), the URL may be unreachable by AI too.
+                // A HEAD check with browser-like headers catches this early.
+                try {
+                  const probeResp = await fetch(itemImage, {
+                    method: 'HEAD',
+                    headers: {
+                      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+                      'Accept': 'image/*',
+                    },
+                  })
+                  if (!probeResp.ok) {
+                    console.warn(`[process-tryon] ⚠️ Clothing image URL returned ${probeResp.status} for ${item.category}: ${itemImage.substring(0, 80)}`)
+                    throw new Error(`IMAGE_FETCH_FAILED: Ảnh ${item.name || item.category || 'tham chiếu'} không tải được (HTTP ${probeResp.status}). Hãy thử lại hoặc tải ảnh lên thủ công.`)
+                  }
+                } catch (probeErr: any) {
+                  if (probeErr?.message?.startsWith('IMAGE_FETCH_FAILED')) throw probeErr
+                  // Network error — log but don't block (AI model might still be able to access)
+                  console.warn(`[process-tryon] ⚠️ HEAD probe failed for ${item.category}:`, probeErr?.message)
+                }
+                return itemImage
+              }
+
+              return await uploadBase64ToStorage(userClient, userId, itemImage, 'temp-inputs', 'image/jpeg')
             })
           )
           sortedClothing = await Promise.all(
@@ -1108,17 +1139,16 @@ serve(async (req: Request) => {
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
       const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
-      // Auto hairstyle changes hair only — it must NOT unlock headwear replacement.
-      // Only explicit headwear_mode === 'replace_reference' allows the guard to
-      // accept hat/helmet/headwear changes.  Previously isAutoHairstyleItem was
-      // included here, which caused the identity-lock guard to ignore hat drift
-      // when the user selected "AI tự tạo kiểu tóc" (BODY_SILHOUETTE_DRIFT bug).
       const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference')
+        || sortedClothing.some(item => item.headwear_mode === 'remove_for_hairstyle')
       const identityGuardCategories = resolvedTryOnMode === 'copy_outfit'
         ? ['full_outfit']
         : sortedClothing
           .map(item => String(item.category || '').trim().toLowerCase())
           .filter(Boolean)
+      const headwearVerifyContext = allowHeadwearReplacement
+        ? 'The person\'s headwear was intentionally replaced/removed. The head region above eyebrows is expected to differ. Focus verification on: face below eyebrows, eye region, nose, jaw, neck, shoulders, body.'
+        : undefined
       let refinementAttempted = false
       const replicateVerifier = replicateApiKey ? new IdentityVerifier(replicateApiKey) : null
       const replicateRefiner = replicateApiKey ? new IdentityRefiner(replicateApiKey, REPLICATE_MODEL) : null
@@ -1132,6 +1162,7 @@ serve(async (req: Request) => {
             candidateResultImageUrl: candidateUrl,
             allowHeadwearReplacement,
             requestedCategories: identityGuardCategories,
+            headwearContext: headwearVerifyContext,
           })
           console.log('[process-tryon] Identity lock verification (openrouter):', verifyResult.verdict)
           return verifyResult
@@ -1227,6 +1258,8 @@ serve(async (req: Request) => {
           message: 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.',
           tryon_id: tryonId,
           gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+          detail: bodyCheck.reason,
+          guard_debug: { body_lock: bodyCheck },
           warning_codes: warningCodes,
           guard_results: guardResults,
         }), {
@@ -1288,6 +1321,8 @@ serve(async (req: Request) => {
                 message: 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.',
                 tryon_id: tryonId,
                 gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+                detail: bodyCheck.reason,
+                guard_debug: { body_lock: bodyCheck },
                 warning_codes: warningCodes,
                 guard_results: guardResults,
               }), {
@@ -1442,13 +1477,19 @@ serve(async (req: Request) => {
       balanceAfterFailure = refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId)
     }
 
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    const isImageFetchFailed = errorMessage.startsWith('IMAGE_FETCH_FAILED')
+    const userMessage = isImageFetchFailed
+      ? errorMessage.replace('IMAGE_FETCH_FAILED: ', '')
+      : 'Lỗi hệ thống.'
+
     return new Response(JSON.stringify({
-      error: 'INTERNAL_ERROR',
-      message: 'Lỗi hệ thống.',
+      error: isImageFetchFailed ? 'IMAGE_FETCH_FAILED' : 'INTERNAL_ERROR',
+      message: userMessage,
       tryon_id: tryonId,
       gems_remaining: balanceAfterFailure,
     }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: isImageFetchFailed ? 422 : 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     })
   }
 })

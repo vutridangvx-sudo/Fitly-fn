@@ -32,6 +32,53 @@ const _activeTryOnKeys = new Set();
  */
 const _completedTryOnKeys = new Set();
 
+/**
+ * [Domain:DuplicatePrevention] STEP 2b — Per-combo regenerate count (session-scoped).
+ * Tracks how many times user has regenerated each model+clothing combo.
+ */
+const _regenerateCountByKey = new Map();
+const _COMPLETED_KEYS_SESSION_KEY = 'fitly_completed_tryon_keys';
+const _REGENERATE_COUNTS_SESSION_KEY = 'fitly_regenerate_counts';
+const _REGEN_WARN_THRESHOLD = 3;
+const _REGEN_BLOCK_THRESHOLD = 6;
+
+async function _hydrateSessionDedupState() {
+    try {
+        const data = await chrome.storage.session.get([
+            _COMPLETED_KEYS_SESSION_KEY,
+            _REGENERATE_COUNTS_SESSION_KEY,
+        ]);
+        if (Array.isArray(data[_COMPLETED_KEYS_SESSION_KEY])) {
+            for (const key of data[_COMPLETED_KEYS_SESSION_KEY]) {
+                _completedTryOnKeys.add(key);
+            }
+        }
+        if (data[_REGENERATE_COUNTS_SESSION_KEY] && typeof data[_REGENERATE_COUNTS_SESSION_KEY] === 'object') {
+            for (const [key, count] of Object.entries(data[_REGENERATE_COUNTS_SESSION_KEY])) {
+                _regenerateCountByKey.set(key, count);
+            }
+        }
+    } catch (_) { /* non-critical */ }
+}
+
+function _persistCompletedKeys() {
+    try {
+        chrome.storage.session.set({
+            [_COMPLETED_KEYS_SESSION_KEY]: [..._completedTryOnKeys],
+        }).catch(() => {});
+    } catch (_) {}
+}
+
+function _persistRegenerateCounts() {
+    try {
+        chrome.storage.session.set({
+            [_REGENERATE_COUNTS_SESSION_KEY]: Object.fromEntries(_regenerateCountByKey),
+        }).catch(() => {});
+    } catch (_) {}
+}
+
+_hydrateSessionDedupState();
+
 /** Build a stable dedup key from model image + clothing selection */
 function _buildTryOnDedupKey(modelImage, selectedItems) {
     const normalizeUrl = (url) => {
@@ -266,7 +313,7 @@ function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
             analysis.silhouette_notes,
         ),
         hairstyle_mode: isAutoHairstyle ? 'auto' : undefined,
-        headwear_mode: headwearMode === 'replace_reference' ? 'replace_reference' : undefined,
+        headwear_mode: ['replace_reference', 'remove_for_hairstyle'].includes(headwearMode) ? headwearMode : undefined,
         transfer_mode: finalTransferMode
     };
 }
@@ -292,6 +339,27 @@ function resolveTryOnModeForSelection(items) {
     const singleItem = items[0] || {};
     const transferMode = singleItem.transferMode || singleItem.transfer_mode || 'single_item';
     return transferMode === 'full_outfit' ? 'copy_outfit' : 'style_items';
+}
+
+const BACKEND_REFUNDED_TRYON_ERROR_CODES = new Set([
+    'ERROR_IMAGE',
+    'BODY_SILHOUETTE_DRIFT',
+    'GARMENT_COLOR_MISMATCH',
+    'AI_PROCESSING_FAILED',
+]);
+
+function buildBackendGuardDiagnostic(response = {}) {
+    const diagnosticMsg = [];
+    if (response.errorCode) diagnosticMsg.push(`Code: ${response.errorCode}`);
+    if (response.detail) diagnosticMsg.push(`Detail: ${response.detail}`);
+    if (response.signal) diagnosticMsg.push(`Signal: ${response.signal}`);
+    if (response.guard_results) diagnosticMsg.push(`Guard: ${JSON.stringify(response.guard_results)}`);
+    if (response.guard_debug) diagnosticMsg.push(`Guard debug: ${JSON.stringify(response.guard_debug)}`);
+    if (Array.isArray(response.warning_codes) && response.warning_codes.length > 0) {
+        diagnosticMsg.push(`Warnings: ${response.warning_codes.join(', ')}`);
+    }
+    if (response.provider_debug) diagnosticMsg.push(`Debug: ${JSON.stringify(response.provider_debug)}`);
+    return diagnosticMsg.length > 0 ? diagnosticMsg.join(' | ') : undefined;
 }
 
 async function _fetchFreshGemsBalance() {
@@ -449,9 +517,30 @@ async function processTryOn(event) {
         return;
     }
     if (!state.mixMatchMode && _completedTryOnKeys.has(dedupKey)) {
-        console.warn('[DEBUG-TRYON] ⛔ BLOCKED: identical try-on already completed in this session.', dedupKey.substring(0, 80));
-        showToast('Bộ đồ này đã được thử rồi. Hãy đổi ảnh mẫu hoặc chọn món đồ khác.', 'warning');
-        return;
+        if (state._isRegenerateRequest) {
+            const regenCount = _regenerateCountByKey.get(dedupKey) || 0;
+            if (regenCount >= _REGEN_BLOCK_THRESHOLD) {
+                console.warn('[DEBUG-TRYON] ⛔ BLOCKED: regenerate limit reached for combo.', dedupKey.substring(0, 80));
+                showToast(t('regenerate_limit_reached') || 'Bạn đã thử lại bộ đồ này quá nhiều lần. Hãy thử ảnh khác.', 'error');
+                return;
+            }
+            if (regenCount >= _REGEN_WARN_THRESHOLD && typeof window.showConfirmDialog === 'function') {
+                const proceed = await window.showConfirmDialog({
+                    type: 'warning',
+                    title: t('regenerate_many_title') || 'Nhiều lần thử lại',
+                    message: (t('regenerate_many_message') || 'Bạn đã thử lại bộ đồ này {count} lần. Mỗi lần tốn gems. Hãy cân nhắc dùng ảnh khác.\n\nVẫn tiếp tục?')
+                        .replace('{count}', regenCount),
+                    icon: '🔄',
+                    confirmText: t('continue') || 'Tiếp tục',
+                    cancelText: t('cancel') || 'Huỷ',
+                });
+                if (!proceed) return;
+            }
+        } else {
+            console.warn('[DEBUG-TRYON] ⛔ BLOCKED: identical try-on already completed in this session.', dedupKey.substring(0, 80));
+            showToast('Bộ đồ này đã được thử rồi. Hãy đổi ảnh mẫu hoặc chọn món đồ khác.', 'warning');
+            return;
+        }
     }
 
     const duplicateTryOnInfo = typeof window.getDuplicateTryOnSelectionInfo === 'function'
@@ -513,6 +602,92 @@ async function processTryOn(event) {
     }
 
     const useMock = event?.shiftKey;
+
+    // ── GUARD 2: Model image quality — catch obviously bad images before spending gems ──
+    // [Domain:ModelValidation] Basic client-side checks for model image quality.
+    // Full body photos should be portrait or square, minimum 200px tall.
+    if (state.modelImage && typeof loadImageForValidation === 'function') {
+        try {
+            const modelImgInfo = await loadImageForValidation(state.modelImage);
+            if (modelImgInfo) {
+                const { width: mw, height: mh } = modelImgInfo;
+                const modelWarnings = [];
+
+                // Check 1: Too small — likely thumbnail or icon
+                if (mw < 200 || mh < 200) {
+                    modelWarnings.push(t('model_quality.too_small') || `⚠️ Ảnh mẫu quá nhỏ (${mw}×${mh}px) — kết quả sẽ kém chất lượng`);
+                }
+
+                // Check 2: Extreme landscape — unlikely to be a body photo
+                const modelRatio = mw / mh;
+                if (modelRatio > 2.5) {
+                    modelWarnings.push(t('model_quality.landscape') || '⚠️ Ảnh mẫu nằm ngang — hãy dùng ảnh đứng (chụp toàn thân)');
+                }
+
+                // Check 3: Extremely tiny — probably icon/avatar
+                if (mw < 100 && mh < 100) {
+                    showToast(t('model_quality.icon') || 'Ảnh mẫu quá nhỏ (icon/avatar). Hãy dùng ảnh toàn thân rõ nét.', 'error');
+                    return;
+                }
+
+                // Check 4: Canvas-based analysis (blur, multi-person, body detection, compression, watermark)
+                if (typeof analyzeImageSharpness === 'function') {
+                    let modelAnalysis = null;
+                    try {
+                        modelAnalysis = analyzeImageSharpness(modelImgInfo.img, mw, mh);
+                    } catch (canvasErr) {
+                        if (window.fetchImageViaBackground && state.modelImage.startsWith('http')) {
+                            try {
+                                const dataUrl = await fetchImageViaBackground(state.modelImage);
+                                if (dataUrl) {
+                                    const bgImg = await loadImageForValidation(dataUrl);
+                                    if (bgImg) {
+                                        modelAnalysis = analyzeImageSharpness(bgImg.img, bgImg.width, bgImg.height);
+                                    }
+                                }
+                            } catch (_) { /* skip analysis */ }
+                        }
+                    }
+
+                    if (modelAnalysis) {
+                        if (modelAnalysis.isBlurry) {
+                            modelWarnings.push(t('model_quality.blurry') || '⚠️ Ảnh mẫu bị mờ — kết quả thử đồ có thể kém');
+                        }
+                        if (modelAnalysis.multiplePeople) {
+                            modelWarnings.push(t('model_quality.multiple_people') || '⚠️ Phát hiện nhiều người trong ảnh — AI có thể nhầm lẫn. Hãy dùng ảnh 1 người');
+                        }
+                        if (!modelAnalysis.onModel && modelAnalysis.skinRegions === 0 && mw >= 200 && mh >= 200) {
+                            modelWarnings.push(t('model_quality.no_body') || '⚠️ Không phát hiện người trong ảnh — hãy dùng ảnh chụp cơ thể');
+                        }
+                        if (modelAnalysis.onModel && modelAnalysis.skinRegions === 1 && mh < 600 && mw < 500 && mh / mw > 1.2) {
+                            modelWarnings.push(t('model_quality.face_only') || '💡 Ảnh có vẻ chỉ chụp khuôn mặt — ảnh toàn thân cho kết quả tốt hơn');
+                        }
+                        if (modelAnalysis.variance < 50 && modelAnalysis.colorStdDev < 20 && mw >= 300 && mh >= 300) {
+                            modelWarnings.push(t('model_quality.compressed') || '⚠️ Ảnh bị nén nhiều — hãy dùng ảnh gốc để có kết quả tốt hơn');
+                        }
+                        if (modelAnalysis.hasTextOverlay) {
+                            modelWarnings.push(t('model_quality.text_overlay') || '⚠️ Ảnh có chữ/watermark — có thể ảnh hưởng chất lượng thử đồ');
+                        }
+                    }
+                }
+
+                if (modelWarnings.length > 0 && typeof window.showConfirmDialog === 'function') {
+                    const proceed = await window.showConfirmDialog({
+                        type: 'warning',
+                        title: t('model_quality.title') || 'Ảnh mẫu có vấn đề',
+                        message: modelWarnings.join('\n') + '\n\n' + (t('model_quality.continue_question') || 'Vẫn tiếp tục thử đồ?'),
+                        icon: '📸',
+                        confirmText: t('continue') || 'Tiếp tục',
+                        cancelText: t('cancel') || 'Huỷ',
+                    });
+                    if (!proceed) return;
+                }
+            }
+        } catch (modelValidErr) {
+            // Non-blocking — skip validation if error (CORS, etc.)
+            console.warn('[DEBUG-TRYON] Model image validation skipped:', modelValidErr.message);
+        }
+    }
 
     // Unified confirmation: gem cost + quality warnings + transfer mode — 1 dialog duy nhất
     if (window.deepValidateBeforeTryOn) {
@@ -897,6 +1072,28 @@ async function processTryOn(event) {
                 return;
             }
 
+            if (errorCode === 'CONTENT_BLOCKED') {
+                updateUI();
+                const signal = response.signal;
+                if (signal === 'CELEBRITY') {
+                    showErrorOverlay(true, t('content_blocked_celebrity') || t('content_blocked_message'));
+                } else {
+                    showErrorOverlay(true, t('content_blocked_message'));
+                }
+                return;
+            }
+
+            if (BACKEND_REFUNDED_TRYON_ERROR_CODES.has(errorCode)) {
+                if (response.gems_remaining !== undefined) {
+                    state.gemsBalance = response.gems_remaining;
+                }
+                updateUI();
+                showErrorOverlay(true, errorMessage, {
+                    diagnostic: buildBackendGuardDiagnostic(response),
+                });
+                return;
+            }
+
             // Other errors — show error overlay, KHÔNG logout
             // Nếu có refund, backend sẽ tự động xử lý và trả về balance mới
             if (response.refunded && response.newBalance !== undefined) {
@@ -926,6 +1123,12 @@ async function processTryOn(event) {
         _activeTryOnKeys.delete(dedupKey);
         if (isTryOnSuccess) {
             _completedTryOnKeys.add(dedupKey);
+            _persistCompletedKeys();
+            if (state._isRegenerateRequest) {
+                const prevCount = _regenerateCountByKey.get(dedupKey) || 0;
+                _regenerateCountByKey.set(dedupKey, prevCount + 1);
+                _persistRegenerateCounts();
+            }
         }
         state.activeTryOnRequestId = null;
         state.canCancelTryOn = false;

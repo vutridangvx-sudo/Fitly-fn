@@ -10,7 +10,7 @@
  */
 
 export type TryOnMode = 'copy_outfit' | 'style_items'
-export type HeadwearMode = 'preserve_original' | 'replace_reference'
+export type HeadwearMode = 'preserve_original' | 'replace_reference' | 'remove_for_hairstyle'
 
 export interface ClothingItem {
   category: string
@@ -68,7 +68,26 @@ function shouldReplaceExistingHeadwear(items: ClothingItem[] | ClothingItem | un
   return normalizedItems.some(item => item?.headwear_mode === 'replace_reference')
 }
 
-function buildHeadwearIdentityRule(allowHeadwearReplacement: boolean, subjectLabel: string): string {
+function shouldRemoveHeadwearForHairstyle(items: ClothingItem[] | ClothingItem | undefined): boolean {
+  if (!items) {
+    return false
+  }
+
+  const normalizedItems = Array.isArray(items) ? items : [items]
+  return normalizedItems.some(item =>
+    isAutoHairstyleItem(item) && item?.headwear_mode === 'remove_for_hairstyle'
+  )
+}
+
+function buildHeadwearIdentityRule(
+  allowHeadwearReplacement: boolean,
+  subjectLabel: string,
+  allowHeadwearRemovalForHairstyle = false,
+): string {
+  if (allowHeadwearRemovalForHairstyle) {
+    return `- HEADWEAR REMOVAL FOR HAIRSTYLE MODE: the user explicitly allowed removing hair-covering headwear only so a hairstyle can be generated. First observe what headwear the ${subjectLabel} is wearing and how much hair is visible. Preserve the ${subjectLabel}'s face below the hairline, head shape, body geometry, pose, crop, clothing, and background exactly`
+  }
+
   if (!allowHeadwearReplacement) {
     return `- If the ${subjectLabel} wears a hardhat, helmet, glasses, or safety gear, preserve it exactly. This also applies to hats, caps, hoods, headscarves, and any hair-covering headwear; do NOT remove it, lift it, reveal hidden hair, or invent a visible hairstyle underneath unless explicit headwear replacement mode is enabled`
   }
@@ -76,7 +95,10 @@ function buildHeadwearIdentityRule(allowHeadwearReplacement: boolean, subjectLab
   return `- HEADWEAR REPLACEMENT MODE: if the reference outfit clearly includes headwear (ghutra, keffiyeh, shemagh, turban, hood, headscarf, hat, cap, or similar), replace the ${subjectLabel}'s existing hardhat/helmet/hat with that reference headwear while keeping the face below the eyebrows identical`
 }
 
-function buildHeadwearReplacementBlock(allowHeadwearReplacement: boolean, subjectLabel: string): string {
+function buildHeadwearReplacementBlock(
+  allowHeadwearReplacement: boolean,
+  subjectLabel: string,
+): string {
   if (!allowHeadwearReplacement) {
     return ''
   }
@@ -84,16 +106,24 @@ function buildHeadwearReplacementBlock(allowHeadwearReplacement: boolean, subjec
   return `
 HEADWEAR REPLACEMENT (EXPLICIT USER CHOICE):
    - Treat the reference headwear as a required part of the requested outfit, not as an optional accessory.
-   - Remove any existing hardhat, helmet, hat, or safety headwear from the ${subjectLabel} when applying the outfit.
+   - Remove any existing headwear from the ${subjectLabel} when applying the outfit.
    - Transfer ONLY the reference headwear design, wrap, drape, and silhouette. Never copy the reference model's face, hairline, or head shape.
    - The face region from eyebrows to chin MUST remain identical to the ${subjectLabel}.
    - The replacement headwear must sit naturally on top of the head and must NOT change eye shape, eyebrow position, nose, jawline, ethnicity, or head-to-body ratio.
-   - If the reference image does NOT clearly include headwear, keep the ${subjectLabel}'s original headwear instead of inventing one.`.trimEnd()
+   - If the reference image does NOT clearly include headwear, keep the ${subjectLabel}'s original headwear instead of inventing one.
+
+${buildHeadwearRemovalGuidance()}`.trimEnd()
 }
 
-function buildEyeAnchoringBlock(subjectLabel: string, allowHeadwearReplacement: boolean): string {
+function buildEyeAnchoringBlock(
+  subjectLabel: string,
+  allowHeadwearReplacement: boolean,
+  allowHeadwearRemovalForHairstyle = false,
+): string {
   const normalizedSubject = normalizeMetadataText(subjectLabel) || 'original person'
-  const headwearConstraint = allowHeadwearReplacement
+  const headwearConstraint = allowHeadwearRemovalForHairstyle
+    ? '- If headwear is removed for hairstyle generation, the newly exposed forehead/hairline must align with the original head shape and must NEVER reshape any feature below the eyebrows.'
+    : allowHeadwearReplacement
     ? `- If replacement headwear is requested, its lower edge must stay above the eyebrows and must NEVER reshape any feature below the eyebrows.`
     : `- If the ${normalizedSubject} wears headwear, glasses, or safety gear, those items must sit naturally above/around the face and must NEVER reshape any feature below the eyebrows.`
 
@@ -186,12 +216,21 @@ function placementHint(item: ClothingItem): string {
     }
   }
   if (category === 'hairstyle') {
+    if (item.headwear_mode === 'remove_for_hairstyle') {
+      return (
+        'HAIRSTYLE REFERENCE — Apply ONLY the hair color, cut, length, texture, volume, and styling from this reference image. ' +
+        'The user explicitly allowed removing hair-covering headwear for this hairstyle request. ' +
+        'Do NOT copy the reference model\'s face, skin tone, facial features, head shape, or body. ' +
+        'Change only the hair/headwear region; keep face identity, body geometry, pose, crop, and background unchanged.'
+      )
+    }
+
     // [Domain:Hairstyle] STEP 1 — style reference: apply hair only, all other identity features locked
     return (
       'HAIRSTYLE REFERENCE — Apply ONLY the hair color, cut, length, texture, volume, and styling from this reference image. ' +
       'Do NOT copy the reference model\'s face, skin tone, facial features, head shape, or body. ' +
-      'Change ONLY the visible hair on the person\'s head. All face identity features (eyes, nose, lips, jawline, skin tone) MUST remain 100% identical to the original person. ' +
-      'If the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or any hair-covering headwear, preserve that headwear exactly and do NOT invent hidden hair or make a new hairstyle visible underneath it. ' +
+      'Change ONLY the hair on the person\'s head. All face identity features (eyes, nose, lips, jawline, skin tone) MUST remain 100% identical to the original person. ' +
+      'If the original person wears a hat, cap, hood, headscarf, helmet, or any hair-covering headwear, preserve it exactly and change only visible uncovered hair. ' +
       'Match natural gravity and head tilt from the original photo.'
     )
   }
@@ -229,9 +268,43 @@ function normalizeFitIntent(value?: ClothingItem['fit_intent'] | string): Clothi
   return null
 }
 
+function buildHeadwearRemovalGuidance(): string {
+  return `HEADWEAR REMOVAL — STEP-BY-STEP (observe the original image carefully):
+   1. IDENTIFY: Look at the person's head. What type of headwear are they wearing (hat, cap, helmet, hood, headscarf, beanie, turban, etc.)? How much of the head does it cover?
+   2. OBSERVE HAIR: Is any natural hair visible around/below the headwear? Note the visible hair color, texture, and length.
+   3. REMOVE: Erase the headwear completely. Do NOT leave any trace of it.
+   4. RECONSTRUCT SCALP: If the forehead was hidden, reconstruct it matching the face's skin tone, texture, and proportions. The hairline must align naturally with the eyebrow position.
+   5. RECONSTRUCT HAIR: If hair was partially visible, extend that hair's color and texture naturally to cover the revealed scalp. If no hair was visible, generate a natural head of hair based on the person's age, face shape, and visible characteristics.
+   6. VERIFY HEAD SHAPE: The head must remain proportional to the body — do NOT make the head smaller or larger after headwear removal.
+   7. FACE LOCK: The face below the eyebrows must remain pixel-identical to the original.`
+}
+
+function buildHairstyleContextGuidance(
+  headwearMode: HeadwearMode | undefined,
+): string {
+  if (headwearMode === 'remove_for_hairstyle') {
+    return `HAIRSTYLE + HEADWEAR REMOVAL — STEP-BY-STEP:
+   1. OBSERVE: First, examine the person's head region. Identify any headwear (hat, cap, helmet, hood, etc.) and note how much natural hair is visible.
+   2. REMOVE HEADWEAR: Erase the headwear. Reconstruct the forehead and scalp naturally, matching the face's skin tone and proportions.
+   3. GENERATE HAIRSTYLE: Choose a flattering hairstyle that matches the outfit, face shape, age, and gender presentation. If some hair was visible before removal, use its color and texture as a starting point. If no hair was visible, infer appropriate hair from the person's features.
+   4. VERIFY: The face below the eyebrows must remain identical. The head shape and proportions must be natural.`
+  }
+
+  return `HAIRSTYLE WITH HEADWEAR — STEP-BY-STEP:
+   1. OBSERVE: First, examine the person's head region. Identify any headwear and note exactly which hair is visible (front bangs, sides, back, or none).
+   2. PRESERVE HEADWEAR: Keep any headwear exactly in place — do NOT remove, lift, shift, or alter it.
+   3. SCOPE: Style changes apply ONLY to visible uncovered hair. If headwear covers all hair, treat the hairstyle change as a no-op.
+   4. STYLE: Change only the visible hair's cut, length, texture, volume, color, parting, and styling.
+   5. VERIFY: Headwear position and face identity must be unchanged.`
+}
+
 function buildMetadataInstruction(item: ClothingItem): string {
   if (isAutoHairstyleItem(item)) {
-    return 'AUTO HAIRSTYLE STYLING — choose a flattering hairstyle only where hair is actually visible and uncovered. If the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or other hair-covering headwear, preserve the headwear exactly and do NOT create visible hair or remove the headwear. Do not use a reference image.'
+    if (item.headwear_mode === 'remove_for_hairstyle') {
+      return 'AUTO HAIRSTYLE STYLING — choose a flattering hairstyle for this person. The user explicitly chose to remove hair-covering headwear for hairstyle generation. Preserve the face, head shape, body, pose, crop, and background exactly. Do not use a reference image.'
+    }
+
+    return 'AUTO HAIRSTYLE STYLING — choose a flattering hairstyle for this person. Preserve any hat, cap, hood, headscarf, helmet, or other hair-covering headwear exactly; change only visible uncovered hair. If headwear covers all hair, keep the headwear and hidden hair unchanged. Do not use a reference image.'
   }
 
   const metadataDetails = [
@@ -251,7 +324,10 @@ function buildMetadataInstruction(item: ClothingItem): string {
 function buildClothingDetailBlock(items: ClothingItem[]): string {
   const lines = items.map((item, index) => {
     if (isAutoHairstyleItem(item)) {
-      return `${index + 1}. ${normalizeLabel(item)} [AUTO HAIRSTYLE STYLING: choose a flattering hairstyle only where hair is visible; if helmet/hat/headwear covers the hair, preserve the headwear and skip visible hair changes]`
+      const headwearInstruction = item.headwear_mode === 'remove_for_hairstyle'
+        ? 'explicitly remove helmet/hat/headwear only to create the hairstyle'
+        : 'preserve helmet/hat/headwear; style only visible uncovered hair'
+      return `${index + 1}. ${normalizeLabel(item)} [AUTO HAIRSTYLE STYLING: choose a flattering hairstyle; ${headwearInstruction}]`
     }
 
     const metadata = [
@@ -273,16 +349,34 @@ function buildAutoHairstyleRules(items: ClothingItem[]): string {
     return ''
   }
 
+  const removeHeadwearForHairstyle = shouldRemoveHeadwearForHairstyle(items)
+  const hairstyleItem = items.find(isAutoHairstyleItem)
+  const hairstyleContext = `\n\n${buildHairstyleContextGuidance(hairstyleItem?.headwear_mode)}`
+
+  if (removeHeadwearForHairstyle) {
+    return `
+AUTO HAIRSTYLE STYLING:
+   - The user selected "AI tự tạo kiểu tóc"; there is NO hairstyle reference image.
+   - HEADWEAR REMOVAL FOR HAIRSTYLE (EXPLICIT USER CHOICE): remove existing headwear only as needed to reveal the generated hairstyle.
+   - Choose a flattering hairstyle that matches the outfit, face shape, age, gender presentation, and photo context.
+   - Keep the person's face, skin tone, body, pose, crop, and background unchanged.
+   - Preserve the exact head shape, forehead proportions, hairline position, head-to-body ratio, neck, shoulders, and torso geometry.
+   - Change only hair: cut, length, texture, volume, color, parting, and styling may change.
+   - Do NOT alter eyes, eyebrows, nose, lips, jawline, ears, neck, body proportions, clothing fit, camera framing, or background.
+   - The result should look like the same person professionally styled for this outfit.
+
+${buildHeadwearRemovalGuidance()}${hairstyleContext}`.trimEnd()
+  }
+
   return `
 AUTO HAIRSTYLE STYLING:
    - The user selected "AI tự tạo kiểu tóc"; there is NO hairstyle reference image.
-   - Choose a flattering hairstyle that matches the outfit, face shape, visible hairline, age, gender presentation, and photo context ONLY where hair is actually visible.
-   - HEADWEAR OVERRIDE: if the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or any hair-covering headwear, preserve that headwear exactly, do NOT remove or lift it, do NOT reveal hidden hair, and do NOT generate a visible hairstyle under/through it.
-   - If hair is mostly covered by headwear, treat the hairstyle request as no visible hair change rather than changing the helmet/hat/headwear.
-   - Keep the person's face, skin tone, body, pose, and hairline unchanged.
-   - Change only visible, uncovered hair: cut, length, texture, volume, parting, and styling may change naturally where unobstructed.
+   - Choose a flattering hairstyle that matches the outfit, face shape, age, gender presentation, and photo context.
+   - HEADWEAR HANDLING: preserve any headwear exactly. Change visible uncovered hair only. If headwear covers all hair, keep the headwear and hidden hair unchanged.
+   - Keep the person's face, skin tone, body, pose, and visible hairline unchanged.
+   - Change only visible uncovered hair: cut, length, texture, volume, color, parting, and styling may change.
    - Do NOT alter eyes, eyebrows, nose, lips, jawline, ears, neck, body proportions, clothing fit, camera framing, or background.
-   - The result should look like the same person professionally styled for this outfit.`.trimEnd()
+   - The result should look like the same person professionally styled for this outfit.${hairstyleContext}`.trimEnd()
 }
 
 function buildOutfitReferenceNotes(item?: ClothingItem): string {
@@ -354,6 +448,8 @@ function buildFramingLockRules(targetLabel: string, indent = '- '): string {
     : `${normalizedTarget} photo`
 
   return [
+    `${indent}CANVAS SIZE LOCK: output image width, height, and aspect ratio MUST match the ${targetPhotoLabel} exactly`,
+    `${indent}Do NOT change the output canvas to square, 3:4, 4:5, 9:16, landscape, or any provider-default size`,
     `${indent}Keep the EXACT same camera angle, camera distance, framing, crop, and perspective as the ${targetPhotoLabel}`,
     `${indent}Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person`,
     `${indent}Preserve the same visible body coverage and composition in frame`,
@@ -525,6 +621,7 @@ export function buildTryOnPrompt(input: PromptBuilderInput): string {
   const clothingNames = clothingItems.map(item => normalizeLabel(item)).join(', ')
   const clothingDetails = buildClothingDetailBlock(clothingItems)
   const allowHeadwearReplacement = shouldReplaceExistingHeadwear(clothingItems)
+  const removeHeadwearForHairstyle = shouldRemoveHeadwearForHairstyle(clothingItems)
   const onePieceConversionRules = buildOnePieceConversionRules(clothingItems)
   const autoHairstyleRules = buildAutoHairstyleRules(clothingItems)
   const hasAutoHairstyle = clothingItems.some(isAutoHairstyleItem)
@@ -539,6 +636,8 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
 1. IDENTITY PRESERVATION (CRITICAL):
    - ${identityHairRule}
    - Keep the EXACT same pose and background
+   - CANVAS SIZE LOCK: output image width, height, and aspect ratio MUST match the original photo exactly
+   - Do NOT change the output canvas to square, 3:4, 4:5, 9:16, landscape, or any provider-default size
    - Keep the EXACT same camera angle, camera distance, framing, crop, headroom, footroom, and perspective
    - Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person
    - Preserve the same visible body coverage and composition in frame
@@ -559,8 +658,8 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
    - Do NOT age-up, age-down, mature, infantilize, or convert the person into a generic adult fashion model
    - Do NOT feminize or masculinize the torso. Keep the original full-body silhouette unchanged
    - The clothing reference person's chest / bust / torso silhouette is irrelevant and must NEVER be copied
-   ${buildHeadwearIdentityRule(allowHeadwearReplacement, 'original person')}
-${buildEyeAnchoringBlock('original person', allowHeadwearReplacement)}
+   ${buildHeadwearIdentityRule(allowHeadwearReplacement, 'original person', removeHeadwearForHairstyle)}
+${buildEyeAnchoringBlock('original person', allowHeadwearReplacement, removeHeadwearForHairstyle)}
 ${buildHeadNeckShoulderSeamLock('original person')}
 
 2. CLOTHING PLACEMENT (CRITICAL):
@@ -648,9 +747,12 @@ export function buildStyleItemsContentParts(params: {
     const label = normalizeLabel(item)
     const imageUrl = params.clothingImageUrls[idx]
     if (isAutoHairstyleItem(item)) {
+      const headwearInstruction = item.headwear_mode === 'remove_for_hairstyle'
+        ? 'The user explicitly chose to remove hair-covering headwear for this hairstyle request. Remove existing hat, cap, hood, headscarf, helmet, or hair-covering headwear only as needed to reveal the hairstyle.'
+        : 'Preserve any hat, cap, hood, headscarf, helmet, or hair-covering headwear exactly. Change visible uncovered hair only. If headwear covers all hair, keep the headwear and hidden hair unchanged.'
       parts.push({
         type: 'text',
-        text: `ITEM ${idx + 1}: "${label}" - AUTO HAIRSTYLE STYLING. Choose a flattering hairstyle only where hair is visible and uncovered. If the original person wears a hardhat, helmet, hat, cap, hood, headscarf, or other hair-covering headwear, preserve that headwear exactly and skip visible hair changes; do NOT remove headwear or invent hidden hair. Keep the person's face, skin tone, body, pose, and hairline unchanged. No hairstyle reference image is provided.`,
+        text: `ITEM ${idx + 1}: "${label}" - AUTO HAIRSTYLE STYLING. Choose a flattering hairstyle for this person. ${headwearInstruction} Keep the person's face, skin tone, body, pose, crop, and background unchanged. No hairstyle reference image is provided.`,
       })
       return
     }

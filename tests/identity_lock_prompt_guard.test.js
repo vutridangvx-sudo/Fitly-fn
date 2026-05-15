@@ -13,6 +13,7 @@ describe('identity lock prompt guard', () => {
     const parts = buildIdentityVerificationContentParts({
       originalPersonImageUrl: 'https://example.com/person.jpg',
       candidateResultImageUrl: 'https://example.com/result.jpg',
+      requestedCategories: ['full_outfit'],
     })
 
     expect(parts[0].text).toContain('HEAD-TO-BODY PROPORTION LOCK')
@@ -25,6 +26,7 @@ describe('identity lock prompt guard', () => {
     expect(parts[0].text).toContain('chest / bust / pectoral size')
     expect(parts[0].text).toContain('shoulder width and torso width')
     expect(parts[0].text).toContain('more athletic, more muscular, leaner')
+    expect(parts[0].text).toContain('do NOT treat the removed clothing bulk as torso/body drift')
     expect(parts[0].text).toContain('compare shoulder line, clavicle zone, ribcage width')
     expect(parts[0].text).toContain('hardhat, helmet, hat, glasses, or safety gear')
     expect(parts[0].text).toContain('camera distance, crop tightness, headroom, footroom')
@@ -148,6 +150,7 @@ describe('identity lock prompt guard', () => {
     expect(verifierSrc).toContain('If the original person is a child')
     expect(verifierSrc).toContain('Eye region lock')
     expect(verifierSrc).toContain('eyelid crease depth')
+    expect(verifierSrc).toContain('do NOT treat the removed clothing bulk as torso/body drift')
     expect(verifierSrc).toContain('chest / bust / pectoral size')
     expect(verifierSrc).toContain('more athletic, more muscular, leaner')
     expect(verifierSrc).toContain('hardhat, helmet, hat, glasses, or safety gear')

@@ -261,6 +261,26 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
     return result;
 }
 
+function getCompareImageAspectRatio(imageElement) {
+    const width = Number(imageElement?.naturalWidth || 0);
+    const height = Number(imageElement?.naturalHeight || 0);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+        return null;
+    }
+
+    return Math.min(3, Math.max(0.35, width / height));
+}
+
+function syncCompareFrameAspectRatio(imageElement) {
+    const slider = document.querySelector('.image-comparison-slider');
+    if (!slider) return;
+
+    const ratio = getCompareImageAspectRatio(imageElement);
+    if (!ratio) return;
+
+    slider.style.setProperty('--compare-image-aspect-ratio', String(ratio));
+}
+
 function showResultInline(result) {
     if (!result || !result.imageUrl) return;
     const section = $('inline-result-section');
@@ -288,11 +308,17 @@ function showResultInline(result) {
 
     // Setup Before/After slider if model image is available
     if (modelImage) {
+        modelImage.onload = function () {
+            syncCompareFrameAspectRatio(this);
+        };
+
         if (result.modelUrl && result.modelUrl !== '') {
             modelImage.src = result.modelUrl;
         } else if (state.modelImage && state.modelImage !== '') {
             modelImage.src = state.modelImage;
         }
+
+        syncCompareFrameAspectRatio(modelImage);
 
         // Reset slider to 50%
         const slider = $('slider-range');
@@ -458,12 +484,48 @@ async function handleResultRegenerate() {
         state.clothingImage = clothingUrl;
     }
 
-    // STEP 3: Kiểm tra + gọi processTryOn
+    // STEP 3: Gem cost confirmation trước khi retry
+    // [Domain:DuplicatePrevention] Regenerate là intentional retry → bypass _completedTryOnKeys
+    // nhưng VẪN phải confirm gem cost để user biết sẽ tốn gems
+    const gemCost = typeof GEM_COST_STANDARD !== 'undefined' ? GEM_COST_STANDARD : (window.GEM_COST_STANDARD || 5);
+    if (state.gemsBalance < gemCost) {
+        showToast(t('error_insufficient_gems') || 'Không đủ gems để thử lại', 'error');
+        if (editBtn) {
+            editBtn.innerHTML = '<span class="material-symbols-outlined">refresh</span> Thử lại (Regenerate)';
+            editBtn.disabled = false;
+        }
+        return;
+    }
+
+    if (typeof window.showConfirmDialog === 'function') {
+        const confirmed = await window.showConfirmDialog({
+            type: 'tryon',
+            title: t('regenerate_confirm_title') || 'Thử lại?',
+            message: (t('regenerate_confirm_message') || 'AI sẽ tạo lại ảnh mới, mỗi lần thử tốn {cost} gems. Tiếp tục?')
+                .replace('{cost}', gemCost),
+            icon: '🔄',
+            confirmText: t('regenerate_confirm_yes') || 'Thử lại',
+            cancelText: t('cancel') || 'Huỷ',
+        });
+        if (!confirmed) {
+            if (editBtn) {
+                editBtn.innerHTML = '<span class="material-symbols-outlined">refresh</span> Thử lại (Regenerate)';
+                editBtn.disabled = false;
+            }
+            return;
+        }
+    }
+
+    // STEP 4: Kiểm tra + gọi processTryOn với flag bypass dedup
     if (state.modelImage && (state.selectedItems.length > 0 || state.clothingImage)) {
         hideResultInline();
+        // [Domain:DuplicatePrevention] Flag cho processTryOn biết đây là regenerate request
+        // → bypass _completedTryOnKeys (user chủ đích thử lại)
+        state._isRegenerateRequest = true;
         try {
             await processTryOn();
         } finally {
+            state._isRegenerateRequest = false;
             if (editBtn) {
                 editBtn.innerHTML = '<span class="material-symbols-outlined">refresh</span> Thử lại (Regenerate)';
                 editBtn.disabled = false;
@@ -490,6 +552,18 @@ async function handlePresetEdit(presetText, editScope = 'auto') {
 
     if (!presetText || !presetText.trim()) return;
     if (!resultImage?.src) { showToast(t('no_image_to_edit', window.state?.locale), 'error'); return; }
+
+    let headwearMode = 'preserve_original';
+    if (editScope === 'hairstyle') {
+        if (typeof window.askAutoHairstyleHeadwearMode === 'function') {
+            const selectedMode = await window.askAutoHairstyleHeadwearMode();
+            if (!selectedMode) return;
+            headwearMode = selectedMode;
+        } else if (typeof window.confirm === 'function') {
+            const removeHeadwear = window.confirm('Gỡ mũ/helmet để AI tạo kiểu tóc đầy đủ? Chọn Cancel để giữ nguyên mũ/helmet và chỉ chỉnh tóc đang lộ ra.');
+            headwearMode = removeHeadwear ? 'remove_for_hairstyle' : 'preserve_original';
+        }
+    }
 
     // Kiểm tra gems
     if (state.gemsBalance < (window.GEM_COST_EDIT || 8)) {
@@ -527,7 +601,7 @@ async function handlePresetEdit(presetText, editScope = 'auto') {
 
         const response = await chrome.runtime.sendMessage({
             type: 'EDIT_IMAGE',
-            data: { imageUrl: resultImage.src, editRequest: presetText, modelUrl, editScope }
+            data: { imageUrl: resultImage.src, editRequest: presetText, modelUrl, editScope, headwearMode }
         });
 
         if (response?.success && response?.resultImage) {

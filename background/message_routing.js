@@ -185,6 +185,23 @@ export async function handleMessage(message, sender) {
                 return await handleEmailRegister(message.data);
             case 'GET_TRYON_HISTORY':
                 return await handleGetTryonHistory(message.data);
+            case 'GET_TRYON_STATUS': {
+                try {
+                    const statusToken = await forceRefreshToken();
+                    if (!statusToken) return { success: false, error: 'Not authenticated' };
+                    const statusTryonId = message.data?.tryon_id;
+                    if (!statusTryonId) return { success: false, error: 'Missing tryon_id' };
+                    const statusUrl = getApiBaseUrl();
+                    const statusResp = await fetch(`${statusUrl}/functions/v1/get-tryon-status/${statusTryonId}`, {
+                        headers: { 'Authorization': `Bearer ${statusToken}` },
+                    });
+                    if (!statusResp.ok) return { success: false, error: `HTTP ${statusResp.status}` };
+                    const statusResult = await statusResp.json();
+                    return { success: true, ...statusResult };
+                } catch (statusErr) {
+                    return { success: false, error: statusErr.message };
+                }
+            }
             case 'FETCH_IMAGE_FOR_CACHE': {
                 // Proxy image fetch through background SW to bypass sidebar CORS restrictions.
                 // Background has host permissions from manifest, sidebar content script does not.

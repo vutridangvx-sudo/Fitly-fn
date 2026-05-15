@@ -25,11 +25,37 @@ function getEnv(name: string): string {
 // ─── Face API Configuration ───────────────────────────────────────────────────
 // Set FACE_API_PROVIDER = 'facepp' | 'azure' and configure env vars below.
 // Face++ recommended for Phase 1 (better free tier).
-const FACE_API_PROVIDER = (getEnv('FACE_API_PROVIDER') || 'facepp') as 'facepp' | 'azure'
-const FACEPP_API_KEY = getEnv('FACEPP_API_KEY')
-const FACEPP_API_SECRET = getEnv('FACEPP_API_SECRET')
-const AZURE_FACE_KEY = getEnv('AZURE_FACE_KEY')
-const AZURE_FACE_ENDPOINT = getEnv('AZURE_FACE_ENDPOINT') || 'https://faceapi.cognitiveservices.azure.com/'
+export type FaceApiProvider = 'facepp' | 'azure'
+
+export interface FaceApiConfig {
+  provider: FaceApiProvider
+  faceppApiKey: string
+  faceppApiSecret: string
+  azureFaceKey: string
+  azureFaceEndpoint: string
+  configured: boolean
+}
+
+export function readFaceApiConfig(): FaceApiConfig {
+  const requestedProvider = getEnv('FACE_API_PROVIDER')
+  const provider: FaceApiProvider = requestedProvider === 'azure' ? 'azure' : 'facepp'
+  const faceppApiKey = getEnv('FACEPP_API_KEY')
+  const faceppApiSecret = getEnv('FACEPP_API_SECRET')
+  const azureFaceKey = getEnv('AZURE_FACE_KEY')
+  const azureFaceEndpoint = getEnv('AZURE_FACE_ENDPOINT')
+  const configured = provider === 'facepp'
+    ? Boolean(faceppApiKey && faceppApiSecret)
+    : Boolean(azureFaceKey && azureFaceEndpoint)
+
+  return {
+    provider,
+    faceppApiKey,
+    faceppApiSecret,
+    azureFaceKey,
+    azureFaceEndpoint,
+    configured,
+  }
+}
 
 export interface IdentityLockVerifyResult {
   match: boolean
@@ -51,10 +77,7 @@ export interface IdentityLockChangeScope {
 
 /** Environment check for Face API availability */
 export function isFaceApiConfigured(): boolean {
-  if (FACE_API_PROVIDER === 'facepp') {
-    return Boolean(FACEPP_API_KEY && FACEPP_API_SECRET)
-  }
-  return Boolean(AZURE_FACE_KEY && AZURE_FACE_ENDPOINT)
+  return readFaceApiConfig().configured
 }
 
 const OPENROUTER_VISION_VERIFIER_MODEL = 'google/gemini-2.5-flash'
@@ -93,7 +116,7 @@ function categoryAllowedZone(category: string): string {
     case 'accessories':
       return 'the accessory placement area only, such as face, head, neck, shoulder, waist, hand, or wrist depending on the item'
     case 'hairstyle':
-      return 'visible uncovered hair only — do NOT alter, remove, or replace any hat, helmet, hood, headscarf, cap, or headwear; change only hair that is actually visible and not covered by headwear'
+      return 'visible uncovered hair only; do NOT alter, remove, or replace any hat, helmet, hood, headscarf, cap, glasses, or safety gear unless explicit headwear replacement mode is enabled'
     default:
       return `${category} item surface only`
   }
@@ -118,6 +141,8 @@ ${zones}
 Scope-aware decision rules:
 - Do NOT mark MISMATCH solely because clothing color, fabric, cut, waistband, hemline, sleeve line, pant-leg width, skirt shape, or garment silhouette changes inside the requested garment zones.
 - Compare anatomy and landmarks underneath the garment, not the old garment's surface silhouette.
+- If IMAGE A has bulky, loose, boxy, padded, or thick clothing and IMAGE B replaces it with a thinner or more fitted requested garment, do NOT treat the removed clothing bulk as torso/body drift. Judge unchanged anatomy using head size, neck, shoulder anchors, arm spacing, waist/hip landmark position, pose, crop, and physically plausible drape on the same body.
+- Reject only when the anatomical landmarks themselves move, scale, or become copied from the clothing reference person.
 - Still mark MISMATCH if head size, neck geometry, shoulder width, arm length, leg length, anatomical waist/hip position, stance, pose, camera framing, crop, visible body coverage, or background structure changes.
 - Still mark MISMATCH if an unrequested region changes. For example, a bottom-only request must preserve the face, head/headwear unless explicit headwear replacement is requested, upper-body clothing, arms/hands, background, and upper-torso landmarks. A hairstyle request permits changing visible uncovered hair ONLY — it does NOT permit removing, replacing, or altering any hat, helmet, hood, headscarf, cap, or headwear.
 - A changed garment fit is acceptable only when it remains physically draped on the original person's unchanged body.`
@@ -126,7 +151,12 @@ Scope-aware decision rules:
 function buildStructuredIdentityVerifyPrompt(
   allowHeadwearReplacement: boolean,
   scope?: IdentityLockChangeScope,
+  headwearContext?: string,
 ): string {
+  const headwearNote = headwearContext
+    ? `\nHEAD REGION CONTEXT: ${headwearContext}\n`
+    : ''
+
   return `Compare IMAGE A (original person) and IMAGE B (try-on result).
 
 CRITICAL GOAL: Determine if IMAGE B shows the SAME person as IMAGE A.
@@ -137,7 +167,7 @@ Respond with ONLY valid JSON (no markdown, no explanation outside the JSON):
   "confidence": 0.0–1.0,
   "reason": "brief explanation of why"
 }
-
+${headwearNote}
 ${buildEyeVerificationRule(allowHeadwearReplacement)}
 ${buildHeadNeckShoulderVerificationRule()}
 ${buildHeadwearVerificationRule(allowHeadwearReplacement)}
@@ -173,9 +203,10 @@ async function compareFacesFacePP(
   imageUrl2: string,
 ): Promise<FaceCompareResult> {
   try {
+    const config = readFaceApiConfig()
     const formData = new FormData()
-    formData.append('api_key', FACEPP_API_KEY)
-    formData.append('api_secret', FACEPP_API_SECRET)
+    formData.append('api_key', config.faceppApiKey)
+    formData.append('api_secret', config.faceppApiSecret)
     formData.append('image_url1', imageUrl1)
     formData.append('image_url2', imageUrl2)
     formData.append('mode', 'one_face_in_one') // Compare one face vs one face
@@ -220,15 +251,16 @@ async function compareFacesAzure(
   imageUrl2: string,
 ): Promise<FaceCompareResult> {
   try {
+    const config = readFaceApiConfig()
     // Step 1: Detect faces in both images
     const detectFace = async (url: string): Promise<{ faceId: string } | null> => {
       const response = await fetch(
-        `${AZURE_FACE_ENDPOINT}face/v1.0/detect?returnFaceId=true`,
+        `${config.azureFaceEndpoint}face/v1.0/detect?returnFaceId=true`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Ocp-Apim-Subscription-Key': AZURE_FACE_KEY,
+            'Ocp-Apim-Subscription-Key': config.azureFaceKey,
           },
           body: JSON.stringify({ url }),
           signal: AbortSignal.timeout(10000),
@@ -250,12 +282,12 @@ async function compareFacesAzure(
 
     // Step 2: Verify — compare the two face IDs
     const verifyResponse = await fetch(
-      `${AZURE_FACE_ENDPOINT}face/v1.0/verify`,
+      `${config.azureFaceEndpoint}face/v1.0/verify`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Ocp-Apim-Subscription-Key': AZURE_FACE_KEY,
+          'Ocp-Apim-Subscription-Key': config.azureFaceKey,
         },
         body: JSON.stringify({
           faceId1: face1.faceId,
@@ -287,7 +319,8 @@ export async function compareFaceEmbeddings(
   imageUrl1: string,
   imageUrl2: string,
 ): Promise<FaceCompareResult> {
-  if (FACE_API_PROVIDER === 'facepp') {
+  const config = readFaceApiConfig()
+  if (config.provider === 'facepp') {
     return compareFacesFacePP(imageUrl1, imageUrl2)
   } else {
     return compareFacesAzure(imageUrl1, imageUrl2)
@@ -582,6 +615,7 @@ export async function verifyIdentityLock(
     candidateResultImageUrl: string
     allowHeadwearReplacement?: boolean
     requestedCategories?: string[]
+    headwearContext?: string
   }
 ): Promise<IdentityLockVerifyResult> {
   try {
@@ -589,9 +623,11 @@ export async function verifyIdentityLock(
     const structuredParts: OpenRouterContentPart[] = [
       {
         type: 'text',
-        text: buildStructuredIdentityVerifyPrompt(Boolean(params.allowHeadwearReplacement), {
-          requestedCategories: params.requestedCategories,
-        }),
+        text: buildStructuredIdentityVerifyPrompt(
+          Boolean(params.allowHeadwearReplacement),
+          { requestedCategories: params.requestedCategories },
+          params.headwearContext,
+        ),
       },
       { type: 'text', text: 'IMAGE A (original person):' },
       { type: 'image_url', image_url: { url: params.originalPersonImageUrl } },
@@ -643,6 +679,15 @@ export async function verifyIdentityLock(
         source: 'vision',
       }
     }
+    if (structured.verdict === 'MATCH' && structured.confidence >= 0.75) {
+      return {
+        match: true,
+        verdict: 'MATCH',
+        confidence: structured.confidence,
+        reason: structured.reason || 'Vision verifier returned a sufficiently confident MATCH',
+        source: 'vision',
+      }
+    }
     if (structured.verdict === 'MISMATCH' && structured.confidence >= 0.85) {
       return {
         match: false,
@@ -655,11 +700,7 @@ export async function verifyIdentityLock(
 
     // Step 3 — Ambiguous cases: use Face API as tiebreaker
     if (structured.confidence < 0.75 || structured.verdict === 'UNCERTAIN') {
-      const hasFaceApi = FACE_API_PROVIDER === 'facepp'
-        ? (FACEPP_API_KEY && FACEPP_API_SECRET)
-        : (AZURE_FACE_KEY && AZURE_FACE_ENDPOINT)
-
-      if (hasFaceApi) {
+      if (isFaceApiConfigured()) {
         console.log('[IdentityLockGuard] Ambiguous verdict — calling Face API tiebreaker')
         const faceResult = await compareFaceEmbeddings(
           params.originalPersonImageUrl,

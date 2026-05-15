@@ -26,6 +26,17 @@ import { uploadAndPersistResult } from './upload_tryon_result.js';
 
 const activeTryOnRequests = new Map();
 const CANCEL_RETRY_DELAYS_MS = [150, 300, 600, 1000, 1500, 2200];
+const _PENDING_TRYON_KEY = 'fitly_pending_tryon';
+
+function _persistTryOnPhase(tryonId, phase, extra = {}) {
+    chrome.storage.session.set({
+        [_PENDING_TRYON_KEY]: { tryonId, phase, timestamp: Date.now(), ...extra }
+    }).catch(() => {});
+}
+
+function _clearPendingTryOn() {
+    chrome.storage.session.remove(_PENDING_TRYON_KEY).catch(() => {});
+}
 
 function _normalizeMetadataText(value) {
     if (typeof value !== 'string') return undefined;
@@ -178,6 +189,8 @@ export async function handleProcessTryOn(data) {
         // STEP 3: Normalize + compress images
         const { modelImage, compressedClothing } = await _prepareImages(data);
 
+        _persistTryOnPhase(tryonId, 'calling_edge');
+
         // STEP 4: Call Edge Function with OpenRouter-first routing
         const result = await callEdgeWithRetry({
             modelImage,
@@ -213,6 +226,8 @@ export async function handleProcessTryOn(data) {
         }
 
         // STEP 7: Upload result to permanent storage
+        _persistTryOnPhase(tryonId, 'uploading', { resultImageUrl: result.result_image_url });
+
         const finalImageUrl = await uploadAndPersistResult({
             tryonId: result.tryon_id,
             tempUrl: result.result_image_url,
@@ -261,6 +276,13 @@ export async function handleProcessTryOn(data) {
                 retry_after: error.retry_after || null,
                 detail: error.detail || null,
                 provider_debug: error.provider_debug || null,
+                signal: error.signal || null,
+                tryon_id: error.tryon_id || tryonId || null,
+                gems_remaining: error.gems_remaining,
+                warning_codes: Array.isArray(error.warning_codes) ? error.warning_codes : [],
+                guard_results: error.guard_results || null,
+                guard_debug: error.guard_debug || null,
+                refunded: error.refunded === true,
             };
         }
         // Network / unexpected errors
@@ -272,6 +294,7 @@ export async function handleProcessTryOn(data) {
     } finally {
         clearInterval(keepAliveInterval);
         activeTryOnRequests.delete(tryonId);
+        _clearPendingTryOn();
     }
 }
 

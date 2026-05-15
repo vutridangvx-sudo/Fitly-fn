@@ -134,6 +134,9 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('HEAD-TO-BODY ratio must remain identical')
     expect(prompt).toContain('Chest / bust / pectoral size, projection, contour, spacing, and underbust line')
     expect(prompt).toContain('The clothing reference person\'s chest / bust / torso silhouette is irrelevant')
+    expect(prompt).toContain('CANVAS SIZE LOCK')
+    expect(prompt).toContain('output image width, height, and aspect ratio MUST match')
+    expect(prompt).toContain('Do NOT change the output canvas to square')
     expect(prompt).toContain('camera distance, framing, crop, headroom, footroom')
     expect(prompt).toContain('Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person')
     expect(prompt).toContain('full-body/head-to-toe')
@@ -200,6 +203,9 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('Do NOT make the torso look fitter, more athletic')
     expect(prompt).toContain('Outfit reference contains a relaxed silhouette.')
     expect(prompt).toContain('Ignore model torso. Copy only garment cut, color, fabric, and layering.')
+    expect(prompt).toContain('CANVAS SIZE LOCK')
+    expect(prompt).toContain('output image width, height, and aspect ratio MUST match')
+    expect(prompt).toContain('Do NOT change the output canvas to square')
     expect(prompt).toContain('Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person')
     expect(prompt).toContain('Preserve headroom, footroom, margins, and body placement in the frame')
     expect(prompt).toContain('EYE / FACE ANCHORING (MOST CRITICAL)')
@@ -251,10 +257,33 @@ describe('reference prompt mapping', () => {
 
     expect(prompt).toContain('AI tự tạo kiểu tóc')
     expect(prompt).toContain('AUTO HAIRSTYLE STYLING')
-    expect(prompt).toContain('choose a flattering hairstyle that matches the outfit')
-    expect(prompt).toContain('Keep the person\'s face, skin tone, body, pose, and hairline unchanged')
+    expect(prompt).toContain('Choose a flattering hairstyle that matches the outfit')
+    expect(prompt).toContain('Keep the person\'s face, skin tone, body, pose, and visible hairline unchanged')
+    expect(prompt).toContain('If headwear covers all hair, keep the headwear and hidden hair unchanged')
     expect(prompt).toContain('Keep the EXACT same face, hairline, skin tone, body shape from the original photo')
     expect(prompt).not.toContain('Keep the EXACT same face, hair, skin tone, body shape from the original photo')
+    expect(prompt).not.toContain('you MAY remove it')
+    expect(prompt).not.toContain('MAY remove it')
+  })
+
+  it('allows explicit headwear removal for AI-generated hairstyle prompts', () => {
+    const prompt = buildTryOnPrompt({
+      systemPrompt: '',
+      quality: 'standard',
+      clothingItems: [
+        { category: 'top', name: 'White Shirt', image: 'https://example.com/shirt.jpg' },
+        {
+          category: 'hairstyle',
+          name: 'AI tự tạo kiểu tóc',
+          hairstyle_mode: 'auto',
+          headwear_mode: 'remove_for_hairstyle',
+        },
+      ],
+    })
+
+    expect(prompt).toContain('HEADWEAR REMOVAL FOR HAIRSTYLE (EXPLICIT USER CHOICE)')
+    expect(prompt).toContain('remove existing headwear only as needed to reveal the generated hairstyle')
+    expect(prompt).toContain('Keep the person\'s face, skin tone, body, pose, crop, and background unchanged')
   })
 
   it('keeps AI-generated hairstyle as text-only style guidance in content parts', () => {
