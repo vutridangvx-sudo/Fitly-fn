@@ -91,4 +91,22 @@ describe('quick_category_picker backdrop guard', () => {
         await expect(firstPromise).resolves.toEqual({ category: 'top', isOwned: false });
         vi.advanceTimersByTime(200);
     });
+
+    it('allows hairstyle/headwear to be selected and preselected', async () => {
+        vi.useFakeTimers();
+
+        const pickerPromise = window.showQuickCategoryPicker('https://cdn.example.com/hat.jpg', {
+            defaultCategory: 'hairstyle',
+        });
+
+        const hairstyleChip = document.querySelector('[data-category="hairstyle"]');
+        expect(hairstyleChip).not.toBeNull();
+        expect(hairstyleChip?.classList.contains('active')).toBe(true);
+        expect(document.querySelector('.qcp-confirm-btn')?.disabled).toBe(false);
+
+        document.querySelector('.qcp-confirm-btn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+        await expect(pickerPromise).resolves.toEqual({ category: 'hairstyle', isOwned: false });
+        vi.advanceTimersByTime(200);
+    });
 });

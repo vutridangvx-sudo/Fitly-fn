@@ -23,13 +23,13 @@
 const SLOT_CATEGORIES = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'hairstyle'];
 
 const CATEGORY_LABELS = {
-    get top() { return typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo'; },
-    get bottom() { return typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần'; },
-    get dress() { return typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm'; },
-    get outerwear() { return typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác'; },
-    get shoes() { return typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày'; },
-    get accessories() { return typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'; },
-    get hairstyle() { return typeof t === 'function' ? t('hairstyle', {default: 'Kiểu tóc'}) : 'Kiểu tóc'; },
+    get top() { return typeof t === 'function' ? t('upload_modal.categories.top', { default: 'Áo' }) : 'Áo'; },
+    get bottom() { return typeof t === 'function' ? t('upload_modal.categories.bottom', { default: 'Quần' }) : 'Quần'; },
+    get dress() { return typeof t === 'function' ? t('upload_modal.categories.dress', { default: 'Váy/Đầm' }) : 'Váy/Đầm'; },
+    get outerwear() { return typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác'; },
+    get shoes() { return typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày'; },
+    get accessories() { return typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện'; },
+    get hairstyle() { return typeof t === 'function' ? t('hairstyle', { default: 'Kiểu tóc / mũ' }) : 'Kiểu tóc / mũ'; },
 };
 
 const AUTO_HAIRSTYLE_ITEM_ID = 'fitly-auto-hairstyle';
@@ -109,13 +109,13 @@ function _getHiddenSlotsByHero() {
 }
 
 const HERO_BADGE_LABELS = {
-    get top() { return `👕 ${typeof t === 'function' ? t('upload_modal.categories.top', {default: 'Áo'}) : 'Áo'}`; },
-    get bottom() { return `👖 ${typeof t === 'function' ? t('upload_modal.categories.bottom', {default: 'Quần'}) : 'Quần'}`; },
-    get dress() { return `👗 ${typeof t === 'function' ? t('upload_modal.categories.dress', {default: 'Váy/Đầm'}) : 'Váy/Đầm'}`; },
-    get outerwear() { return `🧥 ${typeof t === 'function' ? t('upload_modal.categories.outerwear', {default: 'Áo khoác'}) : 'Áo khoác'}`; },
-    get shoes() { return `👟 ${typeof t === 'function' ? t('upload_modal.categories.shoes', {default: 'Giày'}) : 'Giày'}`; },
-    get accessories() { return `👜 ${typeof t === 'function' ? t('upload_modal.categories.accessories', {default: 'Phụ kiện'}) : 'Phụ kiện'}`; },
-    get hairstyle() { return `✂️ ${typeof t === 'function' ? t('hairstyle', {default: 'Kiểu tóc'}) : 'Kiểu tóc'}`; },
+    get top() { return `👕 ${typeof t === 'function' ? t('upload_modal.categories.top', { default: 'Áo' }) : 'Áo'}`; },
+    get bottom() { return `👖 ${typeof t === 'function' ? t('upload_modal.categories.bottom', { default: 'Quần' }) : 'Quần'}`; },
+    get dress() { return `👗 ${typeof t === 'function' ? t('upload_modal.categories.dress', { default: 'Váy/Đầm' }) : 'Váy/Đầm'}`; },
+    get outerwear() { return `🧥 ${typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác'}`; },
+    get shoes() { return `👟 ${typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày'}`; },
+    get accessories() { return `👜 ${typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện'}`; },
+    get hairstyle() { return `✂️ ${typeof t === 'function' ? t('hairstyle', { default: 'Kiểu tóc / mũ' }) : 'Kiểu tóc / mũ'}`; },
     get outfit() { return '✨ Outfit'; },
 };
 
@@ -146,10 +146,10 @@ function _updateHeroBadge() {
  */
 function _getConflictReason(category) {
     if (category === 'top' || category === 'bottom') {
-        return typeof t === 'function' ? t('conflict_reason_top_bottom', {default: 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần'}) : 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần';
+        return typeof t === 'function' ? t('conflict_reason_top_bottom', { default: 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần' }) : 'Đang chọn Váy/Đầm — bỏ Váy để chọn Áo/Quần';
     }
     if (category === 'dress') {
-        return typeof t === 'function' ? t('conflict_reason_dress', {default: 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy'}) : 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy';
+        return typeof t === 'function' ? t('conflict_reason_dress', { default: 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy' }) : 'Đang chọn Áo hoặc Quần — bỏ Áo/Quần để chọn Váy';
     }
     return '';
 }
@@ -201,18 +201,60 @@ function _createAutoHairstyleItem() {
 }
 
 async function askAutoHairstyleHeadwearMode() {
-    const keepMessage = 'Nếu người mẫu đang đội mũ/helmet, Fitly sẽ giữ nguyên mũ và chỉ chỉnh phần tóc đang lộ ra để tránh lỗi mất form thân. Chọn OK để giữ mũ, hoặc Cancel để xem lựa chọn gỡ mũ.';
-    const keepHeadwear = typeof window.confirm === 'function' ? window.confirm(keepMessage) : true;
+    // STEP 1: Hỏi user giữ hay gỡ mũ — dùng custom dialog thay vì window.confirm
+    if (typeof showConfirmDialog !== 'function') return 'preserve_original';
+
+    const keepHeadwear = await showConfirmDialog({
+        type: 'warning',
+        icon: '🎩',
+        title: typeof t === 'function' ? t('headwear_detected_title', { default: 'Phát hiện mũ/nón' }) : 'Phát hiện mũ/nón',
+        message: typeof t === 'function'
+            ? t('headwear_keep_message', { default: 'Nếu người mẫu đang đội mũ, Fitly sẽ giữ nguyên mũ và chỉ chỉnh phần tóc đang lộ ra để tránh lỗi mất form thân.' })
+            : 'Nếu người mẫu đang đội mũ, Fitly sẽ giữ nguyên mũ và chỉ chỉnh phần tóc đang lộ ra để tránh lỗi mất form thân.',
+        confirmText: typeof t === 'function' ? t('keep_headwear', { default: '✓ Giữ mũ' }) : '✓ Giữ mũ',
+        cancelText: typeof t === 'function' ? t('remove_headwear_option', { default: 'Gỡ mũ…' }) : 'Gỡ mũ…',
+    });
+
     if (keepHeadwear) return 'preserve_original';
 
-    const removeMessage = 'Gỡ mũ/helmet để AI tạo kiểu tóc đầy đủ có thể làm thay đổi mặt/dáng người và dễ bị hoàn gem nếu guard phát hiện drift. Chọn OK để gỡ mũ, hoặc Cancel để hủy chọn kiểu tóc.';
-    const removeHeadwear = typeof window.confirm === 'function' ? window.confirm(removeMessage) : false;
-    return removeHeadwear ? 'remove_for_hairstyle' : null;
+    // STEP 2: Cảnh báo rủi ro khi gỡ mũ
+    const confirmRemove = await showConfirmDialog({
+        type: 'warning',
+        icon: '⚠️',
+        title: typeof t === 'function' ? t('remove_headwear_warning_title', { default: 'Gỡ mũ có rủi ro' }) : 'Gỡ mũ có rủi ro',
+        message: typeof t === 'function'
+            ? t('remove_headwear_warning', { default: 'Gỡ mũ để AI tạo kiểu tóc đầy đủ có thể làm thay đổi khuôn mặt/dáng người và dễ bị hoàn gem nếu guard phát hiện drift.' })
+            : 'Gỡ mũ để AI tạo kiểu tóc đầy đủ có thể làm thay đổi khuôn mặt/dáng người và dễ bị hoàn gem nếu guard phát hiện drift.',
+        confirmText: typeof t === 'function' ? t('confirm_remove_headwear', { default: 'Vẫn gỡ mũ' }) : 'Vẫn gỡ mũ',
+        cancelText: typeof t === 'function' ? t('cancel', { default: 'Huỷ' }) : 'Huỷ',
+    });
+
+    return confirmRemove ? 'remove_for_hairstyle' : null;
 }
 
 async function selectAutoGeneratedHairstyle() {
-    const headwearMode = await askAutoHairstyleHeadwearMode();
-    if (!headwearMode) return;
+    // Only ask about headwear when user already has a hat/headwear item selected
+    const hasHeadwearSelected = state.selectedItems.some(i =>
+        i.category === 'hairstyle' && !i.isAutoHairstyle && /hat|cap|mũ|nón|beanie|helmet|headwear/i.test(
+            [i.name, i.subCategory, i.sub_category].filter(Boolean).join(' ')
+        )
+    );
+
+    let headwearMode = 'preserve_original';
+    if (hasHeadwearSelected) {
+        headwearMode = await askAutoHairstyleHeadwearMode();
+        if (!headwearMode) {
+            if (typeof showToast === 'function') {
+                showToast(
+                    typeof t === 'function'
+                        ? t('hairstyle_cancelled', { default: 'Đã huỷ chọn kiểu tóc' })
+                        : 'Đã huỷ chọn kiểu tóc',
+                    'info'
+                );
+            }
+            return;
+        }
+    }
 
     const item = _createAutoHairstyleItem();
     if (headwearMode === 'remove_for_hairstyle') {
@@ -222,10 +264,12 @@ async function selectAutoGeneratedHairstyle() {
 
     await selectItemFromSlot(item);
     if (typeof showToast === 'function') {
-        const message = headwearMode === 'remove_for_hairstyle'
-            ? 'AI sẽ tạo kiểu tóc và gỡ mũ/helmet theo lựa chọn của bạn'
-            : 'AI sẽ tự tạo kiểu tóc phù hợp và giữ nguyên mũ/helmet nếu có';
-        showToast(message, 'success');
+        showToast(
+            typeof t === 'function'
+                ? t('hairstyle_auto_selected', { default: 'AI sẽ tạo kiểu tóc phù hợp khi thử đồ' })
+                : 'AI sẽ tạo kiểu tóc phù hợp khi thử đồ',
+            'success'
+        );
     }
 }
 
@@ -234,7 +278,6 @@ window.askAutoHairstyleHeadwearMode = askAutoHairstyleHeadwearMode;
 function _syncHairstyleActions(category) {
     const isHairstyle = category === 'hairstyle';
     document.getElementById('slot-dropdown-ai-hairstyle-btn')?.classList.toggle('hidden', !isHairstyle);
-    document.querySelector('.slot-dropdown-ai-hairstyle-empty-btn')?.classList.toggle('hidden', !isHairstyle);
 }
 
 function _renderAccessoryStack(stackEl, badgeEl, items) {
@@ -402,9 +445,6 @@ function renderOutfitSlotsGrid() {
     const conflicted = _getConflictedCategories();
     const hiddenByHero = _getHiddenSlotsByHero();
 
-    let filledCount = 0;
-    let availableSlots = 0;
-
     slots.forEach(slotEl => {
         const category = slotEl.dataset.slotCategory;
         if (!category) return;
@@ -434,10 +474,6 @@ function renderOutfitSlotsGrid() {
                     : (CATEGORY_LABELS[category] || category);
         }
 
-        if (!isConflicted && !isHiddenByHero) {
-            availableSlots++;
-        }
-
         const selectedItems = _getSelectedItemsForCategory(category);
         const selectedItem = selectedItems[0];
 
@@ -453,7 +489,6 @@ function renderOutfitSlotsGrid() {
             emptyDiv?.classList.add('hidden');
             btn?.classList.add('has-item');
             removeBtn?.classList.remove('hidden');
-            filledCount++;
 
             if (isAccessorySlot) {
                 _renderAccessoryStack(stackEl, countBadge, selectedItems);
@@ -497,15 +532,6 @@ function renderOutfitSlotsGrid() {
             }
         }
     });
-
-    // Update counter — show filled / available (not always 6)
-    const countEl = document.getElementById('outfit-slot-count');
-    const counterEl = document.getElementById('outfit-slot-counter');
-    if (countEl) countEl.textContent = filledCount;
-    if (counterEl) {
-        // Update the "/N" part dynamically
-        counterEl.innerHTML = `<span id="outfit-slot-count">${filledCount}</span>/${availableSlots}`;
-    }
 
     // Keep active border in sync with currently opened dropdown
     _syncActiveSlotUI(_activeDropdownCategory);
@@ -623,7 +649,7 @@ function openSlotDropdown(category) {
 
     // Show panel
     panel.classList.remove('hidden');
-    
+
     // Position the arrow
     setTimeout(() => {
         const grid = document.getElementById('outfit-slots-grid');
@@ -683,10 +709,10 @@ async function selectItemFromSlot(item) {
                 const confirmed = await showConfirmDialog({
                     type: 'warning',
                     icon: '👗',
-                    title: typeof t === 'function' ? t('change_outfit_title', {default: 'Thay đổi trang phục?'}) : 'Thay đổi trang phục?',
-                    message: typeof t === 'function' ? t('change_dress_warning', {default: `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`}).replace('{labels}', removedLabels.join(' & ')) : `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`,
-                    confirmText: typeof t === 'function' ? t('agree', {default: 'Đồng ý'}) : 'Đồng ý',
-                    cancelText: typeof t === 'function' ? t('keep_current', {default: 'Giữ nguyên'}) : 'Giữ nguyên',
+                    title: typeof t === 'function' ? t('change_outfit_title', { default: 'Thay đổi trang phục?' }) : 'Thay đổi trang phục?',
+                    message: typeof t === 'function' ? t('change_dress_warning', { default: `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?` }).replace('{labels}', removedLabels.join(' & ')) : `Chọn đầm sẽ loại bỏ ${removedLabels.join(' & ')} bạn đã chọn. Tiếp tục?`,
+                    confirmText: typeof t === 'function' ? t('agree', { default: 'Đồng ý' }) : 'Đồng ý',
+                    cancelText: typeof t === 'function' ? t('keep_current', { default: 'Giữ nguyên' }) : 'Giữ nguyên',
                 });
                 if (!confirmed) return;  // user cancelled — preserve current selection
             }
@@ -819,39 +845,35 @@ function initOutfitSlots() {
         });
     }
 
-    document.querySelector('.slot-dropdown-ai-hairstyle-empty-btn')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectAutoGeneratedHairstyle();
-    });
 
     // Make hero category badge clickable to change category
     const heroBadge = document.getElementById('hero-category-badge');
     if (heroBadge) {
         heroBadge.classList.add('interactive');
         heroBadge.style.cursor = 'pointer';
-        heroBadge.title = typeof t === 'function' ? t('change_category', {default: 'Đổi phân loại'}) : 'Đổi phân loại';
-        
+        heroBadge.title = typeof t === 'function' ? t('change_category', { default: 'Đổi phân loại' }) : 'Đổi phân loại';
+
         heroBadge.addEventListener('click', async (e) => {
             e.stopPropagation();
             const hero = _getHeroItem();
             if (!hero) return;
-            
+
             if (window.showQuickCategoryPicker) {
                 const result = await window.showQuickCategoryPicker(hero.imageUrl, {
                     defaultCategory: hero.category,
                     hideOwnership: true,
                     confirmTextFallback: 'Cập nhật'
                 });
-                
+
                 if (result && result.category && result.category !== hero.category) {
                     const itemCopy = { ...hero, category: result.category };
-                    
+
                     // Remove current item manually so toggleClothingSelection adds it as new
                     const idx = state.selectedItems.findIndex(i => i.id === hero.id || i.imageUrl === hero.imageUrl);
                     if (idx > -1) {
                         state.selectedItems.splice(idx, 1);
                     }
-                    
+
                     if (window.toggleClothingSelection) {
                         toggleClothingSelection(itemCopy);
                     } else {

@@ -422,12 +422,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 10px 12px;
+  gap: 6px;
+  margin-top: 0;
+  padding: 8px 10px;
   background: linear-gradient(135deg, #fef9f0 0%, #fdf2e9 100%);
   border: 1px solid #f5e6d3;
-  border-radius: 12px;
+  border-radius: 10px;
   animation: tipSlideIn 0.4s ease-out;
 }
 
@@ -490,6 +490,7 @@
     opacity: 0;
     transform: translateY(-6px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);

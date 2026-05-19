@@ -15,6 +15,8 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // Pipeline 4 tầng removed — using direct prompt approach (reference: remix-of-style-try-on)
 import { buildIsolatedEditPrompt, buildIsolatedEditPromptWithReference, type EditHeadwearMode, type EditScope } from '../lib/edit_prompt_builder.ts'
+import type { OcclusionInfo, OcclusionLevel } from '../lib/prompt_engine/PersonDescriber.ts'
+import type { OcclusionLevelParam } from '../lib/identity_lock_guard.ts'
 // extractOutfitDescription no longer used — switched to direct 2-image approach
 // import { extractOutfitDescription } from '../lib/outfit_description_extractor.ts'
 
@@ -464,6 +466,27 @@ serve(async (req: Request) => {
       tryon_id,
     } = body
     const client_hints = body.client_hints || {} // Optional: metadata từ extension client
+    // Parse occlusion info from client_hints (detected by extension before sending)
+    const occlusionLevel: OcclusionLevelParam | undefined =
+      ['none', 'light', 'medium', 'heavy'].includes(client_hints.occlusion_level)
+        ? client_hints.occlusion_level as OcclusionLevelParam
+        : undefined
+    const occlusionInfo: OcclusionInfo | undefined = occlusionLevel && occlusionLevel !== 'none'
+      ? {
+        level: occlusionLevel as OcclusionLevel,
+        faceVisibilityPercent: typeof client_hints.face_visibility_percent === 'number'
+          ? client_hints.face_visibility_percent : 100,
+        occludedRegions: Array.isArray(client_hints.occluded_regions)
+          ? client_hints.occluded_regions : [],
+        headwearType: typeof client_hints.headwear_type === 'string'
+          ? client_hints.headwear_type : 'unknown',
+        hasChinStrap: client_hints.has_chin_strap === true,
+        faceBBox: client_hints.face_bbox || null,
+      }
+      : undefined
+    if (occlusionLevel && occlusionLevel !== 'none') {
+      console.log(`[process-tryon] 🪖 Occlusion detected: level=${occlusionLevel}, visibility=${occlusionInfo?.faceVisibilityPercent}%`)
+    }
     const shouldBypassCache = bypass_cache === true || bypass_cache === 'true'
     const disableProviderFallback = disable_provider_fallback === true || disable_provider_fallback === 'true'
     const providerPreference = typeof provider_preference === 'string'
@@ -630,7 +653,7 @@ serve(async (req: Request) => {
         .maybeSingle()
       if (cachedResult?.result_image_url) {
         console.log('[process-tryon] Cache hit:', cacheKey)
-        
+
         // FIX: Update created_at and completed_at so the cached item floats to the top of history
         // This prevents the bug where old cached items vanish on reload because they aren't in the top 50.
         userClient.from('tryon_history').update({
@@ -787,12 +810,12 @@ serve(async (req: Request) => {
         // Choose prompt based on whether reference image is available
         if (reference_image) {
           // Reference image available → use face-locked prompt with 2 images
-          finalPrompt = buildIsolatedEditPromptWithReference(editRequestText, resolvedEditScope, resolvedEditHeadwearMode)
-          console.log('[process-tryon] EDIT MODE + FACE REFERENCE - prompt (identity-locked):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope)
+          finalPrompt = buildIsolatedEditPromptWithReference(editRequestText, resolvedEditScope, resolvedEditHeadwearMode, occlusionInfo)
+          console.log('[process-tryon] EDIT MODE + FACE REFERENCE - prompt (identity-locked):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope, '| occlusion:', occlusionLevel || 'none')
         } else {
           // No reference → fallback to standard edit prompt (1 image only)
-          finalPrompt = buildIsolatedEditPrompt(editRequestText, resolvedEditScope, resolvedEditHeadwearMode)
-          console.log('[process-tryon] EDIT MODE - prompt (isolated, no reference):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope)
+          finalPrompt = buildIsolatedEditPrompt(editRequestText, resolvedEditScope, resolvedEditHeadwearMode, occlusionInfo)
+          console.log('[process-tryon] EDIT MODE - prompt (isolated, no reference):', editRequestText.substring(0, 100), '| scope:', resolvedEditScope, '| occlusion:', occlusionLevel || 'none')
         }
       } else {
         if (resolvedTryOnMode === 'copy_outfit') {
@@ -1086,6 +1109,7 @@ serve(async (req: Request) => {
           message: 'Kết quả trả về không hợp lệ (ảnh lỗi). Gems đã được hoàn lại.',
           tryon_id: tryonId,
           gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+          refunded: refundResult.refunded,
           detail: errorDetection.reason,
           guard_debug: errorDetection.debug,
         }), {
@@ -1127,6 +1151,7 @@ serve(async (req: Request) => {
         message: 'AI gặp sự cố tạm thời. Gems đã được hoàn lại, thử lại sau nha~ ✨',
         tryon_id: tryonId,
         gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+        refunded: refundResult.refunded,
         detail: providerFailureDetail,
         provider_debug: providerDebug,
       }), {
@@ -1139,6 +1164,7 @@ serve(async (req: Request) => {
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
       const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
+      const hasAutoHairstyle = sortedClothing.some(isAutoHairstyleItem)
       const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference')
         || sortedClothing.some(item => item.headwear_mode === 'remove_for_hairstyle')
       const identityGuardCategories = resolvedTryOnMode === 'copy_outfit'
@@ -1148,7 +1174,9 @@ serve(async (req: Request) => {
           .filter(Boolean)
       const headwearVerifyContext = allowHeadwearReplacement
         ? 'The person\'s headwear was intentionally replaced/removed. The head region above eyebrows is expected to differ. Focus verification on: face below eyebrows, eye region, nose, jaw, neck, shoulders, body.'
-        : undefined
+        : hasAutoHairstyle
+          ? 'An AI-generated hairstyle was requested. Hair changes are EXPECTED — volume, shape, length, or style above the forehead and around the ears will differ from the original. If the person wears a hat/helmet/headwear, minor changes around the headwear-hair boundary are acceptable and should NOT be flagged as drift. Focus identity verification on: face (eyes, nose, mouth, jawline), body silhouette from neck/shoulders down, and pose.'
+          : undefined
       let refinementAttempted = false
       const replicateVerifier = replicateApiKey ? new IdentityVerifier(replicateApiKey) : null
       const replicateRefiner = replicateApiKey ? new IdentityRefiner(replicateApiKey, REPLICATE_MODEL) : null
@@ -1163,6 +1191,7 @@ serve(async (req: Request) => {
             allowHeadwearReplacement,
             requestedCategories: identityGuardCategories,
             headwearContext: headwearVerifyContext,
+            occlusionLevel,
           })
           console.log('[process-tryon] Identity lock verification (openrouter):', verifyResult.verdict)
           return verifyResult
@@ -1258,7 +1287,8 @@ serve(async (req: Request) => {
           message: 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.',
           tryon_id: tryonId,
           gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
-          detail: bodyCheck.reason,
+          refunded: refundResult.refunded,
+          detail: (bodyCheck as Record<string, unknown>).reason || `verdict=${bodyCheck.verdict} confidence=${'confidence' in bodyCheck ? bodyCheck.confidence : 'N/A'} source=${'source' in bodyCheck ? bodyCheck.source : 'phase' in bodyCheck ? bodyCheck.phase : 'unknown'}`,
           guard_debug: { body_lock: bodyCheck },
           warning_codes: warningCodes,
           guard_results: guardResults,
@@ -1266,6 +1296,35 @@ serve(async (req: Request) => {
           status: 422,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         })
+      }
+
+      // ═══ EYE-REGION SPECIFIC CHECK (hairstyle items only) ═══
+      // Hairstyle changes commonly cause subtle eye drift that passes general identity check.
+      // Run a focused eye-region comparison when hairstyle is in the requested categories.
+      const hasHairstyleItem = identityGuardCategories.some(c => c === 'hairstyle')
+      if (hasHairstyleItem && replicateVerifier && bodyCheck.match) {
+        console.log('[process-tryon] 👁️ Running eye-region specific check for hairstyle edit...')
+        const candidateUrl = await ensureGuardUsableImageUrl(aiResultImageUrl!, serviceClient, userId)
+        const eyeCheck = await replicateVerifier.verifyEyeRegion(modelImageUrl, candidateUrl)
+
+        if (!eyeCheck.eyesMatch && eyeCheck.confidence >= 0.7) {
+          console.log(`[process-tryon] ⚠️ Eye drift detected: ${eyeCheck.issues.join(', ')}`)
+          // Attempt refinement if not already done
+          if (!refinementAttempted) {
+            const refined = await applySingleRefinement('BODY_LOCK_REFINED')
+            if (refined) {
+              guardResults.body_lock = 'refined'
+              warning = appendWarning(warning, 'Eye region correction applied to preserve original eye shape.')
+              warningCodes.push('EYE_DRIFT_CORRECTED')
+            }
+          } else {
+            // Already refined once — just add warning, don't block
+            warning = appendWarning(warning, 'Vùng mắt có thể hơi khác so với ảnh gốc.')
+            warningCodes.push('EYE_DRIFT_DETECTED')
+          }
+        } else if (eyeCheck.eyesMatch) {
+          console.log('[process-tryon] ✅ Eye region preserved correctly')
+        }
       }
 
       if (openrouterApiKey && fidelityTargets.length > 0) {
@@ -1321,7 +1380,8 @@ serve(async (req: Request) => {
                 message: 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.',
                 tryon_id: tryonId,
                 gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
-                detail: bodyCheck.reason,
+                refunded: refundResult.refunded,
+                detail: (bodyCheck as Record<string, unknown>).reason || `verdict=${bodyCheck.verdict} confidence=${'confidence' in bodyCheck ? bodyCheck.confidence : 'N/A'} source=${'source' in bodyCheck ? bodyCheck.source : 'phase' in bodyCheck ? bodyCheck.phase : 'unknown'}`,
                 guard_debug: { body_lock: bodyCheck },
                 warning_codes: warningCodes,
                 guard_results: guardResults,
@@ -1350,6 +1410,7 @@ serve(async (req: Request) => {
             message: 'Kết quả không giữ đúng màu quần/váy tham chiếu. Gems đã được hoàn lại.',
             tryon_id: tryonId,
             gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+            refunded: refundResult.refunded,
             detail: hardMismatch.reason,
             warning_codes: warningCodes,
             guard_results: guardResults,

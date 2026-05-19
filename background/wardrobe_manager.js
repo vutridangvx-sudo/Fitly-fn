@@ -695,7 +695,8 @@ export async function handleUploadClothingToWardrobe(data) {
             });
 
         if (uploadError) {
-            console.error('[Fitly] Storage upload error:', uploadError);
+            const uploadErrDetail = uploadError.message || uploadError.error || JSON.stringify(uploadError);
+            console.error(`[Fitly] Storage upload error [${uploadError.statusCode || '?'}]:`, uploadErrDetail);
             // Fallback: nếu bucket chưa tồn tại, lưu trực tiếp base64 URL
             // (sẽ tạo bucket riêng nếu cần)
             return await _fallbackSaveWithBase64(
@@ -768,8 +769,10 @@ export async function handleUploadClothingToWardrobe(data) {
             .single();
 
         if (dbError) {
-            console.error('[Fitly] DB insert error:', dbError);
-            return { success: false, error: 'Không thể lưu vào tủ đồ' };
+            const errorDetail = dbError.message || dbError.details || dbError.hint || JSON.stringify(dbError);
+            const errorCode = dbError.code || 'UNKNOWN';
+            console.error(`[Fitly] DB insert error [${errorCode}]:`, errorDetail, dbError);
+            return { success: false, error: `Không thể lưu vào tủ đồ (${errorCode}: ${errorDetail})` };
         }
 
         // Update local cache
@@ -790,7 +793,7 @@ export async function handleUploadClothingToWardrobe(data) {
         }
 
         // Save thumbnail for fallback display if main URL fails
-        _saveWardrobeThumbnail(newItem.id, blob).catch(() => {});
+        _saveWardrobeThumbnail(newItem.id, blob).catch(() => { });
 
         log('[Fitly] Uploaded to wardrobe (DB):', cachedItem.name, 'URL:', publicUrl);
         return { success: true, item: cachedItem };
@@ -898,7 +901,7 @@ async function _fallbackSaveWithBase64(
         }
 
         // Save thumbnail from base64 for display fallback
-        _saveWardrobeThumbnailFromBase64(newItem.id, base64Image).catch(() => {});
+        _saveWardrobeThumbnailFromBase64(newItem.id, base64Image).catch(() => { });
 
         log('[Fitly] Uploaded to wardrobe (fallback):', newItem.name);
         return { success: true, item: localItem };

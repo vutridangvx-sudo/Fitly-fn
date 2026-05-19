@@ -58,13 +58,13 @@ function scoreModel(name) {
         score += (parseInt(verMatch[1]) * 100) + (parseInt(verMatch[2] || '0') * 10);
     }
     // Quality tier: pro > flash > others
-    if (name.includes('pro'))   score += 50;
+    if (name.includes('pro')) score += 50;
     if (name.includes('flash')) score += 30;
     // Stability: stable > preview > exp
-    if (name.includes('exp'))     score -= 5;
+    if (name.includes('exp')) score -= 5;
     if (!name.includes('preview') && !name.includes('exp')) score += 10;
     // Image keyword bonus (strongly prefer dedicated image models)
-    if (name.includes('image'))   score += 40;
+    if (name.includes('image')) score += 40;
     return score;
 }
 
@@ -231,6 +231,46 @@ YOU MUST FOLLOW THESE RULES EXACTLY:
 
 OUTPUT: Generate ONE photorealistic image showing the person WEARING all specified items correctly with EXACT fabric materials preserved.`;
 
+const TRYON_OUTFIT_PROMPT = `FULL OUTFIT TRANSFER - COPY ENTIRE LOOK TO NEW MODEL
+
+YOU MUST FOLLOW THESE RULES EXACTLY:
+
+1. FULL OUTFIT TRANSFER (CRITICAL):
+   - Transfer the COMPLETE outfit from the reference image to the target person
+   - This includes ALL clothing items: top, bottom, dress, shoes, belt, etc.
+   - This INCLUDES HEADWEAR: hats, caps, beanies, helmets, headbands — transfer them ALL
+   - This includes ALL visible accessories worn by the reference model
+   - The result must show the target person wearing the EXACT SAME complete look
+
+2. IDENTITY PRESERVATION (CRITICAL):
+   - Keep the EXACT same face, skin tone, body shape from the TARGET person photo
+   - Keep the EXACT same body proportions — do NOT copy body shape from reference
+   - Keep chest / bust / pectoral size, projection, contour EXACTLY from target
+   - For women: do NOT enlarge, shrink, lift, round, flatten, or push-up the bust
+   - For men: do NOT enlarge, shrink, flatten, or redefine the chest / pectoral shape
+
+3. POSE & FRAMING:
+   - Use a natural full-body standing pose showing the complete outfit
+   - Frame the image to show head-to-toe (full body shot)
+   - Background should be clean/neutral unless the reference has a specific setting
+
+4. COLOR & DESIGN ACCURACY (CRITICAL):
+   - Every garment MUST have the EXACT SAME COLOR as in the reference outfit image
+   - Every garment MUST have the EXACT SAME PATTERN/DESIGN as the reference
+   - Headwear color and design must match EXACTLY
+   - Do NOT change or blend colors — use EXACT colors from the reference
+
+5. FABRIC & MATERIAL ACCURACY (CRITICAL):
+   - Preserve the EXACT SAME FABRIC MATERIAL/TEXTURE for each item
+   - Hat/cap material must match (cotton, wool, leather, etc.)
+
+6. REALISM:
+   - Natural fabric draping and shadows
+   - Proper perspective matching the body pose
+   - Seamless integration — should look like a real photo
+
+OUTPUT: Generate ONE photorealistic FULL-BODY image showing the target person wearing the COMPLETE outfit from the reference, including headwear/hats if present.`;
+
 // ─── HELPERS ──────────────────────────────────────────
 
 /**
@@ -261,10 +301,14 @@ async function imageToBase64(imageInput) {
 
 /**
  * Build Gemini generateContent request body.
+ * @param {string} modelImage - Target person image
+ * @param {Array} clothingImages - Clothing/outfit reference images
+ * @param {string} [tryOnMode] - 'copy_outfit' uses full outfit transfer prompt
  */
-async function buildRequestBody(modelImage, clothingImages) {
+async function buildRequestBody(modelImage, clothingImages, tryOnMode) {
     const parts = [];
-    parts.push({ text: TRYON_PROMPT });
+    const prompt = tryOnMode === 'copy_outfit' ? TRYON_OUTFIT_PROMPT : TRYON_PROMPT;
+    parts.push({ text: prompt });
 
     // IMAGE_A — Clothing (first)
     for (const clothing of clothingImages) {
@@ -371,14 +415,14 @@ async function callModelOnce(modelName, requestBody) {
  * Call Google Gemini API directly for virtual try-on.
  * Auto-discovers and falls back through available models.
  */
-export async function callGeminiDirect({ modelImage, clothingImages, quality }) {
-    log('[GEMINI-DIRECT] 🚀 Starting try-on...');
+export async function callGeminiDirect({ modelImage, clothingImages, quality, tryOnMode }) {
+    log('[GEMINI-DIRECT] 🚀 Starting try-on...', tryOnMode ? `mode=${tryOnMode}` : '');
     const startTime = Date.now();
 
     // Build request body (shared across all model attempts)
     let requestBody;
     try {
-        requestBody = await buildRequestBody(modelImage, clothingImages);
+        requestBody = await buildRequestBody(modelImage, clothingImages, tryOnMode);
         log('[GEMINI-DIRECT] Request ready, parts:', requestBody.contents[0].parts.length);
     } catch (err) {
         throw { errorCode: 'IMAGE_PREP_FAILED', message: `Lỗi chuẩn bị ảnh: ${err.message}` };

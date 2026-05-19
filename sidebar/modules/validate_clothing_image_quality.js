@@ -492,6 +492,7 @@ function analyzeImageSharpness(img, width, height) {
         multiplePeople: advancedDetection.multiplePeople,
         onModel: advancedDetection.onModel,
         hasTextOverlay: advancedDetection.hasTextOverlay,
+        hasHeadwear: advancedDetection.hasHeadwear,
         skinRegions: advancedDetection.skinRegions,
     };
 }
@@ -672,6 +673,78 @@ function detectMultiplePeopleAndOverlay(imageData, width, height) {
     // On-model = has skin in upper area + reasonable skin ratio (8-50%)
     const onModel = hasTopSkinRegion && skinRatio >= 0.08 && skinRatio <= 0.50;
 
+    // STEP 3B: Headwear detection — detect hat/helmet above face region
+    // Heuristic: look for a large non-skin uniform-color block in the top 25% of image,
+    // positioned ABOVE the highest skin region (face). Hard hats, caps, helmets typically
+    // create a dense uniform region above the forehead.
+    let hasHeadwear = false;
+    if (onModel && significantRegions.length >= 1) {
+        // Find the topmost skin region centroid (likely face)
+        const topmostSkinRegion = significantRegions.reduce((top, r) =>
+            r.centroid.cy < top.centroid.cy ? r : top
+        );
+        const faceTopY = Math.max(0, Math.floor(topmostSkinRegion.centroid.cy - (height * 0.08)));
+
+        // Scan the region above the face (top of image → face top)
+        // Look for a dense non-skin block with uniform color (hat/helmet signature)
+        const scanTopY = 0;
+        const scanBottomY = Math.min(faceTopY, Math.floor(height * 0.35));
+        const scanHeight = scanBottomY - scanTopY;
+
+        if (scanHeight > height * 0.05) { // At least 5% of image height above face
+            let nonSkinPixelsAboveFace = 0;
+            let totalPixelsAboveFace = 0;
+            // Track color uniformity in the above-face region
+            let aboveSumR = 0, aboveSumG = 0, aboveSumB = 0;
+            const abovePixelColors = [];
+
+            for (let y = scanTopY; y < scanBottomY; y++) {
+                for (let x = Math.floor(width * 0.2); x < Math.floor(width * 0.8); x++) {
+                    const idx = y * width + x;
+                    totalPixelsAboveFace++;
+                    if (skinMap[idx] === 0) {
+                        nonSkinPixelsAboveFace++;
+                        const pi = idx * 4;
+                        aboveSumR += pixels[pi];
+                        aboveSumG += pixels[pi + 1];
+                        aboveSumB += pixels[pi + 2];
+                        abovePixelColors.push(idx);
+                    }
+                }
+            }
+
+            if (totalPixelsAboveFace > 0 && nonSkinPixelsAboveFace > 0) {
+                const nonSkinRatioAbove = nonSkinPixelsAboveFace / totalPixelsAboveFace;
+                // Hat/helmet: > 60% of above-face area is non-skin
+                if (nonSkinRatioAbove > 0.60) {
+                    // Check color uniformity of the non-skin region
+                    const meanR = aboveSumR / nonSkinPixelsAboveFace;
+                    const meanG = aboveSumG / nonSkinPixelsAboveFace;
+                    const meanB = aboveSumB / nonSkinPixelsAboveFace;
+
+                    // Calculate variance — low variance = uniform color = likely hat/helmet
+                    let colorVariance = 0;
+                    const sampleStep = Math.max(1, Math.floor(abovePixelColors.length / 500));
+                    let sampleCount = 0;
+                    for (let si = 0; si < abovePixelColors.length; si += sampleStep) {
+                        const pi = abovePixelColors[si] * 4;
+                        const dr = pixels[pi] - meanR;
+                        const dg = pixels[pi + 1] - meanG;
+                        const db = pixels[pi + 2] - meanB;
+                        colorVariance += (dr * dr + dg * dg + db * db);
+                        sampleCount++;
+                    }
+                    colorVariance = sampleCount > 0 ? colorVariance / sampleCount : 9999;
+
+                    // Uniform hat/helmet: variance < 2000 (empirically tuned)
+                    // Also accept higher variance if the region is very dense (> 80%)
+                    // which catches patterned hats, dark helmets with straps, etc.
+                    hasHeadwear = colorVariance < 2000 || (nonSkinRatioAbove > 0.80 && colorVariance < 4000);
+                }
+            }
+        }
+    }
+
     // STEP 4: Text/Watermark detection in bottom 25% of image
     // Text creates many short horizontal high-contrast transitions
     const bottomStartY = Math.floor(height * 0.75);
@@ -706,6 +779,7 @@ function detectMultiplePeopleAndOverlay(imageData, width, height) {
         multiplePeople,
         onModel,
         hasTextOverlay,
+        hasHeadwear,
         skinRegions: significantRegions.length,
     };
 }
@@ -908,10 +982,10 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
             <div style="font-size:11px;font-weight:600;color:#8d6e63;margin-bottom:6px">👕 ${t('tryon_mode_title') || 'Chế độ thử đồ'}</div>
             <div data-role="tryon-mode-summary" style="font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45">
                 ${activeTryOnMode === 'copy_outfit'
-                    ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
-                    : (state.mixMatchMode
-                        ? (t('mix_match_on') || 'Phối đồ') + ' - ' + (t('quality_warning.mix_match_on_desc', { default: 'dùng flow chọn từng món cho toàn bộ items' }))
-                        : (t('mix_match_off') || 'Item đơn') + ' - ' + (t('quality_warning.mix_match_off_desc', { default: 'dùng flow thay từng món (giống bản web)' })))}
+            ? (t('quality_warning.outfit_transfer_full') || '📸 Ảnh tham chiếu dạng outfit: dùng flow copy outfit toàn bộ')
+            : (state.mixMatchMode
+                ? (t('mix_match_on') || 'Phối đồ') + ' - ' + (t('quality_warning.mix_match_on_desc', { default: 'dùng flow chọn từng món cho toàn bộ items' }))
+                : (t('mix_match_off') || 'Item đơn') + ' - ' + (t('quality_warning.mix_match_off_desc', { default: 'dùng flow thay từng món (giống bản web)' })))}
             </div>
         </div>
     `;

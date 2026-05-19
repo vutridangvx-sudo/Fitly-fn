@@ -332,7 +332,7 @@ export async function handleSaveRecentClothing(data) {
         }
         recentClothing.unshift(merged);
     } else {
-        const isLocalUpload = data.imageUrl.startsWith('data:') || data.imageUrl.startsWith('blob:');
+        const isLocalUpload = data.imageUrl?.startsWith('data:') || data.imageUrl?.startsWith('blob:');
 
         let name = data.name;
         if (!name && data.sourceUrl && !data.sourceUrl.startsWith('data:') && !data.sourceUrl.startsWith('blob:')) {

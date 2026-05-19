@@ -111,4 +111,30 @@ describe('client try-on payload builder', () => {
     expect(payload.hairstyle_mode).toBe('auto')
     expect(payload.headwear_mode).toBe('remove_for_hairstyle')
   })
+
+  it('marks manual hairstyle slot references as hairstyle or headwear references', () => {
+    const payload = window.buildTryOnPayloadItem({
+      category: 'hairstyle',
+      name: 'Bucket hat reference',
+      imageUrl: 'https://example.com/bucket-hat.jpg',
+    }, 1, 'style_items', 'data:image/png;base64,hat')
+
+    expect(payload.category).toBe('hairstyle')
+    expect(payload.sub_category).toBe('hat')
+    expect(payload.hairstyle_mode).toBeUndefined()
+    expect(payload.headwear_mode).toBe('replace_reference')
+    expect(payload.image).toBe('data:image/png;base64,hat')
+  })
+
+  it('keeps manual hairstyle-only references out of headwear replacement mode', () => {
+    const payload = window.buildTryOnPayloadItem({
+      category: 'hairstyle',
+      name: 'Short haircut reference',
+      imageUrl: 'https://example.com/short-hair.jpg',
+    }, 1, 'style_items', 'data:image/png;base64,hair')
+
+    expect(payload.category).toBe('hairstyle')
+    expect(payload.sub_category).toBe('hairstyle')
+    expect(payload.headwear_mode).toBeUndefined()
+  })
 })

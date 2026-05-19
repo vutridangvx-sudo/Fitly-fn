@@ -31,11 +31,11 @@ const _PENDING_TRYON_KEY = 'fitly_pending_tryon';
 function _persistTryOnPhase(tryonId, phase, extra = {}) {
     chrome.storage.session.set({
         [_PENDING_TRYON_KEY]: { tryonId, phase, timestamp: Date.now(), ...extra }
-    }).catch(() => {});
+    }).catch(() => { });
 }
 
 function _clearPendingTryOn() {
-    chrome.storage.session.remove(_PENDING_TRYON_KEY).catch(() => {});
+    chrome.storage.session.remove(_PENDING_TRYON_KEY).catch(() => { });
 }
 
 function _normalizeMetadataText(value) {
@@ -208,7 +208,7 @@ export async function handleProcessTryOn(data) {
         });
 
         // STEP 5: Save recent clothing
-        if (compressedClothing.length > 0) {
+        if (compressedClothing.length > 0 && compressedClothing[0].image) {
             await handleSaveRecentClothing({
                 imageUrl: compressedClothing[0].image,
                 sourceUrl: data.source_url || '',
@@ -273,15 +273,15 @@ export async function handleProcessTryOn(data) {
                 success: false,
                 error: error.message,
                 errorCode: error.errorCode,
-                retry_after: error.retry_after || null,
-                detail: error.detail || null,
-                provider_debug: error.provider_debug || null,
-                signal: error.signal || null,
+                retry_after: error.retry_after ?? null,
+                detail: error.detail ?? null,
+                provider_debug: error.provider_debug ?? null,
+                signal: error.signal ?? null,
                 tryon_id: error.tryon_id || tryonId || null,
                 gems_remaining: error.gems_remaining,
                 warning_codes: Array.isArray(error.warning_codes) ? error.warning_codes : [],
-                guard_results: error.guard_results || null,
-                guard_debug: error.guard_debug || null,
+                guard_results: error.guard_results ?? null,
+                guard_debug: error.guard_debug ?? null,
                 refunded: error.refunded === true,
             };
         }

@@ -52,6 +52,7 @@ function renderModalDom() {
                 <div class="upload-category-chips">
                     <button class="upload-category-chip" data-category="top" type="button">Top</button>
                     <button class="upload-category-chip" data-category="bottom" type="button">Bottom</button>
+                    <button class="upload-category-chip" data-category="hairstyle" type="button">Hairstyle / Hat</button>
                 </div>
                 <button id="confirm-upload-clothing-btn" type="button" disabled>Save</button>
             </div>
@@ -117,6 +118,15 @@ describe('upload modal web selection', () => {
         vi.restoreAllMocks();
     });
 
+    it('preselects the hairstyle/headwear category when opened from that slot', () => {
+        window.openUploadClothingModal({
+            presetCategory: 'hairstyle',
+            autoSelectSlot: true,
+        });
+
+        expect(document.querySelector('.upload-category-chip[data-category="hairstyle"]')?.classList.contains('active')).toBe(true);
+    });
+
     it('claims picked web images into the upload preview when the web tab is active', async () => {
         window.openUploadClothingModal({ targetCategory: 'top' });
         document.getElementById('upload-tab-btn-web').click();
@@ -132,6 +142,8 @@ describe('upload modal web selection', () => {
         expect(document.getElementById('upload-preview-img').classList.contains('hidden')).toBe(false);
         expect(document.getElementById('upload-preview-placeholder').classList.contains('hidden')).toBe(true);
         expect(document.getElementById('upload-web-picker-shell').classList.contains('has-selection')).toBe(true);
+        expect(document.getElementById('upload-web-picker-selected-preview').src).toBe('data:image/png;base64,picked-image');
+        expect(document.getElementById('upload-web-picker-selected-preview').classList.contains('hidden')).toBe(false);
         expect(document.getElementById('confirm-upload-clothing-btn').disabled).toBe(false);
         expect(chrome.storage.session.remove).toHaveBeenCalledWith([
             'pending_clothing_image',
@@ -150,6 +162,8 @@ describe('upload modal web selection', () => {
 
         document.getElementById('upload-web-picker-trigger').click();
         expect(window.startImageSelection).toHaveBeenCalledTimes(1);
+        expect(document.getElementById('upload-web-picker-shell').classList.contains('is-loading')).toBe(true);
+        expect(document.getElementById('upload-web-picker-title').textContent).toBe('Đang chờ bạn chọn ảnh');
 
         document.getElementById('upload-region-capture-btn').click();
         await flushAsyncWork();
@@ -158,6 +172,26 @@ describe('upload modal web selection', () => {
             showStartToast: true,
             showFailureToast: false,
         });
+    });
+
+    it('shows an explicit failure state when a picked web image cannot be rendered', async () => {
+        chrome.runtime.sendMessage.mockResolvedValue({ success: false, error: 'HTTP 403' });
+
+        window.openUploadClothingModal({ targetCategory: 'top' });
+        document.getElementById('upload-tab-btn-web').click();
+
+        const claimed = await window.consumeUploadModalWebImage({
+            imageUrl: 'https://blocked.example.com/top.jpg',
+            originalUrl: 'https://blocked.example.com/top.jpg',
+            sourceUrl: 'https://shop.example.com/products/top',
+        });
+
+        expect(claimed).toBe(true);
+        expect(document.getElementById('upload-web-picker-shell').classList.contains('has-error')).toBe(true);
+        expect(document.getElementById('upload-web-picker-title').textContent).toBe('Chưa lấy được ảnh');
+        expect(document.getElementById('upload-preview-img').classList.contains('hidden')).toBe(true);
+        expect(document.getElementById('confirm-upload-clothing-btn').disabled).toBe(true);
+        expect(document.getElementById('upload-error-banner').classList.contains('hidden')).toBe(false);
     });
 
     it('does not hijack captures while the upload tab is active', async () => {

@@ -53,10 +53,7 @@ function renderFixture() {
             ${slotMarkup('outerwear', 'Áo khoác', 'checkroom')}
             ${slotMarkup('shoes', 'Giày', 'footprint')}
             ${slotMarkup('accessories', 'Phụ kiện', 'eyeglasses')}
-            ${slotMarkup('hairstyle', 'Kiểu tóc', 'content_cut')}
-        </div>
-        <div id="outfit-slot-counter" class="outfit-slot-counter">
-            <span id="outfit-slot-count">0</span>/7
+            ${slotMarkup('hairstyle', 'Kiểu tóc / mũ', 'content_cut')}
         </div>
         <div id="slot-dropdown-panel" class="slot-dropdown-panel hidden"></div>
         <span id="slot-dropdown-title"></span>
@@ -141,7 +138,7 @@ describe('outfit slots layout regression', () => {
             expect(slotEl.querySelector('.outfit-slot-filled')?.classList.contains('hidden')).toBe(true);
             expect(slotEl.querySelector('.slot-remove-btn')?.classList.contains('hidden')).toBe(true);
         });
-        expect(document.getElementById('outfit-slot-count')?.textContent).toBe('0');
+        expect(document.getElementById('outfit-slot-counter')).toBeNull();
     });
 
     it('shows the selected slot thumbnail and remove button for a filled slot', () => {
@@ -164,7 +161,6 @@ describe('outfit slots layout regression', () => {
         expect(topFilled?.classList.contains('hidden')).toBe(false);
         expect(topRemove?.classList.contains('hidden')).toBe(false);
         expect(bottomRemove?.classList.contains('hidden')).toBe(true);
-        expect(document.getElementById('outfit-slot-count')?.textContent).toBe('1');
     });
 
     it('renders accessory selections as a stacked slot with a count badge', () => {
@@ -198,7 +194,6 @@ describe('outfit slots layout regression', () => {
         expect(accessoryImages).toHaveLength(2);
         expect(accessoryBadge?.textContent).toBe('+2');
         expect(accessoryBadge?.classList.contains('hidden')).toBe(false);
-        expect(document.getElementById('outfit-slot-count')?.textContent).toBe('1');
     });
 
     it('removes a selected item without opening the dropdown panel', () => {
@@ -279,18 +274,18 @@ describe('outfit slots layout regression', () => {
 
         window.openSlotDropdown('hairstyle');
         expect(document.getElementById('slot-dropdown-ai-hairstyle-btn')?.classList.contains('hidden')).toBe(false);
-        expect(document.querySelector('.slot-dropdown-ai-hairstyle-empty-btn')?.classList.contains('hidden')).toBe(false);
 
         window.openSlotDropdown('top');
         expect(document.getElementById('slot-dropdown-ai-hairstyle-btn')?.classList.contains('hidden')).toBe(true);
-        expect(document.querySelector('.slot-dropdown-ai-hairstyle-empty-btn')?.classList.contains('hidden')).toBe(true);
     });
 
-    it('selects AI-generated hairstyle as a removable hairstyle slot item', () => {
+    it('selects AI-generated hairstyle as a removable hairstyle slot item', async () => {
         window.initOutfitSlots();
         window.openSlotDropdown('hairstyle');
 
         document.getElementById('slot-dropdown-ai-hairstyle-btn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await Promise.resolve();
+        await Promise.resolve();
 
         expect(window.state.selectedItems).toHaveLength(1);
         expect(window.state.selectedItems[0]).toMatchObject({

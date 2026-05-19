@@ -28,7 +28,7 @@ const UPLOAD_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const UPLOAD_MIN_WIDTH = 100;
 const UPLOAD_MIN_HEIGHT = 100;
 const UPLOAD_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'outfit']);
+const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'hairstyle', 'outfit']);
 const UPLOAD_BACKDROP_CLICK_GUARD_MS = 900;
 
 // ==========================================
@@ -41,6 +41,7 @@ let _uploadActiveTab = 'upload'; // 'upload' | 'web'
 let _uploadSourceMode = null; // 'upload' | 'web' | null
 let _uploadLastWebSelectionSignature = null;
 let _uploadLastWebSelectionAt = 0;
+let _uploadWebPickerStatus = 'idle'; // 'idle' | 'picking' | 'loading' | 'selected' | 'error'
 let _uploadIsOwned = true;
 let _uploadIsClosing = false;
 let _uploadBackdropCloseGuardUntil = 0;
@@ -94,6 +95,16 @@ function _normalizeUploadCategory(category) {
         phukien: 'accessories',
         accessory: 'accessories',
         accessories: 'accessories',
+        kieutoc: 'hairstyle',
+        toc: 'hairstyle',
+        mu: 'hairstyle',
+        non: 'hairstyle',
+        hairstyle: 'hairstyle',
+        hair: 'hairstyle',
+        haircut: 'hairstyle',
+        hat: 'hairstyle',
+        cap: 'hairstyle',
+        headwear: 'hairstyle',
         outfit: 'outfit',
         cabo: 'outfit',
         lookbook: 'outfit',
@@ -102,6 +113,45 @@ function _normalizeUploadCategory(category) {
 
     const mapped = aliasMap[normalized] || normalized;
     return UPLOAD_SLOT_CATEGORIES.has(mapped) ? mapped : null;
+}
+
+/**
+ * [Domain:Upload] Auto-infer clothing category from filename, URL, and context strings.
+ * Reuses the same regex patterns as background/infer_clothing_category_from_url.js.
+ * Returns null when confidence is too low (unknown) to avoid wrong auto-classification.
+ */
+function _inferUploadCategory(srcText = '', pageText = '', contextText = '') {
+    const combined = [srcText, pageText, contextText].join(' ').toLowerCase();
+
+    // STEP 1: Full outfit — highest priority
+    if (/full.?outfit|bộ đồ|trang phục|セットアップ|세트|套装/.test(combined)) return 'outfit';
+
+    // STEP 2: Dress / one-piece
+    if (/dress|váy|đầm|jumpsuit|romper|overall|bodysuit|playsuit|gown|mini.?dress|slip.?dress|wrap.?dress|maxi|ワンピース|원피스|连衣裙|裙/.test(combined)) return 'dress';
+
+    // STEP 3: Outerwear
+    if (/jacket|coat|blazer|cardigan|hoodie|sweatshirt|windbreaker|puffer|vest|áo khoác|bomber|parka|anorak|trench|ジャケット|コート|ブレザー|자켓|코트|블레이저|夹克|外套|大衣/.test(combined)) return 'outerwear';
+
+    // STEP 4: Bottom
+    if (/pant|jean|short|skirt|trouser|legging|culotte|quần|chân váy|chinos|jogger|cargo|パンツ|ジーンズ|スカート|바지|진|스커트|裤|牛仔/.test(combined)) return 'bottom';
+
+    // STEP 5: Shoes
+    if (/shoe|boot|sneaker|sandal|heel|loafer|slipper|mule|giày|dép|guốc|oxford|derby|pump|espadrille|スニーカー|ブーツ|シューズ|운동화|구두|부츠|鞋|靴|凉鞋/.test(combined)) return 'shoes';
+
+    // STEP 6: Hairstyle / headwear — must come before accessories to avoid hat→accessories mismatch
+    if (/hair|hairstyle|haircut|kiểu tóc|kieutoc|\btoc\b|\bmu\b|\bnon\b|\bhat\b|\bcap\b|beanie|headwear|helmet|mũ|nón|帽子|wig|tóc/.test(combined)) return 'hairstyle';
+
+    // STEP 7: Accessories
+    if (/\bbag\b|purse|handbag|wallet|scarf|belt|watch|sunglasse|jewelry|necklace|bracelet|ring|earring|túi|khăn|thắt lưng|kính|バッグ|ベルト|가방|벨트|包|围巾/.test(combined)) return 'accessories';
+
+    // STEP 9: Top
+    if (/shirt|tshirt|t-shirt|blouse|tee|polo|tank|crop|camisole|áo sơ|áo thun|áo phông|áo polo|シャツ|Tシャツ|ブラウス|ポロ|셔츠|티셔츠|블라우스|衬衫|T恤|上衣/.test(combined)) return 'top';
+
+    // STEP 10: Generic weak signal
+    if (/\btop\b|\báo\b|トップス|상의/.test(combined)) return 'top';
+
+    // No match — caller should decide how to handle
+    return null;
 }
 
 function _resolveUploadOpenContext(input) {
@@ -206,6 +256,7 @@ function closeUploadClothingModal() {
         _uploadSourceMode = null;
         _uploadLastWebSelectionSignature = null;
         _uploadLastWebSelectionAt = 0;
+        _uploadWebPickerStatus = 'idle';
         _uploadIsClosing = false;
         _uploadContext = { targetCategory: null, autoSelectSlot: false, onUploaded: null };
         _resetUploadModal();
@@ -240,6 +291,7 @@ function _resetUploadModal() {
     // Hide error
     const errorBanner = document.getElementById('upload-error-banner');
     if (errorBanner) errorBanner.classList.add('hidden');
+    _uploadWebPickerStatus = 'idle';
 
     // Reset ownership toggle to default (owned)
     _uploadIsOwned = true;
@@ -305,6 +357,16 @@ function _handleFileSelect(event) {
         _setUploadPreview(base64);
         _uploadBase64 = base64;
         _uploadSourceMode = 'upload';
+
+        // [Domain:Upload] STEP 1: Auto-infer category từ tên file (nếu context chưa preset)
+        if (!_uploadSelectedCategory && !_uploadContext.targetCategory) {
+            const inferred = _inferUploadCategory(file.name);
+            if (inferred) {
+                _selectUploadCategory(inferred);
+                console.log('[Fitly][Upload] Auto-inferred category from filename:', inferred, '|', file.name);
+            }
+        }
+
         _syncUploadWebPickerState();
         _updateUploadSaveButton();
     };
@@ -332,27 +394,94 @@ function _clearPendingCapturedImageStorage() {
         || Promise.resolve();
 }
 
+function _translateUploadText(key, fallback) {
+    if (typeof t !== 'function') return fallback;
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+}
+
+function _ensureUploadWebPreviewImg() {
+    let preview = document.getElementById('upload-web-picker-selected-preview');
+    if (preview) return preview;
+
+    const trigger = document.getElementById('upload-web-picker-trigger');
+    if (!trigger) return null;
+
+    preview = document.createElement('img');
+    preview.id = 'upload-web-picker-selected-preview';
+    preview.className = 'upload-web-picker-selected-preview hidden';
+    preview.alt = 'Selected web image preview';
+    trigger.insertBefore(preview, trigger.firstChild);
+    return preview;
+}
+
+function _setUploadWebPickerStatus(status) {
+    _uploadWebPickerStatus = status || 'idle';
+    _syncUploadWebPickerState();
+}
+
 function _syncUploadWebPickerState() {
     const shell = document.getElementById('upload-web-picker-shell');
     const icon = document.getElementById('upload-web-picker-icon');
     const title = document.getElementById('upload-web-picker-title');
     const hint = document.getElementById('upload-web-picker-hint');
+    const selectedPreview = _ensureUploadWebPreviewImg();
     const hasWebSelection = _uploadSourceMode === 'web' && !!_uploadBase64;
+    const status = hasWebSelection && _uploadWebPickerStatus === 'idle'
+        ? 'selected'
+        : _uploadWebPickerStatus;
 
     shell?.classList.toggle('has-selection', hasWebSelection);
+    shell?.classList.toggle('is-loading', status === 'loading' || status === 'picking');
+    shell?.classList.toggle('has-error', status === 'error');
+
+    if (selectedPreview) {
+        if (hasWebSelection) {
+            selectedPreview.src = _uploadBase64;
+            selectedPreview.classList.remove('hidden');
+        } else {
+            selectedPreview.removeAttribute('src');
+            selectedPreview.classList.add('hidden');
+        }
+    }
+
+    const statusCopy = {
+        picking: {
+            icon: 'image_search',
+            title: _translateUploadText('upload_modal.web_picking_title', 'Đang chờ bạn chọn ảnh'),
+            hint: _translateUploadText('upload_modal.web_picking_hint', 'Bấm trực tiếp vào ảnh sản phẩm trên trang web.'),
+        },
+        loading: {
+            icon: 'progress_activity',
+            title: _translateUploadText('upload_modal.web_loading_title', 'Đang lấy ảnh từ web'),
+            hint: _translateUploadText('upload_modal.web_loading_hint', 'Fitly đang tải ảnh để hiển thị preview.'),
+        },
+        error: {
+            icon: 'error',
+            title: _translateUploadText('upload_modal.web_error_title', 'Chưa lấy được ảnh'),
+            hint: _translateUploadText('upload_modal.web_error_hint', 'Hãy thử chọn vùng hoặc chọn ảnh khác.'),
+        },
+    };
+
+    if (statusCopy[status]) {
+        if (icon) icon.textContent = statusCopy[status].icon;
+        if (title) title.textContent = statusCopy[status].title;
+        if (hint) hint.textContent = statusCopy[status].hint;
+        return;
+    }
 
     if (icon) {
         icon.textContent = hasWebSelection ? 'check' : 'add';
     }
     if (title) {
         title.textContent = hasWebSelection
-            ? (typeof t === 'function' ? t('upload_modal.web_selected_title') : 'Đã chọn ảnh từ web')
-            : (typeof t === 'function' ? t('no_item_selected') : 'Chưa chọn đồ');
+            ? _translateUploadText('upload_modal.web_selected_title', 'Đã chọn ảnh từ web')
+            : _translateUploadText('no_item_selected', 'Chưa chọn đồ');
     }
     if (hint) {
         hint.textContent = hasWebSelection
-            ? (typeof t === 'function' ? t('upload_modal.web_selected_hint') : 'Bấm vào đây hoặc chọn vùng để thay ảnh khác')
-            : (typeof t === 'function' ? t('upload_modal.web_pick_hint') : 'Bấm vào đây để chọn ảnh quần áo từ trang đang mở');
+            ? _translateUploadText('upload_modal.web_selected_hint', 'Bấm vào đây hoặc chọn vùng để thay ảnh khác')
+            : _translateUploadText('upload_modal.web_pick_hint', 'Bấm vào đây để chọn ảnh quần áo từ trang đang mở');
     }
 }
 
@@ -384,7 +513,8 @@ async function _resolveUploadSelectionBase64(imageUrl, sourceUrl = null) {
     if (typeof displayUrl === 'string' && /^https?:\/\//i.test(displayUrl)) {
         const result = await chrome.runtime.sendMessage({
             type: 'FETCH_IMAGE_FOR_CACHE',
-            imageUrl: displayUrl
+            imageUrl: displayUrl,
+            sourceUrl,
         });
 
         if (result?.success && result.base64) {
@@ -416,13 +546,29 @@ async function _consumeUploadModalWebImage(payload = {}) {
     _uploadLastWebSelectionAt = Date.now();
 
     _hideUploadError();
+    _setUploadWebPickerStatus('loading');
     _showUploadLoading(true);
 
     try {
         const base64 = await _resolveUploadSelectionBase64(payload.imageUrl, payload.sourceUrl || null);
-        _setUploadPreview(base64);
         _uploadBase64 = base64;
         _uploadSourceMode = 'web';
+        _uploadWebPickerStatus = 'selected';
+        _setUploadPreview(base64);
+
+        // [Domain:Upload] STEP 1: Auto-infer category từ URL và context của ảnh web
+        if (!_uploadSelectedCategory && !_uploadContext.targetCategory) {
+            const inferred = _inferUploadCategory(
+                payload.imageUrl || '',
+                payload.sourceUrl || payload.originalUrl || '',
+                payload.contextText || payload.altText || ''
+            );
+            if (inferred) {
+                _selectUploadCategory(inferred);
+                console.log('[Fitly][Upload] Auto-inferred category from web URL:', inferred, '|', (payload.imageUrl || '').substring(0, 80));
+            }
+        }
+
         _syncUploadWebPickerState();
         _updateUploadSaveButton();
         await _clearPendingCapturedImageStorage().catch(() => { });
@@ -432,6 +578,7 @@ async function _consumeUploadModalWebImage(payload = {}) {
         }
     } catch (error) {
         console.warn('[Fitly] Failed to use captured web image for wardrobe upload:', error?.message || error);
+        _setUploadWebPickerStatus('error');
         _showUploadError('Không thể lấy ảnh này vào tủ đồ. Hãy thử chọn vùng hoặc tải ảnh lên từ máy.');
         await _clearPendingCapturedImageStorage().catch(() => { });
     } finally {
@@ -450,6 +597,7 @@ function _startUploadWebPicker() {
     }
 
     _guardUploadBackdropClose();
+    _setUploadWebPickerStatus('picking');
     window.startImageSelection();
 }
 
@@ -486,14 +634,29 @@ function _setUploadPreview(base64) {
     const placeholder = document.getElementById('upload-preview-placeholder');
 
     if (previewImg) {
-        previewImg.src = base64;
-        previewImg.classList.remove('hidden');
         previewImg.onload = () => {
-            // Validate dimensions after load
-            if (previewImg.naturalWidth < UPLOAD_MIN_WIDTH || previewImg.naturalHeight < UPLOAD_MIN_HEIGHT) {
-                _showUploadError(`Ảnh quá nhỏ (${previewImg.naturalWidth}×${previewImg.naturalHeight}px). Nên dùng ảnh tối thiểu 100×100px.`);
+            const w = previewImg.naturalWidth;
+            const h = previewImg.naturalHeight;
+            const isHairstyle = _uploadSelectedCategory === 'hairstyle' || _uploadContext.targetCategory === 'hairstyle';
+            if (w < UPLOAD_MIN_WIDTH || h < UPLOAD_MIN_HEIGHT) {
+                _showUploadError(`Ảnh quá nhỏ (${w}×${h}px). Nên dùng ảnh tối thiểu 100×100px.`);
+            } else if (isHairstyle && (w < 400 || h < 400)) {
+                _showUploadError(`Ảnh hơi nhỏ cho kiểu tóc (${w}×${h}px). Nên dùng ảnh rõ mặt/tóc ≥ 400×400px để AI nhận diện chính xác hơn.`);
             }
         };
+        previewImg.onerror = () => {
+            previewImg.classList.add('hidden');
+            if (placeholder) placeholder.classList.remove('hidden');
+            if (_uploadSourceMode === 'web') {
+                _uploadBase64 = null;
+                _uploadSourceMode = null;
+                _setUploadWebPickerStatus('error');
+                _updateUploadSaveButton();
+            }
+            _showUploadError('Đã nhận dữ liệu ảnh nhưng không hiển thị được preview. Hãy thử chọn vùng hoặc ảnh khác.');
+        };
+        previewImg.src = base64;
+        previewImg.classList.remove('hidden');
     }
     if (placeholder) placeholder.classList.add('hidden');
 }
@@ -509,6 +672,18 @@ function _selectUploadCategory(category) {
     chips.forEach(chip => {
         chip.classList.toggle('active', !!normalizedCategory && chip.dataset.category === normalizedCategory);
     });
+
+    if (normalizedCategory === 'hairstyle' && _uploadBase64) {
+        const previewImg = document.getElementById('upload-preview-img');
+        if (previewImg && previewImg.naturalWidth > 0) {
+            const w = previewImg.naturalWidth;
+            const h = previewImg.naturalHeight;
+            if (w < 400 || h < 400) {
+                _showUploadError(`Ảnh hơi nhỏ cho kiểu tóc (${w}×${h}px). Nên dùng ảnh rõ mặt/tóc ≥ 400×400px để AI nhận diện chính xác hơn.`);
+            }
+        }
+    }
+
     _updateUploadSaveButton();
 }
 
@@ -550,7 +725,7 @@ async function _confirmUploadClothing() {
 
             const categoryLabels = {
                 top: typeof t === 'function' ? t('upload_modal.categories.top', { default: 'Áo' }) : 'Áo', bottom: typeof t === 'function' ? t('upload_modal.categories.bottom', { default: 'Quần' }) : 'Quần', dress: typeof t === 'function' ? t('upload_modal.categories.dress', { default: 'Váy/Đầm' }) : 'Váy/Đầm',
-                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện'
+                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện', hairstyle: typeof t === 'function' ? t('hairstyle', { default: 'Kiểu tóc / mũ' }) : 'Kiểu tóc / mũ'
             };
             const catLabel = categoryLabels[chosenCategory] || chosenCategory;
 
@@ -580,15 +755,6 @@ async function _confirmUploadClothing() {
                 }
             }
 
-            // Nếu upload từ slot cụ thể → tự gán item vừa upload vào đúng ô
-            // FIX: chosenCategory (user's explicit pick in form) ALWAYS takes priority
-            // over targetCategory (slot context). User may open upload from "Accessories"
-            // slot but classify the item as "Top" → item must go to Top slot, not Accessories.
-            if (uploadContext.autoSelectSlot && uploadedItem && typeof window.selectItemFromSlot === 'function') {
-                const targetCategory = chosenCategory || uploadContext.targetCategory;
-                await selectItemFromSlot({ ...uploadedItem, category: targetCategory });
-            }
-
             if (uploadContext.onUploaded && uploadedItem) {
                 try {
                     uploadContext.onUploaded(uploadedItem);
@@ -603,6 +769,18 @@ async function _confirmUploadClothing() {
             }
             if (typeof renderQuickWardrobeCarousel === 'function') {
                 renderQuickWardrobeCarousel();
+            }
+
+            // Always navigate back to outfit mixing screen with item selected
+            // chosenCategory always takes priority over targetCategory (user's explicit pick)
+            const SLOTABLE_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'hairstyle']);
+            if (uploadedItem && SLOTABLE_CATEGORIES.has(chosenCategory) && typeof selectItemFromSlot === 'function') {
+                if (typeof closeWardrobe === 'function') closeWardrobe();
+                await selectItemFromSlot({ ...uploadedItem, category: chosenCategory });
+                const mixSection = document.querySelector('.mix-match-wrapper');
+                if (mixSection) mixSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (typeof closeWardrobe === 'function') {
+                closeWardrobe();
             }
         } else if (result?.requireLogin) {
             closeUploadClothingModal();

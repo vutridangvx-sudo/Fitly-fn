@@ -65,16 +65,16 @@ function _persistCompletedKeys() {
     try {
         chrome.storage.session.set({
             [_COMPLETED_KEYS_SESSION_KEY]: [..._completedTryOnKeys],
-        }).catch(() => {});
-    } catch (_) {}
+        }).catch(() => { });
+    } catch (_) { }
 }
 
 function _persistRegenerateCounts() {
     try {
         chrome.storage.session.set({
             [_REGENERATE_COUNTS_SESSION_KEY]: Object.fromEntries(_regenerateCountByKey),
-        }).catch(() => {});
-    } catch (_) {}
+        }).catch(() => { });
+    } catch (_) { }
 }
 
 _hydrateSessionDedupState();
@@ -281,18 +281,51 @@ function inferAccessorySubCategory(item = {}) {
     return matched?.subCategory;
 }
 
+function inferHeadSlotSubCategory(item = {}) {
+    const explicit = pickMetadataValue(
+        item.subCategory,
+        item.sub_category,
+        item.analysis?.subCategory,
+        item.analysis?.sub_category,
+    );
+    if (explicit) return explicit;
+
+    const fingerprint = [
+        item.name,
+        item.sourceUrl,
+        item.imageUrl,
+        item.originalUrl,
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    if (/\b(hat|cap|beanie|bucket hat|helmet|headwear|hardhat)\b|mũ|nón/.test(fingerprint)) {
+        return 'hat';
+    }
+    if (/\b(hair|hairstyle|haircut)\b|kiểu tóc|tóc/.test(fingerprint)) {
+        return 'hairstyle';
+    }
+    return 'hairstyle_or_headwear';
+}
+
 function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
     const analysis = item?.analysis || {};
     const isAutoHairstyle = item?.isAutoHairstyle === true
         || item?.hairstyleMode === 'auto'
         || item?.hairstyle_mode === 'auto';
-    const finalTransferMode = tryOnMode === 'copy_outfit'
-        ? (idx === 0 ? 'full_outfit' : 'single_item')
-        : 'single_item';
-    const normalizedCategory = item?.category === 'outfit'
-        ? 'top'
+    const isOutfitCategory = item?.category === 'outfit';
+    const finalTransferMode = isOutfitCategory
+        ? 'full_outfit'
+        : (tryOnMode === 'copy_outfit'
+            ? (idx === 0 ? 'full_outfit' : 'single_item')
+            : 'single_item');
+    // outfit category → giữ nguyên 'outfit' để Edge Function hiểu là full outfit transfer
+    // (bao gồm toàn bộ trang phục + mũ/headwear nếu có trong ảnh)
+    const normalizedCategory = isOutfitCategory
+        ? 'outfit'
         : (item?.category || 'top');
-    const inferredSubCategory = inferAccessorySubCategory(item);
+    const isHeadSlotReference = normalizedCategory === 'hairstyle' && !isAutoHairstyle;
+    const inferredSubCategory = isHeadSlotReference
+        ? inferHeadSlotSubCategory(item)
+        : inferAccessorySubCategory(item);
     const headwearMode = item.headwearMode || item.headwear_mode;
 
     return {
@@ -313,7 +346,9 @@ function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
             analysis.silhouette_notes,
         ),
         hairstyle_mode: isAutoHairstyle ? 'auto' : undefined,
-        headwear_mode: ['replace_reference', 'remove_for_hairstyle'].includes(headwearMode) ? headwearMode : undefined,
+        headwear_mode: ['replace_reference', 'remove_for_hairstyle'].includes(headwearMode)
+            ? headwearMode
+            : isHeadSlotReference && inferredSubCategory !== 'hairstyle' ? 'replace_reference' : undefined,
         transfer_mode: finalTransferMode
     };
 }
@@ -337,6 +372,11 @@ function resolveTryOnModeForSelection(items) {
     }
 
     const singleItem = items[0] || {};
+    // Category 'outfit' = ảnh toàn thân người mẫu → luôn dùng copy_outfit
+    // để chuyển TOÀN BỘ trang phục (bao gồm mũ/headwear) sang model của user
+    if (singleItem.category === 'outfit') {
+        return 'copy_outfit';
+    }
     const transferMode = singleItem.transferMode || singleItem.transfer_mode || 'single_item';
     return transferMode === 'full_outfit' ? 'copy_outfit' : 'style_items';
 }
@@ -667,6 +707,53 @@ async function processTryOn(event) {
                         }
                         if (modelAnalysis.hasTextOverlay) {
                             modelWarnings.push(t('model_quality.text_overlay') || '⚠️ Ảnh có chữ/watermark — có thể ảnh hưởng chất lượng thử đồ');
+                        }
+
+                        // GUARD: Model wearing headwear + auto-hairstyle → high risk of BODY_SILHOUETTE_DRIFT
+                        if (modelAnalysis.hasHeadwear) {
+                            const hasAutoHairstyle = state.selectedItems.some(item =>
+                                item?.isAutoHairstyle === true
+                                || item?.hairstyleMode === 'auto'
+                                || item?.hairstyle_mode === 'auto'
+                            );
+                            if (hasAutoHairstyle) {
+                                // Show specific warning and offer to skip hairstyle
+                                if (typeof window.showConfirmDialog === 'function') {
+                                    const skipHairstyle = await window.showConfirmDialog({
+                                        type: 'warning',
+                                        icon: '🎩',
+                                        title: t('headwear_hairstyle_conflict_title', { default: 'Người mẫu đang đội mũ' }),
+                                        message: t('headwear_hairstyle_conflict_message', {
+                                            default: 'Ảnh người mẫu đang đội mũ/nón. AI gợi ý kiểu tóc sẽ cố gỡ mũ → dễ gây lỗi biến dạng khuôn mặt (BODY_SILHOUETTE_DRIFT) và mất gem.\n\nBạn muốn bỏ qua gợi ý kiểu tóc cho lần thử này?'
+                                        }),
+                                        confirmText: t('skip_hairstyle', { default: '✓ Bỏ qua kiểu tóc' }),
+                                        cancelText: t('keep_hairstyle_anyway', { default: 'Vẫn giữ kiểu tóc' }),
+                                    });
+                                    if (skipHairstyle) {
+                                        // Remove auto-hairstyle item from selectedItems for this try-on
+                                        state.selectedItems = state.selectedItems.filter(item =>
+                                            !(item?.isAutoHairstyle === true
+                                                || item?.hairstyleMode === 'auto'
+                                                || item?.hairstyle_mode === 'auto')
+                                        );
+                                        if (typeof showToast === 'function') {
+                                            showToast(
+                                                t('hairstyle_skipped_headwear', { default: 'Đã bỏ qua kiểu tóc — giữ nguyên mũ người mẫu' }),
+                                                'info'
+                                            );
+                                        }
+                                    } else {
+                                        // User chose to keep hairstyle — force preserve_original mode
+                                        // to avoid removing the hat (safer than remove_for_hairstyle)
+                                        state.selectedItems.forEach(item => {
+                                            if (item?.isAutoHairstyle || item?.hairstyleMode === 'auto' || item?.hairstyle_mode === 'auto') {
+                                                item.headwearMode = 'preserve_original';
+                                                item.headwear_mode = 'preserve_original';
+                                            }
+                                        });
+                                    }
+                                }
+                            }
                         }
                     }
                 }

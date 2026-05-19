@@ -574,8 +574,8 @@ function parseStructuredVerdict(rawContent: string): StructuredVerdict {
     const verdictRaw = String(parsed.verdict || '').toUpperCase()
     const verdict: StructuredVerdict['verdict'] =
       verdictRaw === 'MATCH' ? 'MATCH'
-      : verdictRaw === 'MISMATCH' ? 'MISMATCH'
-      : 'UNCERTAIN'
+        : verdictRaw === 'MISMATCH' ? 'MISMATCH'
+          : 'UNCERTAIN'
     const confidence = typeof parsed.confidence === 'number'
       ? Math.max(0, Math.min(1, parsed.confidence))
       : verdict === 'MATCH' ? 0.75 : verdict === 'MISMATCH' ? 0.75 : 0.3
@@ -600,6 +600,55 @@ export function parseIdentityLockVerdict(rawVerdict: string): { match: boolean; 
   }
 }
 
+// ─── Dynamic Face Similarity Threshold ───────────────────────────────────────
+// Hairstyle-only changes should have higher threshold because only hair changes —
+// face should be nearly identical. Hat/headwear replacement is slightly more lenient
+// because the forehead region changes.
+// Heavy occlusion (helmet + chin strap) → STRICTER threshold because the visible
+// face area is small and must be preserved exactly.
+
+export type OcclusionLevelParam = 'none' | 'light' | 'medium' | 'heavy'
+
+function getFaceSimilarityThreshold(
+  requestedCategories?: string[],
+  occlusionLevel?: OcclusionLevelParam,
+): number {
+  let baseThreshold = 0.68
+
+  const normalized = (requestedCategories || []).map(c => c.trim().toLowerCase())
+
+  // Hairstyle-only: face must be nearly identical (only hair pixels change)
+  const isHairstyleOnly = normalized.length === 1 && normalized[0] === 'hairstyle'
+  if (isHairstyleOnly) {
+    baseThreshold = 0.80
+  } else if (normalized.includes('hairstyle')) {
+    // Hairstyle + other items: still stricter than default
+    baseThreshold = 0.75
+  } else if (normalized.some(c => c === 'hat' || c === 'headwear')) {
+    // Hat/headwear replacement: forehead region changes, slightly more lenient
+    baseThreshold = 0.72
+  }
+
+  // Occlusion-aware adjustment:
+  // When face is heavily occluded, the VISIBLE portion must be preserved even more strictly.
+  // Raise threshold to catch subtle eye/face distortions caused by AI hallucinating under the hat.
+  // EXCEPTION: when hairstyle is requested, hair changes near the headwear-face boundary
+  // naturally lower face similarity — don't compound with occlusion bump.
+  const hasHairstyleCategory = normalized.includes('hairstyle')
+  if (!hasHairstyleCategory) {
+    if (occlusionLevel === 'heavy') {
+      baseThreshold = Math.max(baseThreshold, 0.82)
+    } else if (occlusionLevel === 'medium') {
+      baseThreshold = Math.max(baseThreshold, 0.76)
+    }
+  } else if (occlusionLevel === 'heavy' || occlusionLevel === 'medium') {
+    // Hairstyle + occlusion: hair changes overlap with face boundary → lower threshold
+    baseThreshold = Math.min(baseThreshold, 0.72)
+  }
+
+  return baseThreshold
+}
+
 /**
  * Phase 1-hardened identity verification.
  *
@@ -616,6 +665,7 @@ export async function verifyIdentityLock(
     allowHeadwearReplacement?: boolean
     requestedCategories?: string[]
     headwearContext?: string
+    occlusionLevel?: OcclusionLevelParam
   }
 ): Promise<IdentityLockVerifyResult> {
   try {
@@ -701,24 +751,27 @@ export async function verifyIdentityLock(
     // Step 3 — Ambiguous cases: use Face API as tiebreaker
     if (structured.confidence < 0.75 || structured.verdict === 'UNCERTAIN') {
       if (isFaceApiConfigured()) {
-        console.log('[IdentityLockGuard] Ambiguous verdict — calling Face API tiebreaker')
+        // Dynamic threshold: hairstyle-only changes should have higher face similarity
+        // because only hair changes — face should be nearly identical
+        const faceThreshold = getFaceSimilarityThreshold(params.requestedCategories, params.occlusionLevel)
+        console.log(`[IdentityLockGuard] Ambiguous verdict — calling Face API tiebreaker (threshold=${faceThreshold})`)
         const faceResult = await compareFaceEmbeddings(
           params.originalPersonImageUrl,
           params.candidateResultImageUrl,
         )
         console.log(
           `[IdentityLockGuard] Face API similarity=${faceResult.similarity.toFixed(3)} ` +
-          `match=${faceResult.match} error=${faceResult.error ?? 'none'}`
+          `match=${faceResult.match} threshold=${faceThreshold} error=${faceResult.error ?? 'none'}`
         )
 
         if (faceResult.error) {
           console.warn('[IdentityLockGuard] Face API error, falling back to conservative decision:', faceResult.error)
-        } else if (faceResult.similarity >= 0.68) {
+        } else if (faceResult.similarity >= faceThreshold) {
           return {
             match: true,
             verdict: 'MATCH',
             confidence: faceResult.similarity,
-            reason: `Face API confirmed match (similarity=${faceResult.similarity.toFixed(3)}) — vision was uncertain`,
+            reason: `Face API confirmed match (similarity=${faceResult.similarity.toFixed(3)} >= threshold ${faceThreshold}) — vision was uncertain`,
             source: 'face_api',
           }
         } else {
@@ -726,7 +779,7 @@ export async function verifyIdentityLock(
             match: false,
             verdict: 'MISMATCH',
             confidence: faceResult.similarity,
-            reason: `Face API similarity ${faceResult.similarity.toFixed(3)} below threshold 0.68 — vision was uncertain`,
+            reason: `Face API similarity ${faceResult.similarity.toFixed(3)} below threshold ${faceThreshold} — vision was uncertain`,
             source: 'face_api',
           }
         }

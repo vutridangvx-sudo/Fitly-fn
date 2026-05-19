@@ -40,14 +40,23 @@ export async function handleFetchImage(data) {
                 'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
                 'User-Agent': BROWSER_UA,
             };
-            if (strategy === 'browser' || strategy === 'full') {
+            if (strategy === 'browser' || strategy === 'full' || strategy === 'stealth') {
                 headers['Sec-Fetch-Dest'] = 'image';
                 headers['Sec-Fetch-Mode'] = 'no-cors';
                 headers['Sec-Fetch-Site'] = 'cross-site';
                 headers['Accept-Language'] = 'en-US,en;q=0.9,vi;q=0.8';
             }
+            if (strategy === 'stealth') {
+                // Some CDNs block when Sec-Fetch-Site is cross-site; pretend same-origin
+                headers['Sec-Fetch-Site'] = 'same-origin';
+                headers['Cache-Control'] = 'no-cache';
+                headers['Pragma'] = 'no-cache';
+            }
             const opts = { headers };
-            if (sourceUrl) {
+            if (strategy === 'no-referrer') {
+                opts.referrer = '';
+                opts.referrerPolicy = 'no-referrer';
+            } else if (sourceUrl) {
                 opts.referrer = sourceUrl;
                 opts.referrerPolicy = 'no-referrer-when-downgrade';
             }
@@ -57,20 +66,29 @@ export async function handleFetchImage(data) {
             return opts;
         };
 
-        // [Domain:FetchProxy] STEP 2 — 3-attempt retry: basic → browser headers → full with cookies
-        let response = await fetch(url, buildOptions('basic'));
-        console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 1 (basic) status:', response.status, response.statusText);
+        const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+        // [Domain:FetchProxy] STEP 2 — 5-attempt retry with escalating strategies
+        const strategies = [
+            { name: 'basic', key: 'basic' },
+            { name: 'browser headers', key: 'browser' },
+            ...(sourceUrl ? [{ name: 'full + credentials', key: 'full' }] : []),
+            { name: 'no-referrer', key: 'no-referrer' },
+            { name: 'stealth (same-origin)', key: 'stealth' },
+        ];
+
+        let response;
+        for (let i = 0; i < strategies.length; i++) {
+            const { name, key } = strategies[i];
+            if (i > 0) await delay(200); // Small delay between retries to avoid rate-limiting
+            response = await fetch(url, buildOptions(key));
+            console.log(`[Fitly][DEBUG-FETCH-PROXY] Attempt ${i + 1} (${name}) status:`, response.status, response.statusText);
+            if (response.ok) break;
+        }
 
         if (!response.ok) {
-            response = await fetch(url, buildOptions('browser'));
-            console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 2 (browser headers) status:', response.status, response.statusText);
-        }
-        if (!response.ok && sourceUrl) {
-            response = await fetch(url, buildOptions('full'));
-            console.log('[Fitly][DEBUG-FETCH-PROXY] Attempt 3 (full + credentials) status:', response.status, response.statusText);
-        }
-        if (!response.ok) {
-            console.error('[Fitly][DEBUG-FETCH-PROXY] ❌ FAILED: HTTP', response.status);
+            const truncatedUrl = url.length > 100 ? url.substring(0, 100) + '…' : url;
+            console.error(`[Fitly][DEBUG-FETCH-PROXY] ❌ FAILED: HTTP ${response.status} after ${strategies.length} attempts | URL: ${truncatedUrl}`);
             return { success: false, error: `HTTP ${response.status}` };
         }
         const blob = await response.blob();

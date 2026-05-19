@@ -218,7 +218,7 @@ function placementHint(item: ClothingItem): string {
   if (category === 'hairstyle') {
     if (item.headwear_mode === 'remove_for_hairstyle') {
       return (
-        'HAIRSTYLE REFERENCE — Apply ONLY the hair color, cut, length, texture, volume, and styling from this reference image. ' +
+        'HAIRSTYLE / HEADWEAR REFERENCE — Apply ONLY the hair color, cut, length, texture, volume, styling, or headwear shown in this reference image. ' +
         'The user explicitly allowed removing hair-covering headwear for this hairstyle request. ' +
         'Do NOT copy the reference model\'s face, skin tone, facial features, head shape, or body. ' +
         'Change only the hair/headwear region; keep face identity, body geometry, pose, crop, and background unchanged.'
@@ -227,10 +227,12 @@ function placementHint(item: ClothingItem): string {
 
     // [Domain:Hairstyle] STEP 1 — style reference: apply hair only, all other identity features locked
     return (
-      'HAIRSTYLE REFERENCE — Apply ONLY the hair color, cut, length, texture, volume, and styling from this reference image. ' +
+      'HAIRSTYLE / HEADWEAR REFERENCE — First identify whether this reference image shows a hairstyle, a hat/cap/headwear, or both. Apply ONLY that head-region styling from the reference image. ' +
+      'If the reference shows a hat, cap, helmet, beanie, hood, or other headwear, place it naturally on the original person\'s head and preserve face identity below the eyebrows. ' +
+      'If the reference shows only hair, apply only the hair color, cut, length, texture, volume, and styling. Do NOT invent headwear that is not present in the reference. ' +
       'Do NOT copy the reference model\'s face, skin tone, facial features, head shape, or body. ' +
-      'Change ONLY the hair on the person\'s head. All face identity features (eyes, nose, lips, jawline, skin tone) MUST remain 100% identical to the original person. ' +
-      'If the original person wears a hat, cap, hood, headscarf, helmet, or any hair-covering headwear, preserve it exactly and change only visible uncovered hair. ' +
+      'Change ONLY the hair/headwear region. All face identity features (eyes, nose, lips, jawline, skin tone) MUST remain 100% identical to the original person. ' +
+      'If the original person wears headwear and the reference is hair-only, preserve the original headwear exactly and change only visible uncovered hair. ' +
       'Match natural gravity and head tilt from the original photo.'
     )
   }

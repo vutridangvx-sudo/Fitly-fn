@@ -201,12 +201,12 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
             let modified = false;
             let ids = new Set(store.fitly_deleted_outfit_ids || []);
             let urls = new Set(store.fitly_deleted_outfit_urls || []);
-            
+
             if (tryonHistoryId && ids.has(String(tryonHistoryId))) {
                 ids.delete(String(tryonHistoryId));
                 modified = true;
             }
-            
+
             const normalizeResultUrl = (u) => {
                 try { return new URL(u).origin + new URL(u).pathname; }
                 catch { return u; }
@@ -216,14 +216,14 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
                 urls.delete(normalizedImage);
                 modified = true;
             }
-            
+
             if (modified) {
                 chrome.storage.local.set({
                     fitly_deleted_outfit_ids: [...ids],
                     fitly_deleted_outfit_urls: [...urls]
                 });
             }
-        }).catch(() => {});
+        }).catch(() => { });
     } catch (_) { /* non-critical */ }
 
     showResultInline(result);
@@ -268,7 +268,10 @@ function getCompareImageAspectRatio(imageElement) {
         return null;
     }
 
-    return Math.min(3, Math.max(0.35, width / height));
+    // Slider renders two images side-by-side (each panel = 50% width), so the
+    // container ratio must double the single-image ratio — otherwise each panel
+    // is narrower than the image and `object-fit: contain` leaves vertical gaps.
+    return Math.min(3, Math.max(0.35, (width * 2) / height));
 }
 
 function syncCompareFrameAspectRatio(imageElement) {
@@ -557,11 +560,13 @@ async function handlePresetEdit(presetText, editScope = 'auto') {
     if (editScope === 'hairstyle') {
         if (typeof window.askAutoHairstyleHeadwearMode === 'function') {
             const selectedMode = await window.askAutoHairstyleHeadwearMode();
-            if (!selectedMode) return;
+            if (!selectedMode) {
+                if (typeof showToast === 'function') {
+                    showToast(typeof t === 'function' ? t('hairstyle_cancelled', { default: 'Đã huỷ chọn kiểu tóc' }) : 'Đã huỷ chọn kiểu tóc', 'info');
+                }
+                return;
+            }
             headwearMode = selectedMode;
-        } else if (typeof window.confirm === 'function') {
-            const removeHeadwear = window.confirm('Gỡ mũ/helmet để AI tạo kiểu tóc đầy đủ? Chọn Cancel để giữ nguyên mũ/helmet và chỉ chỉnh tóc đang lộ ra.');
-            headwearMode = removeHeadwear ? 'remove_for_hairstyle' : 'preserve_original';
         }
     }
 
@@ -807,6 +812,11 @@ async function handleUnsatisfied() {
             if (refundResultId != null) await _markResultRefunded(refundResultId);
             // Still submit report for tracking even if no refund needed
             if (targetResult) _submitRefundReport(targetResult, 0);
+            // Reset tried-state để user có thể thử lại
+            if (targetResult && typeof window.unmarkClothingAsTried === 'function') {
+                window.unmarkClothingAsTried(targetResult);
+            }
+            updateUI();
             // Still delete the result
             if (refundResultId != null) {
                 const targetId = isNaN(Number(refundResultId)) ? refundResultId : Number(refundResultId);
@@ -842,6 +852,12 @@ async function handleUnsatisfied() {
             if (targetResult) _submitRefundReport(targetResult, effectiveRefundAmount);
 
             state.gemsBalance = response.newBalance ?? response.gems_remaining ?? (state.gemsBalance + (window.GEM_COST_STANDARD || 10));
+
+            // Reset tried-state cho combo này để user có thể thử lại từ đầu
+            if (targetResult && typeof window.unmarkClothingAsTried === 'function') {
+                window.unmarkClothingAsTried(targetResult);
+            }
+
             updateUI();
             showToast(t('refund_success', window.state?.locale), 'success');
 

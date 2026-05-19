@@ -24,6 +24,9 @@ let wardrobeState = {
 
 let currentWardrobeContext = null;
 let isWardrobeHeaderCollapsed = false;
+const QUICK_CAROUSEL_BATCH_SIZE = 20;
+const QUICK_CAROUSEL_LOAD_MORE_THRESHOLD_PX = 96;
+const QUICK_CAROUSEL_DRAG_THRESHOLD_PX = 4;
 
 // Track visibility state before opening wardrobe
 let wasInlineResultVisible_w = false;
@@ -151,6 +154,77 @@ function hasWardrobeItemBeenTried(item) {
     // Wardrobe badges/filters represent whether an item has ever been tried,
     // not only whether it matches the currently selected model.
     return window.hasItemBeenTried(item, { modelImage: null });
+}
+
+function getQuickCarouselRenderLimit(carouselContainer, totalItems) {
+    const storedLimit = Number(carouselContainer?.dataset?.renderLimit || 0);
+    if (!Number.isFinite(storedLimit) || storedLimit < QUICK_CAROUSEL_BATCH_SIZE) {
+        return Math.min(QUICK_CAROUSEL_BATCH_SIZE, totalItems);
+    }
+
+    return Math.min(Math.max(storedLimit, QUICK_CAROUSEL_BATCH_SIZE), totalItems);
+}
+
+function buildQuickCarouselSelectionItem(item) {
+    return {
+        id: item.id || `item-${Date.now()}`,
+        imageUrl: item.imageUrl,
+        originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
+        _originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
+        name: item.name,
+        category: item.category || 'top',
+        sourceUrl: item.sourceUrl,
+        subCategory: item.subCategory || item.sub_category || undefined,
+        sub_category: item.subCategory || item.sub_category || undefined,
+    };
+}
+
+function fallbackSelectQuickCarouselItem(item) {
+    const selectionItem = buildQuickCarouselSelectionItem(item);
+    state.clothingImage = selectionItem.imageUrl;
+    state.clothingSourceUrl = selectionItem.sourceUrl || null;
+    state.selectedItems = [selectionItem];
+    updateUI();
+}
+
+function bindQuickCarouselHorizontalDrag(carouselContainer) {
+    if (!carouselContainer || carouselContainer.dataset.dragBound === 'true') return;
+
+    carouselContainer.dataset.dragBound = 'true';
+    let isDragging = false;
+    let startX = 0;
+    let startScrollLeft = 0;
+
+    carouselContainer.addEventListener('mousedown', (event) => {
+        if (event.button !== 0) return;
+        if (event.target?.closest?.('button, a, input, textarea, select')) return;
+
+        isDragging = true;
+        startX = event.clientX;
+        startScrollLeft = carouselContainer.scrollLeft;
+        carouselContainer.dataset.quickDragMoved = 'false';
+        carouselContainer.classList.add('is-dragging');
+    });
+
+    carouselContainer.addEventListener('mousemove', (event) => {
+        if (!isDragging) return;
+
+        const deltaX = event.clientX - startX;
+        if (Math.abs(deltaX) >= QUICK_CAROUSEL_DRAG_THRESHOLD_PX) {
+            carouselContainer.dataset.quickDragMoved = 'true';
+            event.preventDefault();
+        }
+
+        carouselContainer.scrollLeft = startScrollLeft - deltaX;
+    });
+
+    const stopDragging = () => {
+        isDragging = false;
+        carouselContainer.classList.remove('is-dragging');
+    };
+
+    document.addEventListener('mouseup', stopDragging);
+    carouselContainer.addEventListener('mouseleave', stopDragging);
 }
 
 function initWardrobe() {
@@ -440,7 +514,7 @@ function closeWardrobe() {
  * Render Quick Wardrobe Carousel below the inline result
  * Hiển thị TẤT CẢ items từ state.recentClothing (cả wardrobe DB lẫn local)
  */
-function renderQuickWardrobeCarousel() {
+function renderQuickWardrobeCarousel(options = {}) {
     const carouselContainer = document.getElementById('quick-wardrobe-carousel');
     if (!carouselContainer) return;
 
@@ -453,16 +527,16 @@ function renderQuickWardrobeCarousel() {
         return !isHidden;
     });
 
-    // STEP 2: Show up to 20 most recent items
-    const displayItems = visibleItems.slice(0, 20);
+    // STEP 2: Render the first batch, then load more as the user scrolls horizontally.
 
     // Resolve parent — prefer the new standalone section id, fallback to closest()
     const standaloneSection = document.getElementById('quick-wardrobe-section');
     const parentContainer = standaloneSection || carouselContainer.closest('.quick-wardrobe-carousel-container');
 
-    if (displayItems.length === 0) {
+    if (visibleItems.length === 0) {
         // Hide the section entirely when empty — no empty-state noise
         if (parentContainer) parentContainer.classList.add('hidden');
+        delete carouselContainer.dataset.renderLimit;
         carouselContainer.innerHTML = '';
         return;
     }
@@ -470,8 +544,13 @@ function renderQuickWardrobeCarousel() {
     // Unhide section when there are items to show
     if (parentContainer) parentContainer.classList.remove('hidden');
 
+    const renderLimit = getQuickCarouselRenderLimit(carouselContainer, visibleItems.length);
+    carouselContainer.dataset.renderLimit = String(renderLimit);
+    const renderedItems = visibleItems.slice(0, renderLimit);
+    bindQuickCarouselHorizontalDrag(carouselContainer);
+
     // STEP 3: Render each item with delete button + optional save button
-    carouselContainer.innerHTML = displayItems.map(item => {
+    carouselContainer.innerHTML = renderedItems.map(item => {
         const isSelected = state.selectedItems.some(i => i.imageUrl === item.imageUrl);
         const itemKey = item.id || item.imageUrl;
         const isSaved = item.saved === true;
@@ -488,6 +567,21 @@ function renderQuickWardrobeCarousel() {
             </div>
         `;
     }).join('');
+
+    if (Number.isFinite(options.preserveScrollLeft)) {
+        carouselContainer.scrollLeft = options.preserveScrollLeft;
+    }
+
+    carouselContainer.onscroll = () => {
+        const remainingScroll = carouselContainer.scrollWidth - carouselContainer.clientWidth - carouselContainer.scrollLeft;
+        if (remainingScroll > QUICK_CAROUSEL_LOAD_MORE_THRESHOLD_PX) return;
+
+        const currentLimit = Number(carouselContainer.dataset.renderLimit || QUICK_CAROUSEL_BATCH_SIZE);
+        if (currentLimit >= visibleItems.length) return;
+
+        carouselContainer.dataset.renderLimit = String(Math.min(visibleItems.length, currentLimit + QUICK_CAROUSEL_BATCH_SIZE));
+        renderQuickWardrobeCarousel({ preserveScrollLeft: carouselContainer.scrollLeft });
+    };
 
     // STEP 3.5: Attach image error handlers — fall back to cached image or hide broken items
     carouselContainer.querySelectorAll('.quick-carousel-item img').forEach(img => {
@@ -590,28 +684,25 @@ function renderQuickWardrobeCarousel() {
             historyBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 if (typeof window.openClothingItemHistoryDetail === 'function') {
-                    await window.openClothingItemHistoryDetail(displayItems[idx]);
+                    await window.openClothingItemHistoryDetail(renderedItems[idx]);
                 }
             });
         }
 
         // Click item — select for try-on
         itemEl.addEventListener('click', () => {
-            const item = displayItems[idx];
-            state.clothingImage = item.imageUrl;
-            state.clothingSourceUrl = item.sourceUrl || null;
-            state.selectedItems = [{
-                id: item.id || `item-${Date.now()}`,
-                imageUrl: item.imageUrl,
-                originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
-                _originalUrl: item.originalUrl || item.original_image_url || item.imageUrl,
-                name: item.name,
-                category: item.category || 'top',
-                sourceUrl: item.sourceUrl,
-                subCategory: item.subCategory || item.sub_category || undefined,
-                sub_category: item.subCategory || item.sub_category || undefined,
-            }];
-            updateUI();
+            if (carouselContainer.dataset.quickDragMoved === 'true') {
+                carouselContainer.dataset.quickDragMoved = 'false';
+                return;
+            }
+
+            const item = renderedItems[idx];
+            const selectionItem = buildQuickCarouselSelectionItem(item);
+            if (typeof window.toggleClothingSelection === 'function') {
+                window.toggleClothingSelection(selectionItem);
+            } else {
+                fallbackSelectQuickCarouselItem(item);
+            }
 
             // Highlight selected
             carouselContainer.querySelectorAll('.quick-carousel-item').forEach(el => {

@@ -21,7 +21,7 @@ function listenForMessages() {
                 }
                 break;
             case 'IMAGE_SELECTED': {
-                _handleCaptureMessage(message, { saveToHistory: false, trackRecentCapture: true });
+                _handleCaptureMessage(message, { saveToHistory: true, trackRecentCapture: true });
                 break;
             }
             case 'AUTH_STATE_CHANGED':
@@ -255,10 +255,10 @@ async function handleIncomingCapturedClothingImage(options = {}) {
         state._lastCapturedAt = Date.now();
     }
 
-    // STEP: Determine category — LUÔN hỏi user qua picker để tránh phân loại sai.
-    // detectedCategory (từ inferCategoryFromUrl) chỉ dùng làm giá trị DEFAULT pre-select
-    // trong picker — user vẫn có thể chọn lại nếu AI đoán sai (vd: túi bị đoán thành giày).
-    // Chỉ bỏ qua picker khi showQuickCategoryPicker không available (legacy fallback).
+    // STEP: Determine category.
+    // Nếu inferCategoryFromUrl đã nhận diện được (không phải 'unknown') → skip picker,
+    // áp dụng thẳng để không gián đoạn flow.
+    // Chỉ mở picker khi không có tín hiệu nào (unknown/null) để user phân loại thủ công.
     let category = null;
     let isOwned = undefined; // undefined = let backend decide based on storage_type
 
@@ -267,19 +267,20 @@ async function handleIncomingCapturedClothingImage(options = {}) {
         ? detectedCategory
         : null;
 
-    if (typeof window.showQuickCategoryPicker === 'function') {
-        // Always show picker — suggestedCategory pre-selects the chip but user can override
+    if (suggestedCategory) {
+        // AI đã detect được → dùng thẳng, không interrupt user
+        category = suggestedCategory;
+        isOwned = false; // default: chưa có (wishlisting flow)
+        console.log('[Fitly][DEBUG-SIDEBAR] Auto-applied detected category:', category);
+    } else if (typeof window.showQuickCategoryPicker === 'function') {
+        // Không detect được → mở picker để user chọn thủ công
         const pickerOptions = {
             hideOwnership: !state.authenticated,
             confirmTextKey: 'wardrobe.btn_try',
             confirmTextFallback: 'Tiếp tục',
-            defaultCategory: suggestedCategory,  // pre-select AI suggestion
+            defaultCategory: null,
         };
-        if (suggestedCategory) {
-            console.log('[Fitly][DEBUG-SIDEBAR] Showing category picker with AI suggestion:', suggestedCategory);
-        } else {
-            console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
-        }
+        console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
         const pickerResult = await window.showQuickCategoryPicker(displayUrl, pickerOptions);
         if (!pickerResult) {
             // User cancelled picker → abort
@@ -287,7 +288,7 @@ async function handleIncomingCapturedClothingImage(options = {}) {
             return { success: false, skipped: 'category_cancelled' };
         }
         category = pickerResult.category;
-        isOwned = pickerResult.isOwned; // true, false or undefined
+        isOwned = pickerResult.isOwned;
         console.log('[Fitly][DEBUG-SIDEBAR] User confirmed category:', category, 'isOwned:', isOwned);
     } else {
         // Picker not available — silent fallback to detected or current filter

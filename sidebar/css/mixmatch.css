@@ -309,10 +309,36 @@
   border: 2px solid var(--color-primary);
   box-shadow: 0 4px 24px rgba(141, 110, 99, 0.18), var(--shadow-lg);
   /* Highlighted border + enhanced shadow to draw attention */
+  padding: 10px 12px 12px;
+}
+
+.inline-result-section .section-header {
+  margin-bottom: 8px;
+  min-height: 32px;
 }
 
 .inline-result-section .section-header h3 {
   color: var(--color-primary-dark);
+  font-size: 18px;
+  line-height: 1.15;
+  gap: 6px;
+}
+
+.inline-result-section .section-header h3 svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+
+.inline-result-section #close-inline-result-btn {
+  width: 32px;
+  height: 32px;
+  padding: 4px;
+  flex: 0 0 32px;
+}
+
+.inline-result-section #close-inline-result-btn .material-symbols-outlined {
+  font-size: 24px;
 }
 
 .inline-result-container {
@@ -325,14 +351,14 @@
   border: 1px solid rgba(255, 255, 255, 0.4);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), var(--shadow-sm);
   overflow: hidden;
-  margin-bottom: var(--space-4);
-  padding: var(--space-2);
-  min-height: 200px;
+  margin-bottom: 8px;
+  padding: 6px;
+  min-height: 300px;
 }
 
 .inline-result-image {
   max-width: 100%;
-  max-height: 520px;
+  max-height: 620px;
   object-fit: contain;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
@@ -518,8 +544,15 @@
 }
 
 @keyframes editPanelFade {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .edit-panel-items {
@@ -611,10 +644,11 @@
   /* Side-by-side split layout */
   display: flex;
   flex-direction: row;
-  /* Dynamic height based on content — no fixed height to avoid whitespace */
-  aspect-ratio: var(--compare-image-aspect-ratio, 3 / 4);
-  max-height: 520px;
-  min-height: 250px;
+  /* Dynamic height based on content — no fixed height to avoid whitespace.
+     Fallback 3 / 2 = two 3:4 portrait images side-by-side. */
+  aspect-ratio: var(--compare-image-aspect-ratio, 3 / 2);
+  max-height: 620px;
+  min-height: 360px;
   background: var(--color-background-secondary);
 }
 
@@ -876,6 +910,16 @@
   overflow-x: auto;
   gap: 8px;
   padding-bottom: 4px;
+  cursor: grab;
+  overscroll-behavior-inline: contain;
+  scroll-behavior: smooth;
+  user-select: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.small-carousel.is-dragging {
+  cursor: grabbing;
+  scroll-behavior: auto;
 }
 
 .small-carousel::-webkit-scrollbar {
@@ -941,7 +985,7 @@
   flex-wrap: wrap;
 }
 
-.visual-header-title > span:first-child {
+.visual-header-title>span:first-child {
   white-space: nowrap;
 }
 
@@ -1172,8 +1216,15 @@
 }
 
 @keyframes modalSlideUp {
-  from { opacity: 0; transform: translateY(20px) scale(0.95); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .cannot-select-modal .modal-header,
@@ -1199,8 +1250,8 @@
   margin: 0;
 }
 
-.cannot-select-modal .modal-content > p,
-.image-error-modal .modal-content > p {
+.cannot-select-modal .modal-content>p,
+.image-error-modal .modal-content>p {
   font-size: 13px;
   color: #8d6e63;
   line-height: 1.5;
@@ -1286,7 +1337,8 @@
 .add-to-wardrobe-btn {
   position: absolute;
   top: 6px;
-  right: 42px; /* Dịch sang trái để không đè lên nút Clear (28px + 8px gap) */
+  right: 42px;
+  /* Dịch sang trái để không đè lên nút Clear (28px + 8px gap) */
   width: 28px;
   height: 28px;
   border-radius: 50%;
@@ -1426,7 +1478,7 @@
 .selection-section {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   position: relative;
   min-width: 0;
   overflow: visible;
@@ -1455,28 +1507,26 @@
 
 .selection-title-group {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
 }
 
 .selection-icon {
-  font-size: 24px;
+  font-size: 20px;
   color: var(--color-primary-dark);
-  /* Icon color */
-  margin-top: 2px;
   transform: rotate(-15deg);
 }
 
 .selection-text h3 {
   font-family: var(--font-family-body);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   color: #3e2723;
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 .selection-text p {
-  font-size: 12px;
+  font-size: 11px;
   color: #9e9e9e;
   font-weight: 500;
 }
@@ -1537,7 +1587,8 @@
 /* ── Conflicted slot (mutual exclusion: Dress ↔ Top/Bottom) ── */
 .outfit-slot.slot-conflicted {
   opacity: 0.35;
-  pointer-events: auto; /* Keep pointer so tooltip works */
+  pointer-events: auto;
+  /* Keep pointer so tooltip works */
   transform: scale(0.92);
 }
 
@@ -1579,11 +1630,11 @@
   pointer-events: none;
   transform: scale(0.5);
   transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              min-width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.25s ease,
-              transform 0.3s ease,
-              padding 0.3s ease,
-              margin 0.3s ease;
+    min-width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.25s ease,
+    transform 0.3s ease,
+    padding 0.3s ease,
+    margin 0.3s ease;
 }
 
 /* ── Hero Category Badge ── */
@@ -1643,6 +1694,7 @@
     opacity: 0;
     transform: scale(0.7) translateY(-4px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -1867,22 +1919,8 @@
   width: 100%;
 }
 
-.outfit-slot-btn.has-item ~ .slot-label {
+.outfit-slot-btn.has-item~.slot-label {
   color: #2f80ff;
-}
-
-/* Slot counter */
-.outfit-slot-counter {
-  text-align: center;
-  font-size: 15px;
-  font-weight: 700;
-  color: #2f80ff;
-  margin-top: 4px;
-}
-
-.outfit-slot-counter #outfit-slot-count {
-  color: #2f80ff;
-  font-weight: 800;
 }
 
 /* ===========================================
@@ -1901,8 +1939,15 @@
 }
 
 @keyframes chipsRowSlideIn {
-  from { opacity: 0; transform: translateY(-6px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .accessory-chip {
@@ -1925,8 +1970,15 @@
 }
 
 @keyframes chipPopIn {
-  from { opacity: 0; transform: scale(0.85); }
-  to   { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .accessory-chip:hover {
@@ -2014,14 +2066,15 @@
 .slot-dropdown-panel {
   background: white;
   border-radius: 16px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.12), 0 2px 6px rgba(0,0,0,0.04);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   animation: dropdownSlideIn 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
   position: absolute;
-  bottom: 115px; /* Adjust according to slot items distance */
+  bottom: 115px;
+  /* Adjust according to slot items distance */
   left: 10px;
   width: calc(100% - 20px);
   z-index: 100;
@@ -2037,7 +2090,7 @@
   border-width: 8px 8px 0;
   border-style: solid;
   border-color: white transparent transparent transparent;
-  filter: drop-shadow(0 2px 2px rgba(0,0,0,0.05));
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.05));
   z-index: -1;
 }
 
@@ -2089,8 +2142,7 @@
   transform: translateY(-1px);
 }
 
-.slot-dropdown-ai-hairstyle-btn,
-.slot-dropdown-ai-hairstyle-empty-btn {
+.slot-dropdown-ai-hairstyle-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -2100,32 +2152,20 @@
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s;
-}
-
-.slot-dropdown-ai-hairstyle-btn {
   padding: 5px 10px;
   border-radius: 10px;
   font-size: 12px;
 }
 
-.slot-dropdown-ai-hairstyle-empty-btn {
-  padding: 8px 16px;
-  border-radius: 12px;
-  font-size: 13px;
-}
-
-.slot-dropdown-ai-hairstyle-btn.hidden,
-.slot-dropdown-ai-hairstyle-empty-btn.hidden {
+.slot-dropdown-ai-hairstyle-btn.hidden {
   display: none;
 }
 
-.slot-dropdown-ai-hairstyle-btn .material-symbols-outlined,
-.slot-dropdown-ai-hairstyle-empty-btn .material-symbols-outlined {
+.slot-dropdown-ai-hairstyle-btn .material-symbols-outlined {
   font-size: 16px;
 }
 
-.slot-dropdown-ai-hairstyle-btn:hover,
-.slot-dropdown-ai-hairstyle-empty-btn:hover {
+.slot-dropdown-ai-hairstyle-btn:hover {
   background: #fff1e8;
   border-color: rgba(141, 110, 99, 0.28);
   transform: translateY(-1px);
@@ -2274,6 +2314,7 @@
     opacity: 0;
     transform: scale(0.7);
   }
+
   to {
     opacity: 1;
     transform: scale(1);
@@ -2285,6 +2326,7 @@
     opacity: 1;
     transform: scale(1);
   }
+
   to {
     opacity: 0;
     transform: scale(0.7);
@@ -2296,6 +2338,7 @@
     opacity: 0;
     transform: translateY(-8px) scale(0.97);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -2496,7 +2539,7 @@
   gap: 12px;
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(141, 110, 99, 0.3),
-              inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition: all 0.3s var(--ease-premium);
   position: relative;
   overflow: hidden;
@@ -2519,7 +2562,7 @@
 .try-on-pill-btn:hover:not(:disabled) {
   transform: translateY(-3px);
   box-shadow: 0 14px 28px rgba(141, 110, 99, 0.35),
-              inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 
 .try-on-pill-btn:active:not(:disabled) {

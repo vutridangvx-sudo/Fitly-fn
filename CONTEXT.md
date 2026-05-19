@@ -1,0 +1,30 @@
+# Project Context — Fitly
+
+## Current Status
+
+Chrome extension cho virtual try-on thời trang. Extension hoạt động với MV3, sử dụng:
+- Sidebar UI cho wardrobe management, try-on results
+- Background service worker cho API calls, image processing
+- Content scripts cho image detection, hover buttons, region capture
+- Supabase backend (auth, storage, edge functions)
+- Multi-language support (9 locales: en, es, fr, id, ja, ko, th, vi, zh)
+
+## Recent Decisions
+
+- 2026-05-18: Cài đặt CPR (Compress, Preserve, Resume) cho Claude Code và adapt pattern cho Roo Code
+- 2026-05-18: Cài đặt Code Insights CLI để phân tích AI coding sessions
+
+## Next Steps
+
+- Tiếp tục phát triển features theo roadmap
+- Sử dụng `/compress` cuối mỗi session để lưu context
+- Sử dụng `/resume` đầu mỗi session để restore context
+- Chạy `code-insights` weekly để phân tích patterns
+
+## Known Issues
+
+- (Chưa có issues được ghi nhận trong session này)
+
+## Session History (last 5)
+
+- (Chưa có session logs — sẽ được tạo khi dùng `/compress`)

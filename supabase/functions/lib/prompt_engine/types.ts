@@ -25,7 +25,7 @@ export type NoiseElement =
 export type ClothingType =
     | 'top' | 'bottom' | 'dress' | 'jumpsuit' | 'outerwear'
     | 'shoes' | 'hat' | 'eyewear' | 'bag' | 'belt' | 'scarf'
-    | 'jewelry' | 'watch' | 'other'
+    | 'jewelry' | 'watch' | 'hairstyle' | 'other'
 
 /** Alias for VisionAnalyzer compatibility */
 export type ClothingCategory = ClothingType

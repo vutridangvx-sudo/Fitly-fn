@@ -226,30 +226,31 @@ export async function handleMessage(message, sender) {
                     } catch (_) {
                         return { success: false, error: 'Invalid URL format' };
                     }
-                    // SECURITY: Limit response size (10MB max)
+
+                    const proxied = await handleFetchImage({
+                        imageUrl: imgUrl,
+                        sourceUrl: message.sourceUrl || message.referrer || null,
+                    });
+
+                    if (!proxied?.success || !proxied.dataUrl) {
+                        return {
+                            success: false,
+                            error: proxied?.error || 'Image proxy failed',
+                        };
+                    }
+
                     const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
-                    const imgResponse = await fetch(imgUrl);
-                    if (!imgResponse.ok) {
-                        return { success: false, error: `HTTP ${imgResponse.status}` };
-                    }
-                    const contentLength = parseInt(imgResponse.headers.get('content-length') || '0', 10);
-                    if (contentLength > MAX_IMAGE_SIZE) {
+                    const base64Payload = proxied.dataUrl.split(',', 2)[1] || '';
+                    const approximateBytes = Math.floor((base64Payload.length * 3) / 4);
+                    if (approximateBytes > MAX_IMAGE_SIZE) {
                         return { success: false, error: 'Image too large (max 10MB)' };
                     }
-                    const blob = await imgResponse.blob();
-                    if (blob.size > MAX_IMAGE_SIZE) {
-                        return { success: false, error: 'Image too large (max 10MB)' };
-                    }
-                    const arrayBuffer = await blob.arrayBuffer();
-                    const bytes = new Uint8Array(arrayBuffer);
-                    let binary = '';
-                    const chunkSize = 8192;
-                    for (let i = 0; i < bytes.length; i += chunkSize) {
-                        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-                    }
-                    const mime = blob.type || 'image/jpeg';
-                    const base64 = `data:${mime};base64,${btoa(binary)}`;
-                    return { success: true, base64 };
+
+                    return {
+                        success: true,
+                        base64: proxied.dataUrl,
+                        dataUrl: proxied.dataUrl,
+                    };
                 } catch (fetchErr) {
                     console.warn('[SW] FETCH_IMAGE_FOR_CACHE failed:', fetchErr.message);
                     return { success: false, error: fetchErr.message };

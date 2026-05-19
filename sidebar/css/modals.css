@@ -525,6 +525,31 @@
   background: rgba(109, 76, 65, 0.08);
 }
 
+.upload-web-picker-shell.is-loading .placeholder-add-circle {
+  border-style: solid;
+  border-color: rgba(109, 76, 65, 0.32);
+}
+
+.upload-web-picker-shell.is-loading .placeholder-plus-icon {
+  animation: spinIcon 1s linear infinite;
+}
+
+.upload-web-picker-shell.has-error {
+  border-style: solid;
+  border-color: rgba(198, 40, 40, 0.45);
+  background: linear-gradient(135deg, rgba(255, 235, 238, 0.9), rgba(250, 249, 247, 0.95));
+}
+
+.upload-web-picker-selected-preview {
+  width: 100%;
+  height: 240px;
+  border-radius: 12px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid rgba(109, 76, 65, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
 .upload-web-picker-trigger {
   width: 100%;
   display: flex;
@@ -559,7 +584,7 @@
 /* Preview Area */
 .upload-preview-area {
   width: 100%;
-  height: 120px;
+  height: 180px;
   border-radius: 14px;
   overflow: hidden;
   background: linear-gradient(135deg, #f5f0ea, #ede8e2);

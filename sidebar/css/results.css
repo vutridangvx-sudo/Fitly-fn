@@ -12,13 +12,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 14px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 8px 10px;
   background: var(--color-background-secondary);
-  border-radius: var(--radius-xl);
+  border-radius: 18px;
   border: 1px solid var(--color-border);
-  margin-top: var(--space-3);
+  margin-top: 6px;
   animation: fadeSlideUp 0.3s ease;
 }
 
@@ -38,21 +38,24 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--color-foreground-secondary);
-  flex: 1 1 120px;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.25;
 }
 
 .satisfaction-actions {
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   justify-content: flex-end;
 }
 
 .satisfaction-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 12px;
+  gap: 3px;
+  padding: 5px 9px;
   border-radius: var(--radius-full);
   font-family: var(--font-family-body);
   font-size: 11px;
@@ -65,7 +68,18 @@
 }
 
 .satisfaction-btn .material-symbols-outlined {
-  font-size: 16px;
+  font-size: 15px;
+}
+
+@media (max-width: 360px) {
+  .satisfaction-bar {
+    flex-wrap: wrap;
+  }
+
+  .satisfaction-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 .satisfaction-btn.satisfied:hover {
@@ -670,5 +684,4 @@
   border-bottom: 1px dashed #ccc;
   padding-bottom: 4px;
 }
-
 

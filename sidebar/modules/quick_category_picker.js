@@ -35,6 +35,7 @@ const QUICK_PICKER_CATEGORIES = [
     { key: 'outerwear', emoji: '🧥', labelKey: 'upload_modal.categories.outerwear', fallback: 'Áo khoác' },
     { key: 'shoes', emoji: '👟', labelKey: 'upload_modal.categories.shoes', fallback: 'Giày' },
     { key: 'accessories', emoji: '👜', labelKey: 'upload_modal.categories.accessories', fallback: 'Phụ kiện' },
+    { key: 'hairstyle', emoji: '✂️', labelKey: 'hairstyle', fallback: 'Kiểu tóc / mũ' },
     { key: 'outfit', emoji: '🧍', labelKey: 'wardrobe_modal.outfit_category', fallback: 'Cả bộ (Outfit)', isOutfit: true },
 ];
 

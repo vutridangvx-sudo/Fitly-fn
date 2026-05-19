@@ -44,9 +44,24 @@ function buildScopeInstruction(scope, headwearMode = 'preserve_original') {
             return 'Change only the background behind the person. Keep body size in frame, floor contact, and perspective unchanged.';
         case 'hairstyle':
             if (headwearMode === 'remove_for_hairstyle') {
-                return 'Change only hairstyle; remove hair-covering headwear only as needed, while preserving face, body, pose, crop, clothing, and background.';
+                return [
+                    'HAIRSTYLE TRANSFER WITH FACE LOCK:',
+                    'Remove headwear and apply the new hairstyle.',
+                    'FACE LOCK (NON-NEGOTIABLE): Eyes (shape, iris color, spacing), eyebrows, nose, mouth, jawline, ears, skin tone/texture — ALL must remain PIXEL-IDENTICAL to input.',
+                    'HAIRLINE BINDING: Detect the person\'s natural hairline from visible forehead/temple areas. Grow the new hairstyle FROM that hairline — do not shift it up/down.',
+                    'Head pose (yaw, pitch, roll) must stay identical. Body, clothing, background unchanged.',
+                    'If any facial feature changes, the output is INVALID.',
+                ].join(' ');
             }
-            return 'Change only visible uncovered hair; keep hat, helmet, hood, headscarf, cap, glasses, and safety gear unchanged.';
+            return [
+                'HAIRSTYLE EDIT WITH HEADWEAR PRESERVATION:',
+                'Change ONLY the visible uncovered hair (sides, back, any strands showing).',
+                'ABSOLUTE FREEZE: hat, helmet, hood, headscarf, cap, glasses, safety gear — keep every pixel unchanged.',
+                'FACE LOCK: Eyes, eyebrows, nose, mouth, jawline, ears, skin — must remain IDENTICAL.',
+                'Do NOT attempt to reveal, reconstruct, or hallucinate hair hidden under headwear.',
+                'Do NOT change the headwear\'s position, angle, shadow, or fit.',
+                'Body, clothing, pose, background — all unchanged.',
+            ].join(' ');
         default:
             return 'Change only the specifically requested detail. Leave everything else untouched.';
     }
@@ -59,7 +74,7 @@ export function buildProtectedEditRequest(editRequest, editScope = 'auto', headw
         ? 'Keep same face, identity, hair, skin tone, pose, framing, camera angle, lighting, clothing, and hardhat/safety gear.'
         : scope === 'hairstyle'
             ? 'Keep the exact same person identity, face, skin tone, pose, framing, camera angle, lighting, clothing, and hardhat/safety gear.'
-        : 'Keep the exact same person identity, face, hair, skin tone, pose, framing, camera angle, lighting, and hardhat/safety gear.';
+            : 'Keep the exact same person identity, face, hair, skin tone, pose, framing, camera angle, lighting, and hardhat/safety gear.';
     const bodyLock = scope === 'scene'
         ? 'Keep same body proportions: head size, shoulders, torso, arms, and legs. Do not slim, stretch, enlarge, shorten, or reshape the person.'
         : 'Keep the same body geometry and proportions: same head size, shoulders, torso, arms, and legs. Do not slim, stretch, enlarge, shorten, or reshape the person.';

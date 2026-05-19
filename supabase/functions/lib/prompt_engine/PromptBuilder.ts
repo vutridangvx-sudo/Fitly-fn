@@ -66,7 +66,15 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         category: 'CORE_DIRECTIVE',
         priority: 95,
         content: `🔴 EYE-SPECIFIC PRESERVATION PROTOCOL — The eyes are the #1 indicator of identity change. Follow this exact process: (1) MEASURE from Image 1: inter-pupil distance, eye opening height (vertical aperture), inner/outer canthal angles, eyebrow-to-upper-eyelid gap. (2) The output eyes MUST have IDENTICAL: eye shape (round, almond, monolid, hooded — COPY EXACTLY), iris color and size ratio to sclera, pupil size and position, eyelid crease depth and visibility, under-eye texture (bags, creases, wrinkles — do NOT smooth or remove), eyebrow shape/thickness/arch and gap from eye. (3) DOUBLE-CHECK: Place a mental ruler across both eyes in the output — does the inter-pupil distance match Image 1? Does each eye have the same vertical opening? If NO → the face has been altered → REDO.`,
-        condition: (ctx: SceneContext) => ctx.isWearingHeadwear,
+        condition: (ctx: SceneContext, cats: ClothingCategory[]) =>
+            ctx.isWearingHeadwear || cats.includes('hairstyle'),
+    },
+    {
+        id: 'HAIRSTYLE_EYE_DRIFT_WARNING',
+        category: 'CORE_DIRECTIVE',
+        priority: 95,
+        content: `⚠️ HAIRSTYLE-EYE DRIFT BUG: When changing hairstyle, AI models systematically alter the eye region — making eyes larger/smaller, changing the upper eyelid fold, smoothing under-eye texture, or shifting the eyebrow position to "match" the new hairstyle. This is a KNOWN BUG. COUNTERMEASURE: The face region (eyebrows → chin) is a FROZEN ZONE that is pixel-locked to Image 1 regardless of what hairstyle is applied above it. Hair changes happen ABOVE the hairline and AROUND the ears — they do NOT reshape the face underneath. Skin tone on the forehead, temples, and around the ears must remain identical.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) => cats.includes('hairstyle'),
     },
     {
         id: 'HEADWEAR_EYE_COMPENSATION_WARNING',
@@ -76,11 +84,12 @@ const PROMPT_BLOCKS: PromptBlock[] = [
         condition: (ctx: SceneContext) => ctx.isWearingHeadwear,
     },
     {
-        id: 'CLOTHING_MODEL_HEADWEAR_WARNING',
+        id: 'MODEL_HEADWEAR_DISCARD_RULE',
         category: 'GARMENT_SPECIFIC',
         priority: 94,
-        content: `⚠️ CLOTHING IMAGE MODEL WEARS HEADWEAR: The model/person in the clothing image is wearing a hat, cap, or beanie. This is a HIGH-RISK scenario for face swapping. ABSOLUTE RULES: (1) Extract ONLY the clothing garments from the clothing image — do NOT transfer the model's hat/beanie unless the user specifically chose a hat item. (2) The clothing model's face is IRRELEVANT — completely discard it. (3) The output face MUST match Image 1 (the person's photo), not the clothing model. (4) VERIFY: After generating, check — does the output face match Image 1? If it matches the clothing model instead → you have FAILED → redo.`,
-        condition: (ctx: SceneContext) => ctx.clothingModelHasHeadwear,
+        content: `⚠️ CLOTHING IMAGE — HEADWEAR DISCARD (NON-NEGOTIABLE): The output MUST NOT contain any headwear copied from the clothing image's model — including hard hat, construction helmet, hi-vis cap, safety helmet, bike helmet, motorcycle helmet, hat, cap, beanie, bucket hat, hood, headband, headscarf, bandana, turban, or any head covering. Treat the clothing model's headwear as if it does not exist. Extract ONLY the garments on torso/legs/feet/hands. If the user (Image 1) was bare-headed originally, the output is bare-headed with the user's own hair visible. If the user originally wore their own hat, keep ONLY the user's original hat unchanged. The clothing model's face, hair, and head are COMPLETELY IRRELEVANT — discard them.`,
+        condition: (_: SceneContext, cats: ClothingCategory[]) =>
+            cats.includes('hat') || cats.includes('hairstyle'),
     },
 
     // ── NHÓM 1: Garment-Specific Rules (#1-#11) ───────────────────────

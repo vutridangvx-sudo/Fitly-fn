@@ -747,10 +747,10 @@
                             </button>
                             <span class="slot-label" data-i18n="wardrobe_tabs.accessories">Phụ kiện</span>
                         </div>
-                        <!-- Slot: Kiểu tóc (hairstyle) -->
+                        <!-- Slot: Kiểu tóc / mũ (hairstyle) -->
                         <div class="outfit-slot outfit-slot--hairstyle" data-slot-category="hairstyle">
                             <button type="button" class="outfit-slot-btn" data-slot-category="hairstyle"
-                                title="Kiểu tóc" data-i18n-title="hairstyle">
+                                title="Kiểu tóc / mũ" data-i18n-title="hairstyle">
                                 <div class="outfit-slot-empty">
                                     <svg class="fashion-icon slot-icon" viewBox="0 0 24 24" fill="none"
                                         stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
@@ -776,18 +776,13 @@
                                 data-i18n-title="deselect" data-i18n-aria-label="deselect">
                                 <span class="material-symbols-outlined">close</span>
                             </button>
-                            <span class="slot-label" data-i18n="hairstyle">Kiểu tóc</span>
+                            <span class="slot-label" data-i18n="hairstyle">Kiểu tóc / mũ</span>
                         </div>
                     </div>
 
                     <!-- Accessory Chips Row (dynamic, shown when accessories are selected) -->
                     <div id="accessory-chips-row" class="accessory-chips-row hidden">
                         <!-- JS injects chips here -->
-                    </div>
-
-                    <!-- Slot count indicator -->
-                    <div id="outfit-slot-counter" class="outfit-slot-counter">
-                        <span id="outfit-slot-count">0</span>/7
                     </div>
 
                     <!-- Slot Dropdown Panel (positioned absolutely, injected per-slot) -->
@@ -821,10 +816,6 @@
                             <button type="button" class="slot-dropdown-upload-empty-btn">
                                 <span class="material-symbols-outlined">upload</span>
                                 <span data-i18n="slot_dropdown_upload_now">Upload now</span>
-                            </button>
-                            <button type="button" class="slot-dropdown-ai-hairstyle-empty-btn hidden">
-                                <span class="material-symbols-outlined">auto_awesome</span>
-                                <span data-i18n="slot_dropdown_ai_hairstyle_empty">AI Generate hairstyle</span>
                             </button>
                         </div>
                     </div>
@@ -1041,8 +1032,8 @@
                             data-i18n="upload_modal.categories.shoes">Giày</span></button>
                     <button class="category-chip" data-category="accessories">👜 <span
                             data-i18n="upload_modal.categories.accessories">Phụ kiện</span></button>
-                    <button class="category-chip" data-category="hairstyle">✂️ <span data-i18n="hairstyle">Kiểu
-                            tóc</span></button>
+                    <button class="category-chip" data-category="hairstyle">✂️ <span data-i18n="hairstyle">Kiểu tóc /
+                            mũ</span></button>
                     <button class="category-chip category-chip--outfit" data-category="outfit">🧍 <span
                             data-i18n="wardrobe_modal.outfit_category">Outfit / Lookbook</span></button>
                 </div>
@@ -1174,8 +1165,8 @@
                             data-i18n="upload_modal.categories.shoes">Giày</span></button>
                     <button class="upload-category-chip" data-category="accessories">👜 <span
                             data-i18n="upload_modal.categories.accessories">Phụ kiện</span></button>
-                    <button class="upload-category-chip" data-category="hairstyle">✂️ <span data-i18n="hairstyle">Kiểu
-                            tóc</span></button>
+                    <button class="upload-category-chip" data-category="hairstyle">✂️ <span data-i18n="hairstyle">Kiểu tóc /
+                            mũ</span></button>
                     <button class="upload-category-chip upload-category-chip--outfit" data-category="outfit">🧍 <span
                             data-i18n="wardrobe_modal.outfit_category">Cả bộ (Outfit)</span></button>
                 </div>

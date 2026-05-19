@@ -18,7 +18,7 @@ describe('inline result compare image fit', () => {
   })
 
   it('drives compare frame aspect ratio from the original model image', () => {
-    expect(css).toContain('aspect-ratio: var(--compare-image-aspect-ratio, 3 / 4);')
+    expect(css).toContain('aspect-ratio: var(--compare-image-aspect-ratio, 3 / 2);')
     expect(resultActions).toContain('syncCompareFrameAspectRatio(modelImage)')
     expect(resultActions).toContain("slider.style.setProperty('--compare-image-aspect-ratio'")
   })

@@ -224,6 +224,30 @@ describe('message_routing', () => {
             const result = await handleMessage({ type: 'GET_PENDING_IMAGE' })
             expect(result.imageUrl).toBeNull()
         })
+
+        it('routes FETCH_IMAGE_FOR_CACHE through the robust image proxy', async () => {
+            const { handleFetchImage } = await import('../background/fetch_image_proxy_bypass_cors.js')
+            handleFetchImage.mockReturnValueOnce({
+                success: true,
+                dataUrl: 'data:image/webp;base64,proxied-image'
+            })
+
+            const result = await handleMessage({
+                type: 'FETCH_IMAGE_FOR_CACHE',
+                imageUrl: 'https://cdn.example.com/item.webp',
+                referrer: 'https://shop.example.com/product'
+            })
+
+            expect(handleFetchImage).toHaveBeenCalledWith({
+                imageUrl: 'https://cdn.example.com/item.webp',
+                sourceUrl: 'https://shop.example.com/product'
+            })
+            expect(result).toEqual({
+                success: true,
+                base64: 'data:image/webp;base64,proxied-image',
+                dataUrl: 'data:image/webp;base64,proxied-image'
+            })
+        })
     })
 
     // ── Unknown message ──

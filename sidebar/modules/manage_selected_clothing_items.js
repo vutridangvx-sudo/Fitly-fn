@@ -196,7 +196,7 @@ function _collectResultTrackedVariants(result) {
     if (_resultTrackedVariantsCache.has(result)) {
         return _resultTrackedVariantsCache.get(result);
     }
-    
+
     const variants = _collectTrackedUrlVariants(
         result?.clothingUrl,
         result?.clothing_image_url,
@@ -206,7 +206,7 @@ function _collectResultTrackedVariants(result) {
         result?.sourceUrl,
         result?.source_url,
     );
-    
+
     _resultTrackedVariantsCache.set(result, variants);
     return variants;
 }
@@ -223,8 +223,8 @@ let _cachedSavedOutfitRef = null;
 function _getTryOnResultCandidates() {
     if (!window.state || typeof window.state !== 'object') return [];
 
-    if (_cachedResultPool && 
-        _cachedStateResultsRef === window.state.results && 
+    if (_cachedResultPool &&
+        _cachedStateResultsRef === window.state.results &&
         _cachedSavedOutfitRef === window.state.savedOutfitTryOnResults) {
         return _cachedResultPool;
     }
@@ -303,7 +303,7 @@ function _normalizeTryOnContextRecord(record) {
 
 function _areTryOnContextRecordsEqual(left, right) {
     if (!left || !right) return false;
-    
+
     // Model match using overlap logic to handle resolved variants
     const leftModelVariants = _collectModelIdentityVariants(left.modelUrl);
     const rightModelVariants = _collectModelIdentityVariants(right.modelUrl);
@@ -312,7 +312,7 @@ function _areTryOnContextRecordsEqual(left, right) {
     } else if ((left.modelUrl || '') !== (right.modelUrl || '')) {
         return false;
     }
-    
+
     if (!Array.isArray(left.clothingUrls) || !Array.isArray(right.clothingUrls)) return false;
 
     // Resolve full clothing variants for both sides to handle variant expansion
@@ -320,12 +320,12 @@ function _areTryOnContextRecordsEqual(left, right) {
     left.clothingUrls.forEach(url => {
         _collectResolvedTrackedClothingCandidates(url).forEach(v => leftClothingVariants.add(v));
     });
-    
+
     const rightClothingVariants = new Set();
     right.clothingUrls.forEach(url => {
         _collectResolvedTrackedClothingCandidates(url).forEach(v => rightClothingVariants.add(v));
     });
-    
+
     if (leftClothingVariants.size === 0 || rightClothingVariants.size === 0) return false;
 
     if (!_trackedVariantSetsOverlap(leftClothingVariants, rightClothingVariants)) return false;
@@ -701,7 +701,33 @@ function markClothingAsTried(...rawTargets) {
 
     try {
         chrome.storage.local.set({ [TRYON_CONTEXTS_STORAGE_KEY]: triedTryOnContexts });
-    } catch (error) {}
+    } catch (error) { }
+}
+
+/**
+ * unmarkClothingAsTried — Xóa tried context khi user refund (không hài lòng).
+ * Cho phép user thử lại cùng combo mà không bị chặn bởi duplicate detection.
+ *
+ * @param {object} result - Result object chứa clothingUrl/modelUrl để match context
+ */
+function unmarkClothingAsTried(result) {
+    if (!result) return;
+
+    const recordFromResult = _buildTryOnContextRecordFromResult(result);
+    if (!recordFromResult) return;
+
+    const prevLength = triedTryOnContexts.length;
+    triedTryOnContexts = triedTryOnContexts.filter(
+        (record) => !_areTryOnContextRecordsEqual(record, recordFromResult)
+    );
+
+    if (triedTryOnContexts.length === prevLength) return; // nothing removed
+
+    _syncTriedStateGlobals();
+
+    try {
+        chrome.storage.local.set({ [TRYON_CONTEXTS_STORAGE_KEY]: triedTryOnContexts });
+    } catch (error) { /* non-critical */ }
 }
 
 async function toggleHideClothingItem(itemId, imageUrl) {
@@ -761,9 +787,19 @@ function toggleClothingSelection(item) {
         showToast(`${t('photo_deselected')}: ${getCategoryLabel(item.category)}`, 'info');
     } else {
         // SINGLE MODE: replace all items with the new one
+        // EXCEPTION: hairstyle and accessories are supplementary — they should coexist
+        // with the primary garment, not replace it (and vice versa).
+        const SUPPLEMENTARY_CATEGORIES = new Set(['hairstyle', 'accessories']);
+        const isSupplementary = SUPPLEMENTARY_CATEGORIES.has(item.category);
         if (!state.mixMatchMode) {
             if (state.selectedItems.length > 0) {
-                state.selectedItems = [];
+                if (isSupplementary) {
+                    // Adding a supplementary item: keep existing garments, only replace same-category
+                    // (handled by AUTO-REPLACE LOGIC below)
+                } else {
+                    // Adding a garment: keep supplementary items, replace other garments
+                    state.selectedItems = state.selectedItems.filter(i => SUPPLEMENTARY_CATEGORIES.has(i.category));
+                }
             }
         } else if (state.selectedItems.length >= MAX_SELECTED_ITEMS) {
             showToast(t('max_items_selected', { count: MAX_SELECTED_ITEMS }), 'warning');
@@ -1204,7 +1240,7 @@ async function saveClothingToWardrobe(imageUrl) {
             if (window.updateUI) updateUI();
             const translatedDuplicate = typeof t === 'function' ? t('wardrobe_duplicate') : null;
             const duplicateMessage = (!translatedDuplicate || translatedDuplicate === 'wardrobe_duplicate')
-                ? (typeof t === 'function' ? t('wardrobe_duplicate', {default: 'Ảnh này đã có trong tủ đồ rồi'}) : 'Ảnh này đã có trong tủ đồ rồi')
+                ? (typeof t === 'function' ? t('wardrobe_duplicate', { default: 'Ảnh này đã có trong tủ đồ rồi' }) : 'Ảnh này đã có trong tủ đồ rồi')
                 : translatedDuplicate;
             showToast(response.duplicate ? duplicateMessage : t('saved_to_collection'), response.duplicate ? 'info' : 'success');
         } else {
@@ -1835,3 +1871,4 @@ window.hasSuccessfulTryOnResultForItem = hasSuccessfulTryOnResultForItem;
 window.isTrackedItemVisibleInHistory = isTrackedItemVisibleInHistory;
 window.getDuplicateTryOnSelectionInfo = getDuplicateTryOnSelectionInfo;
 window.shouldWarnBeforeRetryTryOn = shouldWarnBeforeRetryTryOn;
+window.unmarkClothingAsTried = unmarkClothingAsTried;
