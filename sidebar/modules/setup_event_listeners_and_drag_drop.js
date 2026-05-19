@@ -86,12 +86,11 @@ function setupEventListeners() {
     // Skip login (đã ẩn, giữ handler phòng khi cần bật lại)
     // document.getElementById('skip-login-btn') handler removed (guest mode disabled)
 
-    // STEP: Logo click → navigate to Web App (Trang chủ thử đồ)
+    // STEP: Logo click → navigate to Home screen of the extension
     document.querySelector('.logo')?.addEventListener('click', () => {
-        const targetUrl = typeof WEB_APP_BASE_URL !== 'undefined' ? WEB_APP_BASE_URL : 'https://fitly.me';
-        chrome.tabs.create({ url: targetUrl });
-        window.close();
+        navigateToHome();
     });
+
 
     // STEP: Avatar/Profile button → navigate home if on overlay page, otherwise toggle menu
     elements.profileBtn?.addEventListener('click', (e) => {
