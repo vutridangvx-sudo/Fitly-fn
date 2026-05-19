@@ -303,9 +303,9 @@ async function handleIncomingCapturedClothingImage(options = {}) {
     }
 
     // STEP: Determine category.
-    // Nếu inferCategoryFromUrl đã nhận diện được (không phải 'unknown') → skip picker,
-    // áp dụng thẳng để không gián đoạn flow.
-    // Chỉ mở picker khi không có tín hiệu nào (unknown/null) để user phân loại thủ công.
+    // LUÔN hiện QuickCategoryPicker để user xác nhận loại item.
+    // Nếu inferCategoryFromUrl đã nhận diện được → dùng làm defaultCategory (pre-select)
+    // để user chỉ cần bấm "Tiếp tục" nếu đúng, hoặc đổi nếu sai.
     let category = null;
     let isOwned = undefined; // undefined = let backend decide based on storage_type
 
@@ -314,20 +314,19 @@ async function handleIncomingCapturedClothingImage(options = {}) {
         ? detectedCategory
         : null;
 
-    if (suggestedCategory) {
-        // AI đã detect được → dùng thẳng, không interrupt user
-        category = suggestedCategory;
-        isOwned = false; // default: chưa có (wishlisting flow)
-        console.log('[Fitly][DEBUG-SIDEBAR] Auto-applied detected category:', category);
-    } else if (typeof window.showQuickCategoryPicker === 'function') {
-        // Không detect được → mở picker để user chọn thủ công
+    if (typeof window.showQuickCategoryPicker === 'function') {
+        // Luôn mở picker — dùng suggestedCategory làm pre-select nếu có
         const pickerOptions = {
             hideOwnership: !state.authenticated,
             confirmTextKey: 'wardrobe.btn_try',
             confirmTextFallback: 'Tiếp tục',
-            defaultCategory: null,
+            defaultCategory: suggestedCategory || null,
         };
-        console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
+        if (suggestedCategory) {
+            console.log('[Fitly][DEBUG-SIDEBAR] Showing category picker with suggestion:', suggestedCategory);
+        } else {
+            console.log('[Fitly][DEBUG-SIDEBAR] No category detected — showing quick category picker');
+        }
         const pickerResult = await window.showQuickCategoryPicker(displayUrl, pickerOptions);
         if (!pickerResult) {
             // User cancelled picker → abort
