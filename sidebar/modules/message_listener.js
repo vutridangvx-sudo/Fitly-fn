@@ -158,7 +158,7 @@ function _handleCaptureMessage(message, { saveToHistory, trackRecentCapture }) {
             state._lastCapturedAt = Date.now();
         }
 
-        await handleIncomingCapturedClothingImage({
+        const result = await handleIncomingCapturedClothingImage({
             imageUrl: message.imageUrl,
             originalUrl,
             sourceUrl,
@@ -166,9 +166,56 @@ function _handleCaptureMessage(message, { saveToHistory, trackRecentCapture }) {
             trackRecentCapture,
             detectedCategory: message.detectedCategory || null,
         });
+
+        if (result?.success) {
+            await clearMatchingPendingClothingImage({
+                imageUrl: message.imageUrl,
+                originalUrl,
+                sourceUrl,
+            });
+        }
     })().catch((e) => {
         console.warn(`[Fitly] ${saveToHistory ? 'CAPTURE_IMAGE' : 'IMAGE_SELECTED'} handling failed:`, e?.message || e);
     });
+}
+
+async function clearMatchingPendingClothingImage({ imageUrl, originalUrl, sourceUrl }) {
+    if (!chrome.storage?.session?.get || !chrome.storage?.session?.remove) return;
+
+    try {
+        const pending = await chrome.storage.session.get([
+            'pending_clothing_image',
+            'pending_original_url',
+            'pending_source_url',
+        ]);
+        const pendingImage = pending.pending_clothing_image || null;
+        if (!pendingImage) return;
+
+        const pendingSourceUrl = pending.pending_source_url || null;
+        const pendingOriginalRaw = pending.pending_original_url || pendingImage;
+        const pendingOriginal = typeof window.normalizeImageUrlForSidebar === 'function'
+            ? window.normalizeImageUrlForSidebar(pendingOriginalRaw, pendingSourceUrl)
+            : pendingOriginalRaw;
+        const normalizedIncomingOriginal = typeof window.normalizeImageUrlForSidebar === 'function'
+            ? window.normalizeImageUrlForSidebar(originalUrl || imageUrl, sourceUrl || null)
+            : (originalUrl || imageUrl);
+
+        const matchesPendingCapture = pendingImage === imageUrl
+            || pendingImage === originalUrl
+            || pendingOriginal === normalizedIncomingOriginal
+            || pendingOriginal === imageUrl;
+
+        if (!matchesPendingCapture) return;
+
+        await chrome.storage.session.remove([
+            'pending_clothing_image',
+            'pending_source_url',
+            'pending_original_url',
+            'pending_detected_category',
+        ]);
+    } catch (error) {
+        console.warn('[Fitly] Failed to clear handled pending clothing image:', error?.message || error);
+    }
 }
 
 function _showCapturedDuplicateToast() {

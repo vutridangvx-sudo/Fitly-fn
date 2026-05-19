@@ -254,6 +254,45 @@ describe('handleIncomingCapturedClothingImage', () => {
         expect(window.state.selectedItems).toHaveLength(1);
     });
 
+    it('clears matching pending context-menu image after direct capture succeeds', async () => {
+        chrome.runtime.sendMessage.mockResolvedValue({ success: true });
+        chrome.storage.session.get.mockResolvedValue({
+            pending_clothing_image: 'https://cdn.example.com/outfit.jpg',
+            pending_original_url: 'https://cdn.example.com/outfit.jpg',
+            pending_source_url: 'https://shop.example.com/products/outfit',
+        });
+        window.resolveUsableImageForSidebar.mockResolvedValue({
+            ok: true,
+            displayUrl: 'data:image/jpeg;base64,proxied-outfit',
+            via: 'proxy',
+        });
+        window.showQuickCategoryPicker = vi.fn().mockResolvedValue({ category: 'outfit', isOwned: false });
+        global.showQuickCategoryPicker = window.showQuickCategoryPicker;
+        window.listenForMessages();
+
+        const handler = chrome.runtime.onMessage.addListener.mock.calls[0][0];
+        handler({
+            type: 'CAPTURE_IMAGE',
+            imageUrl: 'https://cdn.example.com/outfit.jpg',
+            originalUrl: 'https://cdn.example.com/outfit.jpg',
+            sourceUrl: 'https://shop.example.com/products/outfit',
+            detectedCategory: null,
+        });
+
+        await flushAsyncWork();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(window.toggleClothingSelection).toHaveBeenCalledWith(expect.objectContaining({
+            category: 'outfit',
+        }));
+        expect(chrome.storage.session.remove).toHaveBeenCalledWith([
+            'pending_clothing_image',
+            'pending_source_url',
+            'pending_original_url',
+            'pending_detected_category',
+        ]);
+    });
+
     it('opens the wardrobe modal from direct message payload when the sidebar is already open', async () => {
         window.state.authenticated = true;
         window.listenForMessages();

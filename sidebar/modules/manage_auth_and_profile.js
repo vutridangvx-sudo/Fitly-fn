@@ -154,10 +154,24 @@ async function checkAuthState(silentMode = false) {
                 if (typeof window.loadResults === 'function') {
                     reloadTasks.push(window.loadResults().catch(() => { }));
                 }
+                // FIX: Restore selectedItems from storage after login.
+                // When user selects a category (e.g. "outfit") in the picker before login,
+                // toggleClothingSelection saves it to chrome.storage.local. But checkAuthState
+                // NOT-authenticated may have cleared state.selectedItems in memory during the
+                // init race. Re-loading from storage ensures the user's pre-login selection
+                // (with correct category) is preserved after login completes.
+                if (typeof window.loadSelectedItems === 'function') {
+                    reloadTasks.push(window.loadSelectedItems().catch(() => { }));
+                }
                 // Fire all data loads in parallel
                 Promise.all(reloadTasks).then(() => {
                     if (typeof window.initMixMatchToggle === 'function') window.initMixMatchToggle();
                     if (typeof window.renderCreatedOutfitsList === 'function') window.renderCreatedOutfitsList();
+                    // FIX: Also check for pending clothing image that might have been
+                    // captured via context menu before login but not yet processed.
+                    if (typeof window.checkPendingClothingImage === 'function') {
+                        window.checkPendingClothingImage().catch(() => { });
+                    }
                     console.log('[SIDEBAR-AUTH] Cloud data reload complete');
                 });
             }
