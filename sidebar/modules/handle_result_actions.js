@@ -185,7 +185,15 @@ function addResult(imageUrl, clothingUrl, modelUrl, sourceUrl = null, tryonHisto
         completedAt: historyMeta.completedAt || new Date().toISOString(),
         // SECURITY: Record balance BEFORE this try-on's gem deduction
         // Used to cap refund — prevents refund from pushing balance above pre-tryon level
-        gemsBeforeTryon: (state.gemsBalance || 0) + (window.GEM_COST_STANDARD || 5)
+        gemsBeforeTryon: (state.gemsBalance || 0) + (window.GEM_COST_STANDARD || 5),
+        clothingItems: (state.selectedItems || []).map(i => ({
+            imageUrl: i.imageUrl,
+            category: i.category,
+            name: i.name,
+            sourceUrl: i.sourceUrl || null,
+            originalUrl: i.originalUrl || null,
+            _originalUrl: i._originalUrl || null,
+        }))
     };
 
     state.results.unshift(result);
@@ -478,12 +486,24 @@ async function handleResultRegenerate() {
     // STEP 2: Đảm bảo selectedItems có data — processTryOn yêu cầu selectedItems.length > 0
     if (state.selectedItems.length === 0 && (state.clothingImage || currentResult?.clothingUrl)) {
         const clothingUrl = state.clothingImage || currentResult.clothingUrl;
-        state.selectedItems = [{
-            id: `regenerate_${Date.now()}`,
-            imageUrl: clothingUrl,
-            category: 'top',
-            name: 'Regenerated'
-        }];
+        if (currentResult?.clothingItems && Array.isArray(currentResult.clothingItems) && currentResult.clothingItems.length > 0) {
+            state.selectedItems = currentResult.clothingItems.map(i => ({
+                id: `regenerate_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+                imageUrl: i.imageUrl,
+                category: i.category || 'top',
+                name: i.name || 'Regenerated',
+                sourceUrl: i.sourceUrl || null,
+                originalUrl: i.originalUrl || null,
+                _originalUrl: i._originalUrl || null,
+            }));
+        } else {
+            state.selectedItems = [{
+                id: `regenerate_${Date.now()}`,
+                imageUrl: clothingUrl,
+                category: 'top',
+                name: 'Regenerated'
+            }];
+        }
         state.clothingImage = clothingUrl;
     }
 
@@ -555,20 +575,6 @@ async function handlePresetEdit(presetText, editScope = 'auto') {
 
     if (!presetText || !presetText.trim()) return;
     if (!resultImage?.src) { showToast(t('no_image_to_edit', window.state?.locale), 'error'); return; }
-
-    let headwearMode = 'preserve_original';
-    if (editScope === 'hairstyle') {
-        if (typeof window.askAutoHairstyleHeadwearMode === 'function') {
-            const selectedMode = await window.askAutoHairstyleHeadwearMode();
-            if (!selectedMode) {
-                if (typeof showToast === 'function') {
-                    showToast(typeof t === 'function' ? t('hairstyle_cancelled', { default: 'Đã huỷ chọn kiểu tóc' }) : 'Đã huỷ chọn kiểu tóc', 'info');
-                }
-                return;
-            }
-            headwearMode = selectedMode;
-        }
-    }
 
     // Kiểm tra gems
     if (state.gemsBalance < (window.GEM_COST_EDIT || 8)) {

@@ -19,16 +19,15 @@ import { buildProtectedEditRequest, resolveEditScope } from './edit_request_buil
  * Input:  token (JWT string), imageUrl, editRequest
  * Output: Response object từ Edge Function
  */
-async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null, editScope = 'auto', headwearMode = 'preserve_original') {
+async function callEditEdge(token, imageUrl, editRequest, referenceImageUrl = null, editScope = 'auto') {
     const resolvedScope = resolveEditScope(editRequest, editScope);
-    const resolvedHeadwearMode = headwearMode === 'remove_for_hairstyle' ? 'remove_for_hairstyle' : 'preserve_original';
     const payload = {
         model_image: imageUrl,
         edit_mode: true,
-        edit_prompt: buildProtectedEditRequest(editRequest, resolvedScope, resolvedHeadwearMode),
+        edit_prompt: buildProtectedEditRequest(editRequest, resolvedScope),
         edit_request_raw: editRequest.trim(),
         edit_scope: resolvedScope,
-        edit_headwear_mode: resolvedHeadwearMode,
+        edit_headwear_mode: 'preserve_original',
     };
     // Send original model photo as reference for face identity preservation
     if (referenceImageUrl) {

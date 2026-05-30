@@ -153,6 +153,10 @@ async function init() {
 async function bootstrapSidebar() {
     initProfileMenuEvents();
     await loadLanguagePreference();
+    // Init provider settings panel — must run before init() so UI is ready
+    if (window.initProviderSettings) {
+        initProviderSettings().catch(e => console.warn('[Fitly] initProviderSettings failed:', e));
+    }
     await init();
 }
 

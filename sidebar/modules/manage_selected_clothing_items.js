@@ -203,8 +203,6 @@ function _collectResultTrackedVariants(result) {
         result?.clothingUrls,
         result?.clothing_urls,
         result?.clothing_image_urls,
-        result?.sourceUrl,
-        result?.source_url,
     );
 
     _resultTrackedVariantsCache.set(result, variants);
@@ -787,9 +785,9 @@ function toggleClothingSelection(item) {
         showToast(`${t('photo_deselected')}: ${getCategoryLabel(item.category)}`, 'info');
     } else {
         // SINGLE MODE: replace all items with the new one
-        // EXCEPTION: hairstyle and accessories are supplementary — they should coexist
+        // EXCEPTION: accessories are supplementary — they should coexist
         // with the primary garment, not replace it (and vice versa).
-        const SUPPLEMENTARY_CATEGORIES = new Set(['hairstyle', 'accessories']);
+        const SUPPLEMENTARY_CATEGORIES = new Set(['accessories']);
         const isSupplementary = SUPPLEMENTARY_CATEGORIES.has(item.category);
         if (!state.mixMatchMode) {
             if (state.selectedItems.length > 0) {
@@ -814,7 +812,7 @@ function toggleClothingSelection(item) {
 
         // AUTO-REPLACE LOGIC
         // 1. Same category (for all single category slots) -> remove the old one automatically
-        const singleCategories = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'hairstyle'];
+        const singleCategories = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'outfit'];
         if (singleCategories.includes(item.category)) {
             const removed = state.selectedItems.filter(i => i.category === item.category && i.id !== item.id);
             state.selectedItems = state.selectedItems.filter(i => i.category !== item.category);
@@ -823,18 +821,29 @@ function toggleClothingSelection(item) {
             }
         }
 
-        // 2. Mutual exclusion between Dress and Top/Bottom
-        if (item.category === 'dress') {
-            const removed = state.selectedItems.filter(i => i.category === 'top' || i.category === 'bottom');
-            state.selectedItems = state.selectedItems.filter(i => i.category !== 'top' && i.category !== 'bottom');
+        // 2. Mutual exclusion between Dress / Outfit and Top/Bottom / other garments
+        if (item.category === 'outfit') {
+            const removed = state.selectedItems.filter(i => ['top', 'bottom', 'dress', 'outerwear', 'shoes'].includes(i.category));
+            state.selectedItems = state.selectedItems.filter(i => !['top', 'bottom', 'dress', 'outerwear', 'shoes'].includes(i.category));
+            if (removed.length > 0) {
+                showToast(t('replaced_conflict_with_outfit', { default: 'Đã bỏ các trang phục cũ để chọn cả bộ (outfit)' }), 'info');
+            }
+        } else if (item.category === 'dress') {
+            const removed = state.selectedItems.filter(i => ['top', 'bottom', 'outfit'].includes(i.category));
+            state.selectedItems = state.selectedItems.filter(i => !['top', 'bottom', 'outfit'].includes(i.category));
             if (removed.length > 0) {
                 showToast(t('replaced_conflict_with_dress', { default: 'Đã bỏ Áo/Quần để mặc Váy' }), 'info');
             }
-        } else if (item.category === 'top' || item.category === 'bottom') {
-            const removed = state.selectedItems.filter(i => i.category === 'dress');
-            state.selectedItems = state.selectedItems.filter(i => i.category !== 'dress');
-            if (removed.length > 0) {
+        } else if (['top', 'bottom', 'outerwear', 'shoes'].includes(item.category)) {
+            const hasDress = state.selectedItems.some(i => i.category === 'dress');
+            const hasOutfit = state.selectedItems.some(i => i.category === 'outfit');
+            if (hasDress && (item.category === 'top' || item.category === 'bottom')) {
+                state.selectedItems = state.selectedItems.filter(i => i.category !== 'dress');
                 showToast(t('replaced_dress_with_piece', { default: 'Đã bỏ Váy để mặc Áo/Quần' }), 'info');
+            }
+            if (hasOutfit) {
+                state.selectedItems = state.selectedItems.filter(i => i.category !== 'outfit');
+                showToast(t('replaced_outfit_with_piece', { default: 'Đã bỏ cả bộ để chọn trang phục lẻ' }), 'info');
             }
         }
 
@@ -843,7 +852,7 @@ function toggleClothingSelection(item) {
     }
 
     // Sort selected items: Base layer (dress/top) -> Bottoms -> Outerwear -> Shoes -> Accessories
-    const orderMap = { 'dress': 1, 'top': 2, 'bottom': 3, 'outerwear': 4, 'shoes': 5, 'accessories': 6, 'hairstyle': 7 };
+    const orderMap = { 'dress': 1, 'top': 2, 'bottom': 3, 'outerwear': 4, 'shoes': 5, 'accessories': 6 };
     state.selectedItems.sort((a, b) => (orderMap[a.category] || 9) - (orderMap[b.category] || 9));
 
     // STEP 1: Determine main display image — always prioritize dress/top as the "hero" image
@@ -878,7 +887,7 @@ function toggleClothingSelection(item) {
     saveSelectedItems();
 
     // Tier 1: Quick image quality check (async, non-blocking)
-    if (window.quickValidateClothingImage && existingIndex === -1 && item.hairstyle_mode !== 'auto' && item.hairstyleMode !== 'auto') {
+    if (window.quickValidateClothingImage && existingIndex === -1) {
         quickValidateClothingImage(item.imageUrl).catch(() => { });
     }
 
@@ -893,6 +902,60 @@ async function saveSelectedItems() {
     }
 }
 
+function validateAndCleanSelectedItems(items) {
+    if (!Array.isArray(items)) return [];
+    
+    // Schema validation: ensure items have necessary fields
+    let filtered = items.filter(i => i && typeof i === 'object' && i.imageUrl && i.category);
+    
+    // 1. Check outfit category
+    const outfits = filtered.filter(i => i.category === 'outfit');
+    if (outfits.length > 0) {
+        // Outfit mutually excludes top/bottom/dress/outerwear/shoes
+        const primaryOutfit = outfits[0];
+        // Only keep accessories + the primary outfit
+        filtered = filtered.filter(i => i.category === 'accessories' || i.id === primaryOutfit.id);
+    } else {
+        // 2. Check dress category
+        const dresses = filtered.filter(i => i.category === 'dress');
+        if (dresses.length > 0) {
+            // Dress mutually excludes top/bottom/outfit
+            const primaryDress = dresses[0];
+            // Only keep outerwear/shoes/accessories + the primary dress
+            filtered = filtered.filter(i => ['outerwear', 'shoes', 'accessories'].includes(i.category) || i.id === primaryDress.id);
+        } else {
+            // 3. Normal single garments logic if mixMatchMode is false
+            if (!state.mixMatchMode) {
+                const garments = filtered.filter(i => i.category !== 'accessories');
+                if (garments.length > 1) {
+                    // Keep only the first garment
+                    const primaryGarment = garments[0];
+                    filtered = filtered.filter(i => i.category === 'accessories' || i.id === primaryGarment.id);
+                }
+            }
+        }
+    }
+    
+    // 4. Ensure no duplicate categories for single-slot items
+    const uniqueMap = new Map();
+    const finalItems = [];
+    
+    for (const item of filtered) {
+        const singleCategories = ['top', 'bottom', 'dress', 'outerwear', 'shoes', 'outfit'];
+        if (singleCategories.includes(item.category)) {
+            if (!uniqueMap.has(item.category)) {
+                uniqueMap.set(item.category, item);
+                finalItems.push(item);
+            }
+        } else {
+            // accessories, etc. can coexist
+            finalItems.push(item);
+        }
+    }
+    
+    return finalItems;
+}
+
 async function loadSelectedItems() {
     const loadStartedAt = state._selectedItemsMutationVersion || 0;
     try {
@@ -902,13 +965,20 @@ async function loadSelectedItems() {
             return;
         }
         if (result.selectedItems && Array.isArray(result.selectedItems)) {
-            state.selectedItems = result.selectedItems;
+            state.selectedItems = validateAndCleanSelectedItems(result.selectedItems);
+            // Save cleaned state back to storage if changes were made
+            if (state.selectedItems.length !== result.selectedItems.length) {
+                saveSelectedItems().catch(() => {});
+            }
             if (state.selectedItems.length > 0) {
                 // Prioritize dress/top as main image, consistent with toggleClothingSelection
                 const primaryItem = state.selectedItems.find(i => ['dress', 'top'].includes(i.category));
                 const displayItem = primaryItem || state.selectedItems[0];
                 state.clothingImage = displayItem.imageUrl;
                 state.clothingSourceUrl = displayItem.sourceUrl;
+            } else {
+                state.clothingImage = null;
+                state.clothingSourceUrl = null;
             }
             updateUI();
         }
@@ -1030,10 +1100,13 @@ function renderClothingHistory() {
         return;
     }
 
-    // STEP 2: Filter out hidden items — they should not appear at all
+    // STEP 2: Filter out hidden items and non-clothing images
     const visibleClothing = filteredClothing.filter(item => {
         const itemKey = item.id || item.imageUrl;
-        return !hiddenClothingIds.has(itemKey);
+        if (hiddenClothingIds.has(itemKey)) return false;
+        // FIX: Filter out non-clothing images (icons, SVGs, tiny placeholders)
+        if (typeof window._isLikelyNonClothingImage === 'function' && window._isLikelyNonClothingImage(item)) return false;
+        return true;
     });
 
     if (visibleClothing.length === 0) {

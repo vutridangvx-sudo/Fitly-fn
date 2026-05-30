@@ -291,6 +291,64 @@ async function handleIncomingCapturedClothingImage(options = {}) {
     console.log('[Fitly][DEBUG-SIDEBAR] displayUrl result:', displayUrl?.substring?.(0, 80) || displayUrl);
     console.log('[Fitly][DEBUG-SIDEBAR] displayUrl is data?:', !!displayUrl?.startsWith?.('data:'));
 
+    // GUARD: Nếu ảnh không load được → hiện error modal NGAY, không show picker
+    // Tránh trường hợp picker hiện với ảnh trắng, user confirm → try-on chạy với ảnh lỗi
+    if (!prepared.ok) {
+        console.warn('[Fitly][DEBUG-SIDEBAR] Captured image is not renderable in sidebar:', prepared.reason, prepared.via);
+
+        const applyAnyway = () => {
+            toggleClothingSelection({
+                id: `capture-${Date.now()}`,
+                imageUrl: displayUrl,
+                name: getCategoryLabel(state.selectedCategory) || t('captured_item'),
+                category: state.selectedCategory || 'top',
+                sourceUrl,
+                originalUrl,
+                _originalUrl: originalUrl,
+            });
+            if (saveToHistory) {
+                persistCapturedClothingHistory(
+                    { imageUrl: displayUrl, originalUrl, sourceUrl, category: state.selectedCategory || 'top' },
+                    originalUrl?.startsWith?.('blob:') ? displayUrl : (originalUrl || displayUrl)
+                );
+            }
+            revealTryOnWorkspaceForCapturedItem();
+        };
+
+        if (typeof window.showImageErrorModal === 'function') {
+            window.showImageErrorModal(displayUrl || originalUrl || imageUrl, {
+                title: t('image_unstable_title', { default: 'This image is not loading reliably yet' }),
+                description: t('image_unstable_description', { default: 'Fitly found the element, but the sidebar could not load the real image. This site may block direct image URLs or swap images with zoom or slider interactions. Use region selection to capture exactly what you see.' }),
+                actions: [
+                    {
+                        action: 'region',
+                        label: `📷 ${t('capture_region_label', { default: 'Select area' })}`,
+                        className: 'primary',
+                        onClick: () => window.startRegionCaptureSelection?.(),
+                    },
+                    {
+                        action: 'use-anyway',
+                        label: t('use_anyway', { default: 'Use this image anyway' }),
+                        className: 'secondary',
+                        onClick: () => {
+                            applyAnyway();
+                            showToast(t('image_unstable_warning', { default: 'The image was added, but if the preview breaks use region selection for a more stable capture.' }), 'warning');
+                        },
+                    },
+                    {
+                        action: 'close',
+                        label: t('close', { default: 'Close' }),
+                        className: 'tertiary',
+                    }
+                ],
+            });
+        } else {
+            showToast(t('image_confirmation_failed', { default: 'Could not confirm this image. Use region selection instead.' }), 'warning');
+        }
+
+        return { success: false, requiresManualRecovery: true, displayUrl };
+    }
+
     if (isCapturedImageAlreadySelected(displayUrl, originalUrl)) {
         console.log('[Fitly][DEBUG-SIDEBAR] Captured image skipped - item already selected (dedup guard)');
         _showCapturedDuplicateToast();
@@ -371,43 +429,6 @@ async function handleIncomingCapturedClothingImage(options = {}) {
         }
         revealTryOnWorkspaceForCapturedItem();
     };
-
-    if (!prepared.ok) {
-        console.warn('[Fitly][DEBUG-SIDEBAR] Captured image is not renderable in sidebar:', prepared.reason, prepared.via);
-
-        if (typeof window.showImageErrorModal === 'function') {
-            window.showImageErrorModal(displayUrl || originalUrl || imageUrl, {
-                title: t('image_unstable_title', { default: 'This image is not loading reliably yet' }),
-                description: t('image_unstable_description', { default: 'Fitly found the element, but the sidebar could not load the real image. This site may block direct image URLs or swap images with zoom or slider interactions. Use region selection to capture exactly what you see.' }),
-                actions: [
-                    {
-                        action: 'region',
-                        label: `📷 ${t('capture_region_label', { default: 'Select area' })}`,
-                        className: 'primary',
-                        onClick: () => window.startRegionCaptureSelection?.(),
-                    },
-                    {
-                        action: 'use-anyway',
-                        label: t('use_anyway', { default: 'Use this image anyway' }),
-                        className: 'secondary',
-                        onClick: () => {
-                            applySelection();
-                            showToast(t('image_unstable_warning', { default: 'The image was added, but if the preview breaks use region selection for a more stable capture.' }), 'warning');
-                        },
-                    },
-                    {
-                        action: 'close',
-                        label: t('close', { default: 'Close' }),
-                        className: 'tertiary',
-                    }
-                ],
-            });
-        } else {
-            showToast(t('image_confirmation_failed', { default: 'Could not confirm this image. Use region selection instead.' }), 'warning');
-        }
-
-        return { success: false, requiresManualRecovery: true, item, displayUrl };
-    }
 
     applySelection();
     return { success: true, item, displayUrl };

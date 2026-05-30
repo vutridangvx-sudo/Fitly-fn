@@ -115,8 +115,6 @@ function categoryAllowedZone(category: string): string {
     case 'accessory':
     case 'accessories':
       return 'the accessory placement area only, such as face, head, neck, shoulder, waist, hand, or wrist depending on the item'
-    case 'hairstyle':
-      return 'visible uncovered hair only; do NOT alter, remove, or replace any hat, helmet, hood, headscarf, cap, glasses, or safety gear unless explicit headwear replacement mode is enabled'
     default:
       return `${category} item surface only`
   }
@@ -144,7 +142,7 @@ Scope-aware decision rules:
 - If IMAGE A has bulky, loose, boxy, padded, or thick clothing and IMAGE B replaces it with a thinner or more fitted requested garment, do NOT treat the removed clothing bulk as torso/body drift. Judge unchanged anatomy using head size, neck, shoulder anchors, arm spacing, waist/hip landmark position, pose, crop, and physically plausible drape on the same body.
 - Reject only when the anatomical landmarks themselves move, scale, or become copied from the clothing reference person.
 - Still mark MISMATCH if head size, neck geometry, shoulder width, arm length, leg length, anatomical waist/hip position, stance, pose, camera framing, crop, visible body coverage, or background structure changes.
-- Still mark MISMATCH if an unrequested region changes. For example, a bottom-only request must preserve the face, head/headwear unless explicit headwear replacement is requested, upper-body clothing, arms/hands, background, and upper-torso landmarks. A hairstyle request permits changing visible uncovered hair ONLY — it does NOT permit removing, replacing, or altering any hat, helmet, hood, headscarf, cap, or headwear.
+- Still mark MISMATCH if an unrequested region changes. For example, a bottom-only request must preserve the face, head/headwear unless explicit headwear replacement is requested, upper-body clothing, arms/hands, background, and upper-torso landmarks.
 - A changed garment fit is acceptable only when it remains physically draped on the original person's unchanged body.`
 }
 
@@ -617,33 +615,17 @@ function getFaceSimilarityThreshold(
 
   const normalized = (requestedCategories || []).map(c => c.trim().toLowerCase())
 
-  // Hairstyle-only: face must be nearly identical (only hair pixels change)
-  const isHairstyleOnly = normalized.length === 1 && normalized[0] === 'hairstyle'
-  if (isHairstyleOnly) {
-    baseThreshold = 0.80
-  } else if (normalized.includes('hairstyle')) {
-    // Hairstyle + other items: still stricter than default
-    baseThreshold = 0.75
-  } else if (normalized.some(c => c === 'hat' || c === 'headwear')) {
-    // Hat/headwear replacement: forehead region changes, slightly more lenient
+  if (normalized.some(c => c === 'hat' || c === 'headwear')) {
     baseThreshold = 0.72
   }
 
   // Occlusion-aware adjustment:
   // When face is heavily occluded, the VISIBLE portion must be preserved even more strictly.
   // Raise threshold to catch subtle eye/face distortions caused by AI hallucinating under the hat.
-  // EXCEPTION: when hairstyle is requested, hair changes near the headwear-face boundary
-  // naturally lower face similarity — don't compound with occlusion bump.
-  const hasHairstyleCategory = normalized.includes('hairstyle')
-  if (!hasHairstyleCategory) {
-    if (occlusionLevel === 'heavy') {
-      baseThreshold = Math.max(baseThreshold, 0.82)
-    } else if (occlusionLevel === 'medium') {
-      baseThreshold = Math.max(baseThreshold, 0.76)
-    }
-  } else if (occlusionLevel === 'heavy' || occlusionLevel === 'medium') {
-    // Hairstyle + occlusion: hair changes overlap with face boundary → lower threshold
-    baseThreshold = Math.min(baseThreshold, 0.72)
+  if (occlusionLevel === 'heavy') {
+    baseThreshold = Math.max(baseThreshold, 0.82)
+  } else if (occlusionLevel === 'medium') {
+    baseThreshold = Math.max(baseThreshold, 0.76)
   }
 
   return baseThreshold
@@ -738,7 +720,7 @@ export async function verifyIdentityLock(
         source: 'vision',
       }
     }
-    if (structured.verdict === 'MISMATCH' && structured.confidence >= 0.85) {
+    if (structured.verdict === 'MISMATCH' && structured.confidence >= 0.88) {
       return {
         match: false,
         verdict: 'MISMATCH',
@@ -751,8 +733,7 @@ export async function verifyIdentityLock(
     // Step 3 — Ambiguous cases: use Face API as tiebreaker
     if (structured.confidence < 0.75 || structured.verdict === 'UNCERTAIN') {
       if (isFaceApiConfigured()) {
-        // Dynamic threshold: hairstyle-only changes should have higher face similarity
-        // because only hair changes — face should be nearly identical
+        // Dynamic threshold based on requested categories
         const faceThreshold = getFaceSimilarityThreshold(params.requestedCategories, params.occlusionLevel)
         console.log(`[IdentityLockGuard] Ambiguous verdict — calling Face API tiebreaker (threshold=${faceThreshold})`)
         const faceResult = await compareFaceEmbeddings(

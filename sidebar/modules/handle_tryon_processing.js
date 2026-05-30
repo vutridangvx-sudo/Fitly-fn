@@ -90,9 +90,6 @@ function _buildTryOnDedupKey(modelImage, selectedItems) {
     const modelKey = normalizeUrl(modelImage);
     const clothingKeys = (selectedItems || [])
         .flatMap(item => {
-            if (item?.isAutoHairstyle || item?.hairstyleMode === 'auto' || item?.hairstyle_mode === 'auto') {
-                return ['fitly:auto-hairstyle'];
-            }
             if (typeof _collectResolvedTrackedClothingCandidates === 'function') {
                 return Array.from(_collectResolvedTrackedClothingCandidates(item));
             }
@@ -281,60 +278,25 @@ function inferAccessorySubCategory(item = {}) {
     return matched?.subCategory;
 }
 
-function inferHeadSlotSubCategory(item = {}) {
-    const explicit = pickMetadataValue(
-        item.subCategory,
-        item.sub_category,
-        item.analysis?.subCategory,
-        item.analysis?.sub_category,
-    );
-    if (explicit) return explicit;
-
-    const fingerprint = [
-        item.name,
-        item.sourceUrl,
-        item.imageUrl,
-        item.originalUrl,
-    ].filter(Boolean).join(' ').toLowerCase();
-
-    if (/\b(hat|cap|beanie|bucket hat|helmet|headwear|hardhat)\b|mũ|nón/.test(fingerprint)) {
-        return 'hat';
-    }
-    if (/\b(hair|hairstyle|haircut)\b|kiểu tóc|tóc/.test(fingerprint)) {
-        return 'hairstyle';
-    }
-    return 'hairstyle_or_headwear';
-}
-
 function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
     const analysis = item?.analysis || {};
-    const isAutoHairstyle = item?.isAutoHairstyle === true
-        || item?.hairstyleMode === 'auto'
-        || item?.hairstyle_mode === 'auto';
     const isOutfitCategory = item?.category === 'outfit';
     const finalTransferMode = isOutfitCategory
         ? 'full_outfit'
         : (tryOnMode === 'copy_outfit'
             ? (idx === 0 ? 'full_outfit' : 'single_item')
             : 'single_item');
-    // outfit category → giữ nguyên 'outfit' để Edge Function hiểu là full outfit transfer
-    // (bao gồm toàn bộ trang phục + mũ/headwear nếu có trong ảnh)
     const normalizedCategory = isOutfitCategory
         ? 'outfit'
         : (item?.category || 'top');
-    const isHeadSlotReference = normalizedCategory === 'hairstyle' && !isAutoHairstyle;
-    const inferredSubCategory = isHeadSlotReference
-        ? inferHeadSlotSubCategory(item)
-        : inferAccessorySubCategory(item);
-    const headwearMode = item.headwearMode || item.headwear_mode;
 
     return {
-        image: isAutoHairstyle ? undefined : imagePayload,
+        image: imagePayload,
         category: normalizedCategory,
         name: item.name || 'Item',
         image_type: item.imageType || item.image_type || 'unknown',
         is_primary: item.isPrimary ?? item.is_primary ?? (idx === 0),
-        sub_category: inferredSubCategory,
+        sub_category: inferAccessorySubCategory(item),
         color: pickMetadataValue(item.color, analysis.color),
         material: pickMetadataValue(item.material, analysis.material),
         pattern: pickMetadataValue(item.pattern, analysis.pattern),
@@ -345,10 +307,6 @@ function buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload) {
             analysis.silhouetteNotes,
             analysis.silhouette_notes,
         ),
-        hairstyle_mode: isAutoHairstyle ? 'auto' : undefined,
-        headwear_mode: ['replace_reference', 'remove_for_hairstyle'].includes(headwearMode)
-            ? headwearMode
-            : isHeadSlotReference && inferredSubCategory !== 'hairstyle' ? 'replace_reference' : undefined,
         transfer_mode: finalTransferMode
     };
 }
@@ -521,6 +479,23 @@ async function processTryOn(event) {
         showToast(t('select_model_and_item'), 'error');
         return;
     }
+
+    // GUARD: Kiểm tra tất cả items phải có imageUrl hợp lệ
+    // Tránh try-on với ảnh lỗi (blank) → AI bịa kết quả ngẫu nhiên
+    const invalidItems = state.selectedItems.filter(item => {
+        const url = item?.imageUrl;
+        return !url || typeof url !== 'string' || url.trim() === '';
+    });
+    if (invalidItems.length > 0) {
+        const badNames = invalidItems.map(i => i?.name || i?.category || 'Unknown').join(', ');
+        console.warn('[DEBUG-TRYON] ⛔ BLOCKED: items with missing imageUrl:', badNames);
+        showToast(
+            t('tryon_item_image_missing', { default: `Ảnh cho món đồ "${badNames}" chưa tải được. Hãy xoá và chọn lại bằng chụp vùng.` }),
+            'error'
+        );
+        return;
+    }
+
 
     const TRYON_MAX_ITEMS = typeof MAX_SELECTED_ITEMS !== 'undefined' ? MAX_SELECTED_ITEMS : 6;
     if (state.selectedItems.length > TRYON_MAX_ITEMS) {
@@ -708,53 +683,6 @@ async function processTryOn(event) {
                         if (modelAnalysis.hasTextOverlay) {
                             modelWarnings.push(t('model_quality.text_overlay') || '⚠️ Ảnh có chữ/watermark — có thể ảnh hưởng chất lượng thử đồ');
                         }
-
-                        // GUARD: Model wearing headwear + auto-hairstyle → high risk of BODY_SILHOUETTE_DRIFT
-                        if (modelAnalysis.hasHeadwear) {
-                            const hasAutoHairstyle = state.selectedItems.some(item =>
-                                item?.isAutoHairstyle === true
-                                || item?.hairstyleMode === 'auto'
-                                || item?.hairstyle_mode === 'auto'
-                            );
-                            if (hasAutoHairstyle) {
-                                // Show specific warning and offer to skip hairstyle
-                                if (typeof window.showConfirmDialog === 'function') {
-                                    const skipHairstyle = await window.showConfirmDialog({
-                                        type: 'warning',
-                                        icon: '🎩',
-                                        title: t('headwear_hairstyle_conflict_title', { default: 'Người mẫu đang đội mũ' }),
-                                        message: t('headwear_hairstyle_conflict_message', {
-                                            default: 'Ảnh người mẫu đang đội mũ/nón. AI gợi ý kiểu tóc sẽ cố gỡ mũ → dễ gây lỗi biến dạng khuôn mặt (BODY_SILHOUETTE_DRIFT) và mất gem.\n\nBạn muốn bỏ qua gợi ý kiểu tóc cho lần thử này?'
-                                        }),
-                                        confirmText: t('skip_hairstyle', { default: '✓ Bỏ qua kiểu tóc' }),
-                                        cancelText: t('keep_hairstyle_anyway', { default: 'Vẫn giữ kiểu tóc' }),
-                                    });
-                                    if (skipHairstyle) {
-                                        // Remove auto-hairstyle item from selectedItems for this try-on
-                                        state.selectedItems = state.selectedItems.filter(item =>
-                                            !(item?.isAutoHairstyle === true
-                                                || item?.hairstyleMode === 'auto'
-                                                || item?.hairstyle_mode === 'auto')
-                                        );
-                                        if (typeof showToast === 'function') {
-                                            showToast(
-                                                t('hairstyle_skipped_headwear', { default: 'Đã bỏ qua kiểu tóc — giữ nguyên mũ người mẫu' }),
-                                                'info'
-                                            );
-                                        }
-                                    } else {
-                                        // User chose to keep hairstyle — force preserve_original mode
-                                        // to avoid removing the hat (safer than remove_for_hairstyle)
-                                        state.selectedItems.forEach(item => {
-                                            if (item?.isAutoHairstyle || item?.hairstyleMode === 'auto' || item?.hairstyle_mode === 'auto') {
-                                                item.headwearMode = 'preserve_original';
-                                                item.headwear_mode = 'preserve_original';
-                                            }
-                                        });
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -824,7 +752,10 @@ async function processTryOn(event) {
                 try {
                     const dataUrl = await fetchImageViaBackground(imagePayload, item.sourceUrl || state.clothingSourceUrl || null);
                     if (dataUrl) imagePayload = dataUrl;
-                } catch (_) { /* keep original URL */ }
+                    else console.warn('[DEBUG-TRYON] fetchImageViaBackground returned empty for:', imagePayload?.substring(0, 60));
+                } catch (proxyErr) {
+                    console.warn('[DEBUG-TRYON] fetchImageViaBackground failed, keeping URL:', proxyErr?.message, imagePayload?.substring(0, 60));
+                }
             }
 
             return buildTryOnPayloadItem(item, idx, tryOnMode, imagePayload);
@@ -849,25 +780,85 @@ async function processTryOn(event) {
             } catch (e) { console.error('Base64 convert error:', e) }
         }
 
-        setLoadingStage('uploading');
+        setLoadingStage('uploading', {
+            progress: 30,
+            note: 'Đang tải ảnh lên hệ thống AI...',
+        });
 
         const sendTimestamp = Date.now();
         let response;
         try {
+            // Delay generating stage briefly so user sees "uploading" transition
+            const _uploadingVisualDelay = new Promise(r => setTimeout(r, 600));
+
+            // Stage-aware progress simulation — maps to real backend phases:
+            //   30-38%: Uploading images to Edge Function
+            //   38-55%: AI model warming up, prompt assembly
+            //   55-72%: AI generating image (heaviest phase)
+            //   72-82%: Post-processing, guard checks on server side
+            const PROGRESS_PHASES = [
+                { target: 38, duration: 3000,  note: 'Đang tải ảnh lên hệ thống AI...' },
+                { target: 55, duration: 15000, note: 'AI đang phân tích phong cách và thể hình...' },
+                { target: 72, duration: 40000, note: 'AI đang dựng outfit mới và tinh chỉnh chi tiết...' },
+                { target: 82, duration: 60000, note: 'Đang kiểm tra chất lượng ảnh trên server...' },
+            ];
+            let currentPhaseIndex = 0;
+            let phaseStartTime = Date.now();
+            let phaseStartProgress = 30;
+
+            await _uploadingVisualDelay;
             setLoadingStage('generating', {
-                progress: 46,
-                note: 'AI đang dựng outfit mới và tinh chỉnh chi tiết.',
+                progress: 35,
+                note: PROGRESS_PHASES[0].note,
             });
-            // Stage-based progress — increment slowly with diminishing returns
-            let progressStage = 0;
+
             progressInterval = setInterval(() => {
-                progressStage++;
-                const current = parseFloat(elements.loadingProgressBar?.style.width || '46');
-                // Diminishing increment: fast at start, slows as it approaches 85%
-                const remaining = 85 - current;
-                const increment = Math.max(0.5, remaining * 0.08);
-                if (current < 85) updateProgress(Math.min(current + increment, 85));
-            }, 1200);
+                const phase = PROGRESS_PHASES[currentPhaseIndex];
+                if (!phase) return;
+
+                const elapsed = Date.now() - phaseStartTime;
+                // Ease-out curve: fast start, slow approach to target
+                const ratio = Math.min(1, elapsed / phase.duration);
+                const eased = 1 - Math.pow(1 - ratio, 2.5);
+                const currentProgress = phaseStartProgress + (phase.target - phaseStartProgress) * eased;
+
+                updateProgress(Math.min(currentProgress, phase.target));
+
+                // Advance to next phase when close enough to target
+                if (ratio >= 0.92 && currentPhaseIndex < PROGRESS_PHASES.length - 1) {
+                    phaseStartProgress = phase.target;
+                    phaseStartTime = Date.now();
+                    currentPhaseIndex++;
+                    const nextPhase = PROGRESS_PHASES[currentPhaseIndex];
+                    if (nextPhase) {
+                        const stageNote = document.getElementById('loading-stage-note');
+                        if (stageNote) stageNote.textContent = nextPhase.note;
+                    }
+                }
+            }, 400);
+
+            // Read user's provider preference from storage (set via Settings panel)
+            // Default: 'openrouter' with fallback enabled for reliability
+            let preferredProvider = 'openrouter';
+            let allowFallback = true;
+            let userReplicateKey = null;
+            try {
+                if (typeof window.getProviderPreference === 'function') {
+                    const provPref = await window.getProviderPreference();
+                    preferredProvider = provPref.provider || 'openrouter';
+                    userReplicateKey = provPref.replicateKey || null;
+                } else {
+                    // Fallback: read directly from storage
+                    const providerSetting = await chrome.storage.local.get('fitly_provider_preference');
+                    const saved = providerSetting?.fitly_provider_preference;
+                    if (saved === 'openrouter' || saved === 'replicate' || saved === 'auto') {
+                        preferredProvider = saved;
+                    }
+                }
+                // Allow fallback for 'auto' mode only
+                allowFallback = (preferredProvider === 'auto');
+            } catch (_) { /* best-effort — use default */ }
+
             response = await chrome.runtime.sendMessage({
                 type: 'PROCESS_TRYON',
                 data: {
@@ -879,10 +870,10 @@ async function processTryOn(event) {
                     quality: 'standard',
                     use_mock: useMock,
                     bypass_cache: state.mixMatchMode || window._pendingDuplicateRetry || false,
-                    // Force the try-on flow onto OpenRouter models.
-                    // Replicate is intentionally disabled for this path.
-                    provider_preference: 'openrouter',
-                    disable_provider_fallback: true,
+                    provider_preference: preferredProvider,
+                    disable_provider_fallback: !allowFallback,
+                    // User's own Replicate key (optional, takes precedence over system key)
+                    replicate_api_key: userReplicateKey || undefined,
                     tryon_mode: tryOnMode
                 }
             });
@@ -899,6 +890,9 @@ async function processTryOn(event) {
         clearInterval(progressInterval);
         progressInterval = null;
 
+        // Smooth transition: response received from server = 85% done
+        updateProgress(85);
+
         if (!response) {
             console.error('[DEBUG-TRYON] ❌ Response is null/undefined — SW có thể đã bị kill');
             showErrorOverlay(true, 'Không nhận được phản hồi từ background. Vui lòng thử lại.');
@@ -906,7 +900,9 @@ async function processTryOn(event) {
         }
 
         if (response.success) {
+            // Progress 85→92%: client-side validation + display preparation
             setLoadingStage('finalizing', {
+                progress: 90,
                 note: response.cached
                     ? 'Đang kiểm tra lại kết quả đã lưu trong cache.'
                     : 'Đang kiểm tra chất lượng ảnh và chuẩn bị hiển thị.',
@@ -1215,6 +1211,19 @@ async function processTryOn(event) {
                 const prevCount = _regenerateCountByKey.get(dedupKey) || 0;
                 _regenerateCountByKey.set(dedupKey, prevCount + 1);
                 _persistRegenerateCounts();
+            }
+            // Reset selected items and primary clothing image after a successful try-on
+            state.selectedItems = [];
+            state.clothingImage = null;
+            state.clothingSourceUrl = null;
+            if (window.saveSelectedItems) {
+                window.saveSelectedItems().catch(() => {});
+            }
+            if (window.updateUI) {
+                window.updateUI();
+            }
+            if (window.renderClothingHistory) {
+                window.renderClothingHistory();
             }
         }
         state.activeTryOnRequestId = null;

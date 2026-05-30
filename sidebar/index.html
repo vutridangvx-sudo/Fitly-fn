@@ -148,6 +148,13 @@
                                 <span class="menu-item-text" data-i18n="help">Trợ giúp</span>
                             </button>
 
+                            <!-- AI Provider Settings -->
+                            <button class="profile-menu-item auth-only" id="menu-provider-settings">
+                                <span class="material-symbols-outlined menu-icon">electrical_services</span>
+                                <span class="menu-item-text">AI Provider</span>
+                                <span id="menu-provider-badge" class="menu-item-value" style="font-size:10px;opacity:0.6;">Auto</span>
+                            </button>
+
                             <div class="profile-menu-spacer auth-only"></div>
 
                             <!-- Privacy Policy Link -->
@@ -283,7 +290,73 @@
             </div>
         </section>
 
+        <!-- AI Provider Settings Panel -->
+        <section id="provider-settings-panel" class="language-panel hidden">
+            <div class="language-panel-header">
+                <h3>⚡ <span>AI Provider</span></h3>
+                <button id="close-provider-panel" class="close-btn">&times;</button>
+            </div>
+
+            <div style="padding: 12px 14px 6px;">
+                <p style="font-size: 12px; color: var(--text-secondary); margin: 0 0 14px; line-height: 1.5;">
+                    Chọn nguồn AI xử lý thử đồ. Khi nguồn chính gặp lỗi, Auto sẽ tự chuyển sang nguồn dự phòng.
+                </p>
+
+                <!-- Provider Options -->
+                <div class="language-options" id="provider-options">
+                    <button class="language-option provider-option" data-provider="auto" id="provider-opt-auto">
+                        <span class="lang-flag" style="font-size:18px;">🔀</span>
+                        <span class="lang-name">
+                            <strong>Auto (Khuyến nghị)</strong>
+                            <small style="display:block;font-size:10px;color:var(--text-secondary);margin-top:2px;">OpenRouter → Replicate fallback</small>
+                        </span>
+                    </button>
+                    <button class="language-option provider-option" data-provider="openrouter" id="provider-opt-openrouter">
+                        <span class="lang-flag" style="font-size:18px;">🌐</span>
+                        <span class="lang-name">
+                            <strong>OpenRouter</strong>
+                            <small style="display:block;font-size:10px;color:var(--text-secondary);margin-top:2px;">Chất lượng cao, dùng key hệ thống</small>
+                        </span>
+                    </button>
+                    <button class="language-option provider-option" data-provider="replicate" id="provider-opt-replicate">
+                        <span class="lang-flag" style="font-size:18px;">⚙️</span>
+                        <span class="lang-name">
+                            <strong>Replicate</strong>
+                            <small style="display:block;font-size:10px;color:var(--text-secondary);margin-top:2px;">Dự phòng khi OpenRouter gặp sự cố</small>
+                        </span>
+                    </button>
+                </div>
+
+                <!-- Replicate API Key Section (shown when Replicate or Auto is selected) -->
+                <div id="replicate-key-section" class="hidden" style="margin-top:14px;">
+                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+                        <span style="font-size:12px;font-weight:600;color:var(--text-primary);">Replicate API Key</span>
+                        <span style="font-size:10px;color:var(--text-secondary);">(tùy chọn)</span>
+                    </div>
+                    <p style="font-size:11px;color:var(--text-secondary);margin:0 0 8px;line-height:1.4;">
+                        Nhập key riêng từ <a href="https://replicate.com/account/api-tokens" target="_blank" style="color:var(--color-primary);">replicate.com</a> để không bị giới hạn bởi quota hệ thống.
+                    </p>
+                    <div style="position:relative;display:flex;gap:6px;">
+                        <input type="password" id="replicate-api-key-input"
+                            placeholder="r8_xxxx..."
+                            style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border-color);background:var(--bg-secondary);color:var(--text-primary);font-size:12px;font-family:monospace;"
+                            autocomplete="off" spellcheck="false"
+                        >
+                        <button id="save-replicate-key-btn"
+                            style="padding:8px 12px;border-radius:8px;background:var(--color-primary);color:white;font-size:12px;font-weight:600;border:none;cursor:pointer;white-space:nowrap;"
+                        >Lưu</button>
+                    </div>
+                    <div id="replicate-key-status" style="margin-top:6px;font-size:11px;height:16px;"></div>
+                </div>
+
+                <p style="font-size:10px;color:var(--text-secondary);margin:14px 0 0;padding-top:10px;border-top:1px solid var(--border-color);line-height:1.4;">
+                    💡 Key được lưu trên thiết bị của bạn, không gửi về server Fitly.
+                </p>
+            </div>
+        </section>
+
         <!-- Auth Section (Redesigned) -->
+
         <section id="auth-section" class="section auth-section hidden">
             <!-- Auth Tabs -->
             <div class="auth-tabs">
@@ -747,37 +820,6 @@
                             </button>
                             <span class="slot-label" data-i18n="wardrobe_tabs.accessories">Phụ kiện</span>
                         </div>
-                        <!-- Slot: Kiểu tóc / mũ (hairstyle) -->
-                        <div class="outfit-slot outfit-slot--hairstyle" data-slot-category="hairstyle">
-                            <button type="button" class="outfit-slot-btn" data-slot-category="hairstyle"
-                                title="Kiểu tóc / mũ" data-i18n-title="hairstyle">
-                                <div class="outfit-slot-empty">
-                                    <svg class="fashion-icon slot-icon" viewBox="0 0 24 24" fill="none"
-                                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
-                                        stroke-linejoin="round">
-                                        <!-- Scissors icon for hairstyle -->
-                                        <circle cx="6" cy="6" r="2"></circle>
-                                        <circle cx="6" cy="18" r="2"></circle>
-                                        <path d="M8 6 L19 18"></path>
-                                        <path d="M8 18 L19 6"></path>
-                                    </svg>
-                                    <span class="material-symbols-outlined slot-plus">add</span>
-                                </div>
-                                <div class="outfit-slot-filled hidden">
-                                    <img class="slot-thumb" src="" alt="">
-                                    <div class="slot-thumb-stack hidden" aria-hidden="true"></div>
-                                    <div class="slot-count-badge hidden" aria-hidden="true"></div>
-                                    <div class="slot-change-overlay">
-                                        <span data-i18n="change">Đổi</span>
-                                    </div>
-                                </div>
-                            </button>
-                            <button type="button" class="slot-remove-btn hidden" title="Bỏ chọn" aria-label="Bỏ chọn"
-                                data-i18n-title="deselect" data-i18n-aria-label="deselect">
-                                <span class="material-symbols-outlined">close</span>
-                            </button>
-                            <span class="slot-label" data-i18n="hairstyle">Kiểu tóc / mũ</span>
-                        </div>
                     </div>
 
                     <!-- Accessory Chips Row (dynamic, shown when accessories are selected) -->
@@ -794,12 +836,6 @@
                                     title="Upload" data-i18n-title="slot_dropdown_upload">
                                     <span class="material-symbols-outlined">upload</span>
                                     <span data-i18n="slot_dropdown_upload">Upload</span>
-                                </button>
-                                <button type="button" id="slot-dropdown-ai-hairstyle-btn"
-                                    class="slot-dropdown-ai-hairstyle-btn hidden"
-                                    data-i18n-title="slot_dropdown_ai_hairstyle_title">
-                                    <span class="material-symbols-outlined">auto_awesome</span>
-                                    <span data-i18n="slot_dropdown_ai_hairstyle">AI Generate</span>
                                 </button>
                                 <button type="button" id="slot-dropdown-filter-btn" class="slot-dropdown-filter-btn"
                                     title="Lọc">
@@ -1032,8 +1068,6 @@
                             data-i18n="upload_modal.categories.shoes">Giày</span></button>
                     <button class="category-chip" data-category="accessories">👜 <span
                             data-i18n="upload_modal.categories.accessories">Phụ kiện</span></button>
-                    <button class="category-chip" data-category="hairstyle">✂️ <span data-i18n="hairstyle">Kiểu tóc /
-                            mũ</span></button>
                     <button class="category-chip category-chip--outfit" data-category="outfit">🧍 <span
                             data-i18n="wardrobe_modal.outfit_category">Outfit / Lookbook</span></button>
                 </div>
@@ -1165,8 +1199,6 @@
                             data-i18n="upload_modal.categories.shoes">Giày</span></button>
                     <button class="upload-category-chip" data-category="accessories">👜 <span
                             data-i18n="upload_modal.categories.accessories">Phụ kiện</span></button>
-                    <button class="upload-category-chip" data-category="hairstyle">✂️ <span data-i18n="hairstyle">Kiểu tóc /
-                            mũ</span></button>
                     <button class="upload-category-chip upload-category-chip--outfit" data-category="outfit">🧍 <span
                             data-i18n="wardrobe_modal.outfit_category">Cả bộ (Outfit)</span></button>
                 </div>
@@ -2636,7 +2668,9 @@
     <script src="modules/compare_outfit_side_by_side.js"></script>
     <!-- 7c. Image Quality Validation - phụ thuộc: state, showToast(), t() -->
     <script src="modules/validate_clothing_image_quality.js"></script>
-    <!-- 8. Try-On Processing - phụ thuộc: state, addResult(), loadUserModels() -->
+    <!-- 7d. Provider Settings - phụ thuộc: chrome.storage, DOM provider-panel -->
+    <script src="modules/manage_provider_settings.js"></script>
+    <!-- 8. Try-On Processing - phụ thuộc: state, addResult(), loadUserModels(), getProviderPreference() -->
     <script src="modules/handle_tryon_processing.js"></script>
     <!-- 9. Wardrobe Page - phụ thuộc: state, toggleClothingSelection() -->
     <script src="modules/manage_wardrobe_page.js"></script>

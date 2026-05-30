@@ -57,6 +57,7 @@ export async function callEdgeWithRetry({
     bypassCache = false,
     disableProviderFallback = true,
     tryonId = null,
+    replicateApiKey = null,
     signal = null,
 }) {
     log('[EDGE] Calling Edge Function...');
@@ -74,6 +75,7 @@ export async function callEdgeWithRetry({
             bypassCache,
             disableProviderFallback,
             tryonId,
+            replicateApiKey,
             signal,
         });
     } catch (fetchErr) {
@@ -124,6 +126,7 @@ export async function callEdgeWithRetry({
                 bypassCache,
                 disableProviderFallback,
                 tryonId,
+                replicateApiKey,
                 signal,
             });
         } catch (retryFetchErr) {
@@ -275,6 +278,7 @@ function _callTryOnEdge(token, {
     bypassCache,
     disableProviderFallback,
     tryonId,
+    replicateApiKey = null,
     signal: externalSignal,
 }) {
     const controller = new AbortController();
@@ -308,6 +312,8 @@ function _callTryOnEdge(token, {
             disable_provider_fallback: !!disableProviderFallback,
             tryon_mode: tryOnMode || undefined,
             tryon_id: tryonId || undefined,
+            // User's own Replicate API key (optional override, validated client-side before sending)
+            ...(replicateApiKey ? { replicate_api_key: replicateApiKey } : {}),
         }),
     }).finally(() => {
         clearTimeout(timeoutId);

@@ -18,28 +18,28 @@ let loadingUsesCustomText = false;
 const LOADING_STAGE_ORDER = ['preparing', 'uploading', 'generating', 'finalizing'];
 const LOADING_STAGE_CONTENT = {
     preparing: {
-        progress: 12,
+        progress: 10,
         labelKey: 'loading_stage.preparing.label',
         noteKey: 'loading_stage.preparing.note',
         labelFallback: 'Prepare',
         noteFallback: 'Preparing images and edit request.',
     },
     uploading: {
-        progress: 32,
+        progress: 30,
         labelKey: 'loading_stage.uploading.label',
         noteKey: 'loading_stage.uploading.note',
         labelFallback: 'Upload',
         noteFallback: 'Uploading images into the processing pipeline.',
     },
     generating: {
-        progress: 58,
+        progress: 38,
         labelKey: 'loading_stage.generating.label',
         noteKey: 'loading_stage.generating.note',
         labelFallback: 'Generate',
         noteFallback: 'Generating the updated outfit with AI.',
     },
     finalizing: {
-        progress: 92,
+        progress: 90,
         labelKey: 'loading_stage.finalizing.label',
         noteKey: 'loading_stage.finalizing.note',
         labelFallback: 'Finish',

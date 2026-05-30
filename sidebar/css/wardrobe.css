@@ -1,72 +1,16 @@
-/* ==========================================
-   HORIZONTAL OUTFITS SCROLL
-   ========================================== */
+/* NOTE: Main .horizontal-outfits-scroll styles are defined below (~line 2261)
+   to keep all outfit card styles co-located. */
 
-.horizontal-outfits-scroll {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
-  padding: 4px 2px 8px;
-  scrollbar-width: none;
-}
+/* Old .horizontal-outfit-card (block 1) removed — all outfit card styles live
+   in the consolidated block below (~line 2278). */
 
-.horizontal-outfits-scroll::-webkit-scrollbar {
-  display: none;
-}
 
-.horizontal-outfit-card {
-  flex: 0 0 80px;
-  /* Reduced from 110px */
-  scroll-snap-align: start;
-  background: white;
-  border-radius: 12px;
+
+/* Created outfits section — overflow: hidden ensures horizontal scroll respects border-radius */
+.created-outfits-section {
   overflow: hidden;
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.06),
-    0 1px 2px rgba(0, 0, 0, 0.04);
-  cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
-  position: relative;
 }
 
-.horizontal-outfit-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(141, 110, 99, 0.1);
-}
-
-.horizontal-outfit-card img {
-  width: 80px;
-  /* Reduced from 110px */
-  height: 100px;
-  /* Reduced from 140px */
-  object-fit: cover;
-  display: block;
-}
-
-.horizontal-outfit-card .outfit-card-name {
-  padding: 4px 6px;
-  font-size: 9px;
-  /* Smaller font */
-  font-weight: 700;
-  color: var(--color-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: center;
-}
-
-.horizontal-outfit-card .outfit-card-time {
-  padding: 0 6px 4px;
-  font-size: 8px;
-  /* Smaller font */
-  color: var(--color-foreground-secondary);
-  text-align: center;
-}
-
-/* Created outfits section */
 .created-outfits-section .section-header {
   display: flex;
   justify-content: space-between;
@@ -2257,17 +2201,21 @@
   color: var(--color-foreground, #333);
 }
 
-/* Horizontal scroll container */
+/* ==========================================
+   HORIZONTAL OUTFITS SCROLL (consolidated)
+   ========================================== */
 .horizontal-outfits-scroll {
   display: flex;
   flex-direction: row;
   gap: 10px;
   overflow-x: auto;
-  overflow-y: visible;
+  overflow-y: hidden;
   padding: 4px 2px 8px;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  /* Allow horizontal touch drag without interference from translateY hover */
+  touch-action: pan-x;
 }
 
 .horizontal-outfits-scroll::-webkit-scrollbar {
@@ -2323,7 +2271,7 @@
   max-width: 120px;
 }
 
-/* Action overlay — appears on hover */
+/* Action overlay — visible on hover only, pointer-events disabled when hidden */
 .outfit-card-actions {
   position: absolute;
   top: 6px;
@@ -2332,12 +2280,14 @@
   flex-direction: column;
   gap: 4px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.2s ease;
   z-index: 5;
 }
 
 .horizontal-outfit-card:hover .outfit-card-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* Shared styles for outfit action buttons */

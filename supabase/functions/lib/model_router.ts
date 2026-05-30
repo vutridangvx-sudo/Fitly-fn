@@ -26,7 +26,7 @@ const MODEL_FLASH_PRV   = 'google/gemini-3.1-flash-image-preview'  // Default tr
 const MODEL_PRO         = 'google/gemini-3-pro-image-preview'      // Highest quality
 
 // ── Edit scopes that don't require body rendering — Flash is safe ────────────
-const LIGHT_EDIT_SCOPES = new Set(['color', 'accessory', 'hairstyle', 'style', 'scene'])
+const LIGHT_EDIT_SCOPES = new Set(['color', 'accessory', 'style', 'scene'])
 
 // ── Pre-built ordered candidate lists ────────────────────────────────────────
 // FLASH_EDIT_FIRST: for edit tasks only (no full body render needed)
@@ -40,7 +40,7 @@ const CANDIDATES_PRO_FIRST    = [MODEL_PRO,        MODEL_FLASH_PRV, MODEL_FLASH]
 
 export interface TryOnTaskContext {
   editMode:    boolean
-  editScope?:  string           // 'color' | 'accessory' | 'hairstyle' | 'style' | 'scene' | 'general'
+  editScope?:  string           // 'color' | 'accessory' | 'style' | 'scene' | 'general'
   tryOnMode?:  'copy_outfit' | 'style_items'
   quality:     'standard' | 'hd'
   itemCount:   number           // number of clothing items (0 for edit mode)
@@ -77,7 +77,7 @@ export function routeModel(ctx: TryOnTaskContext): ModelRouteResult {
   if (ctx.editMode) {
     const scope = ctx.editScope || 'general'
 
-    // Light scopes: color swap, accessory, hairstyle, style, scene → Flash
+    // Light scopes: color swap, accessory, style, scene → Flash
     if (LIGHT_EDIT_SCOPES.has(scope)) {
       return make(CANDIDATES_FLASH_EDIT, `edit:light-scope(${scope}) → Flash`)
     }

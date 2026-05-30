@@ -35,7 +35,6 @@ const QUICK_PICKER_CATEGORIES = [
     { key: 'outerwear', emoji: '🧥', labelKey: 'upload_modal.categories.outerwear', fallback: 'Áo khoác' },
     { key: 'shoes', emoji: '👟', labelKey: 'upload_modal.categories.shoes', fallback: 'Giày' },
     { key: 'accessories', emoji: '👜', labelKey: 'upload_modal.categories.accessories', fallback: 'Phụ kiện' },
-    { key: 'hairstyle', emoji: '✂️', labelKey: 'hairstyle', fallback: 'Kiểu tóc / mũ' },
     { key: 'outfit', emoji: '🧍', labelKey: 'wardrobe_modal.outfit_category', fallback: 'Cả bộ (Outfit)', isOutfit: true },
 ];
 
@@ -180,6 +179,18 @@ function _createPickerModal(imageUrl, options = {}) {
     let _pickerSelectedCategory = defaultCategory || null;
     let _pickerIsOwned = false;
 
+    // Confirm button — created before chip loop so click handlers can reference it
+    const confirmBtn = document.createElement('button');
+    confirmBtn.className = 'btn btn-primary btn-full qcp-confirm-btn';
+    confirmBtn.type = 'button';
+    confirmBtn.disabled = !defaultCategory;
+    confirmBtn.innerHTML = `<span class="material-symbols-outlined">check</span> <span>${_t(confirmTextKey, confirmTextFallback)}</span>`;
+    confirmBtn.addEventListener('click', () => {
+        if (_pickerSelectedCategory) {
+            dismissQuickCategoryPicker({ category: _pickerSelectedCategory, isOwned: _pickerIsOwned });
+        }
+    });
+
     for (const cat of QUICK_PICKER_CATEGORIES) {
         const chip = document.createElement('button');
         chip.className = 'qcp-chip' + (cat.isOutfit ? ' qcp-chip--outfit' : '');
@@ -222,18 +233,6 @@ function _createPickerModal(imageUrl, options = {}) {
             });
         });
     }
-
-    // Confirm button — enabled immediately if a default category is pre-selected
-    const confirmBtn = document.createElement('button');
-    confirmBtn.className = 'btn btn-primary btn-full qcp-confirm-btn';
-    confirmBtn.type = 'button';
-    confirmBtn.disabled = !defaultCategory;
-    confirmBtn.innerHTML = `<span class="material-symbols-outlined">check</span> <span>${_t(confirmTextKey, confirmTextFallback)}</span>`;
-    confirmBtn.addEventListener('click', () => {
-        if (_pickerSelectedCategory) {
-            dismissQuickCategoryPicker({ category: _pickerSelectedCategory, isOwned: _pickerIsOwned });
-        }
-    });
 
     card.appendChild(header);
     card.appendChild(preview);

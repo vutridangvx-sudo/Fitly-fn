@@ -344,7 +344,7 @@
 .inline-result-container {
   display: flex;
   justify-content: center;
-  align-items: stretch;
+  align-items: center;
   width: 100%;
   background: var(--color-background-secondary);
   border-radius: var(--radius-xl);
@@ -2139,35 +2139,6 @@
 
 .slot-dropdown-upload-btn:hover {
   background: #1760dc;
-  transform: translateY(-1px);
-}
-
-.slot-dropdown-ai-hairstyle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(141, 110, 99, 0.16);
-  background: #fff8f4;
-  color: #8d4f37;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s;
-  padding: 5px 10px;
-  border-radius: 10px;
-  font-size: 12px;
-}
-
-.slot-dropdown-ai-hairstyle-btn.hidden {
-  display: none;
-}
-
-.slot-dropdown-ai-hairstyle-btn .material-symbols-outlined {
-  font-size: 16px;
-}
-
-.slot-dropdown-ai-hairstyle-btn:hover {
-  background: #fff1e8;
-  border-color: rgba(141, 110, 99, 0.28);
   transform: translateY(-1px);
 }
 

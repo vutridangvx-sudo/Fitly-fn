@@ -84,10 +84,14 @@ const GEM_COST_TRANSFER = 10;
 const GEM_COST_ANALYZE = 1;
 const MAX_SELECTED_ITEMS = 6;
 
+const _SAMPLE_SVG_TOP = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' fill='none'%3E%3Crect width='200' height='200' rx='12' fill='%23f0f0f0'/%3E%3Cpath d='M60 70h80v60a10 10 0 01-10 10H70a10 10 0 01-10-10V70z' fill='%23fff'/%3E%3Cpath d='M80 50c0-11 9-20 20-20s20 9 20 20v20H80V50z' fill='%23fff'/%3E%3Cpath d='M60 70l-20 15v25h20M140 70l20 15v25h-20' stroke='%23ddd' stroke-width='2' fill='%23fff'/%3E%3C/svg%3E";
+const _SAMPLE_SVG_BOTTOM = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' fill='none'%3E%3Crect width='200' height='200' rx='12' fill='%23f0f0f0'/%3E%3Cpath d='M70 50h60v10l5 90H95l-5-60-5 60H65l5-90V50z' fill='%234a6fa5'/%3E%3Crect x='70' y='50' width='60' height='12' rx='2' fill='%233d5d8a'/%3E%3C/svg%3E";
+const _SAMPLE_SVG_DRESS = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' fill='none'%3E%3Crect width='200' height='200' rx='12' fill='%23f0f0f0'/%3E%3Cpath d='M85 45c0-8 7-15 15-15s15 7 15 15v15H85V45z' fill='%23222'/%3E%3Cpath d='M80 60h40v5l15 75H65l15-75V60z' fill='%23222'/%3E%3C/svg%3E";
+
 const SAMPLE_WARDROBE_ITEMS = [
     {
         id: 'sample-top-1',
-        imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/top.jpg/public', // placeholder
+        imageUrl: _SAMPLE_SVG_TOP,
         name: typeof t === 'function' ? t('sample_white_tshirt', {default: 'Áo Thun Trắng (Mẫu)'}) : 'Áo Thun Trắng (Mẫu)',
         category: 'top',
         isSample: true,
@@ -96,7 +100,7 @@ const SAMPLE_WARDROBE_ITEMS = [
     },
     {
         id: 'sample-bottom-1',
-        imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/bottom.jpg/public', // placeholder
+        imageUrl: _SAMPLE_SVG_BOTTOM,
         name: typeof t === 'function' ? t('sample_jeans', {default: 'Quần Jeans (Mẫu)'}) : 'Quần Jeans (Mẫu)',
         category: 'bottom',
         isSample: true,
@@ -105,7 +109,7 @@ const SAMPLE_WARDROBE_ITEMS = [
     },
     {
         id: 'sample-dress-1',
-        imageUrl: 'https://imagedelivery.net/qN-Bf1D73hED6VwLofVz0A/dress.jpg/public', // placeholder
+        imageUrl: _SAMPLE_SVG_DRESS,
         name: typeof t === 'function' ? t('sample_black_dress', {default: 'Váy Đen (Mẫu)'}) : 'Váy Đen (Mẫu)',
         category: 'dress',
         isSample: true,

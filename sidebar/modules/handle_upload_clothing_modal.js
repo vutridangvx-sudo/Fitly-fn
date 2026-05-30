@@ -28,7 +28,7 @@ const UPLOAD_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const UPLOAD_MIN_WIDTH = 100;
 const UPLOAD_MIN_HEIGHT = 100;
 const UPLOAD_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'hairstyle', 'outfit']);
+const UPLOAD_SLOT_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'outfit']);
 const UPLOAD_BACKDROP_CLICK_GUARD_MS = 900;
 
 // ==========================================
@@ -95,16 +95,6 @@ function _normalizeUploadCategory(category) {
         phukien: 'accessories',
         accessory: 'accessories',
         accessories: 'accessories',
-        kieutoc: 'hairstyle',
-        toc: 'hairstyle',
-        mu: 'hairstyle',
-        non: 'hairstyle',
-        hairstyle: 'hairstyle',
-        hair: 'hairstyle',
-        haircut: 'hairstyle',
-        hat: 'hairstyle',
-        cap: 'hairstyle',
-        headwear: 'hairstyle',
         outfit: 'outfit',
         cabo: 'outfit',
         lookbook: 'outfit',
@@ -138,10 +128,7 @@ function _inferUploadCategory(srcText = '', pageText = '', contextText = '') {
     // STEP 5: Shoes
     if (/shoe|boot|sneaker|sandal|heel|loafer|slipper|mule|giày|dép|guốc|oxford|derby|pump|espadrille|スニーカー|ブーツ|シューズ|운동화|구두|부츠|鞋|靴|凉鞋/.test(combined)) return 'shoes';
 
-    // STEP 6: Hairstyle / headwear — must come before accessories to avoid hat→accessories mismatch
-    if (/hair|hairstyle|haircut|kiểu tóc|kieutoc|\btoc\b|\bmu\b|\bnon\b|\bhat\b|\bcap\b|beanie|headwear|helmet|mũ|nón|帽子|wig|tóc/.test(combined)) return 'hairstyle';
-
-    // STEP 7: Accessories
+    // STEP 6: Accessories
     if (/\bbag\b|purse|handbag|wallet|scarf|belt|watch|sunglasse|jewelry|necklace|bracelet|ring|earring|túi|khăn|thắt lưng|kính|バッグ|ベルト|가방|벨트|包|围巾/.test(combined)) return 'accessories';
 
     // STEP 9: Top
@@ -637,11 +624,8 @@ function _setUploadPreview(base64) {
         previewImg.onload = () => {
             const w = previewImg.naturalWidth;
             const h = previewImg.naturalHeight;
-            const isHairstyle = _uploadSelectedCategory === 'hairstyle' || _uploadContext.targetCategory === 'hairstyle';
             if (w < UPLOAD_MIN_WIDTH || h < UPLOAD_MIN_HEIGHT) {
                 _showUploadError(`Ảnh quá nhỏ (${w}×${h}px). Nên dùng ảnh tối thiểu 100×100px.`);
-            } else if (isHairstyle && (w < 400 || h < 400)) {
-                _showUploadError(`Ảnh hơi nhỏ cho kiểu tóc (${w}×${h}px). Nên dùng ảnh rõ mặt/tóc ≥ 400×400px để AI nhận diện chính xác hơn.`);
             }
         };
         previewImg.onerror = () => {
@@ -672,17 +656,6 @@ function _selectUploadCategory(category) {
     chips.forEach(chip => {
         chip.classList.toggle('active', !!normalizedCategory && chip.dataset.category === normalizedCategory);
     });
-
-    if (normalizedCategory === 'hairstyle' && _uploadBase64) {
-        const previewImg = document.getElementById('upload-preview-img');
-        if (previewImg && previewImg.naturalWidth > 0) {
-            const w = previewImg.naturalWidth;
-            const h = previewImg.naturalHeight;
-            if (w < 400 || h < 400) {
-                _showUploadError(`Ảnh hơi nhỏ cho kiểu tóc (${w}×${h}px). Nên dùng ảnh rõ mặt/tóc ≥ 400×400px để AI nhận diện chính xác hơn.`);
-            }
-        }
-    }
 
     _updateUploadSaveButton();
 }
@@ -725,7 +698,7 @@ async function _confirmUploadClothing() {
 
             const categoryLabels = {
                 top: typeof t === 'function' ? t('upload_modal.categories.top', { default: 'Áo' }) : 'Áo', bottom: typeof t === 'function' ? t('upload_modal.categories.bottom', { default: 'Quần' }) : 'Quần', dress: typeof t === 'function' ? t('upload_modal.categories.dress', { default: 'Váy/Đầm' }) : 'Váy/Đầm',
-                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện', hairstyle: typeof t === 'function' ? t('hairstyle', { default: 'Kiểu tóc / mũ' }) : 'Kiểu tóc / mũ'
+                outerwear: typeof t === 'function' ? t('upload_modal.categories.outerwear', { default: 'Áo khoác' }) : 'Áo khoác', shoes: typeof t === 'function' ? t('upload_modal.categories.shoes', { default: 'Giày' }) : 'Giày', accessories: typeof t === 'function' ? t('upload_modal.categories.accessories', { default: 'Phụ kiện' }) : 'Phụ kiện'
             };
             const catLabel = categoryLabels[chosenCategory] || chosenCategory;
 
@@ -773,7 +746,7 @@ async function _confirmUploadClothing() {
 
             // Always navigate back to outfit mixing screen with item selected
             // chosenCategory always takes priority over targetCategory (user's explicit pick)
-            const SLOTABLE_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories', 'hairstyle']);
+            const SLOTABLE_CATEGORIES = new Set(['top', 'bottom', 'dress', 'outerwear', 'shoes', 'accessories']);
             if (uploadedItem && SLOTABLE_CATEGORIES.has(chosenCategory) && typeof selectItemFromSlot === 'function') {
                 if (typeof closeWardrobe === 'function') closeWardrobe();
                 await selectItemFromSlot({ ...uploadedItem, category: chosenCategory });

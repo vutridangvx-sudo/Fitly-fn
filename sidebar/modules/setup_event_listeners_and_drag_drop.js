@@ -521,10 +521,31 @@ async function handleDroppedImage(file, type) {
             const added = await addUserModel(resizedUrl, 'drag-drop', originalHash);
             if (added) { state.modelImage = resizedUrl; updateUI(); showToast(t('model_photo_added'), 'success'); }
         } else {
-            state.clothingImage = imageUrl;
-            state.clothingSourceUrl = null;
-            updateUI();
-            showToast(t('clothing_photo_added'), 'success');
+            let cat = state.selectedCategory;
+            if (!cat || cat === 'all' || cat === 'unknown' || cat === 'outfit') {
+                cat = 'top';
+            }
+            if (window.toggleClothingSelection) {
+                window.toggleClothingSelection({
+                    id: `drop-${Date.now()}`,
+                    imageUrl: imageUrl,
+                    name: (typeof getCategoryLabel === 'function' ? getCategoryLabel(cat) : '') || t('uploaded_item') || 'Đồ tải lên',
+                    category: cat,
+                    sourceUrl: null,
+                    originalUrl: imageUrl,
+                    _originalUrl: imageUrl
+                });
+            } else {
+                state.clothingImage = imageUrl;
+                state.clothingSourceUrl = null;
+                state.selectedItems = [{
+                    id: `drop-${Date.now()}`,
+                    imageUrl: imageUrl,
+                    category: cat,
+                    name: 'Đồ tải lên'
+                }];
+                updateUI();
+            }
             if (state.modelImage && state.gemsBalance >= GEM_COST_STANDARD) {
                 setTimeout(() => showToast(t('press_t_to_try'), 'info'), 1500);
             }
@@ -577,11 +598,34 @@ async function handlePasteUrl() {
  * @param {string|null} sourceUrl - URL gốc từ web (nếu có)
  */
 async function handleClothingWithCrop(imageUrl, sourceUrl) {
+    let cat = state.selectedCategory;
+    if (!cat || cat === 'all' || cat === 'unknown' || cat === 'outfit') {
+        cat = 'top';
+    }
+
     if (!window.showImageCropModal) {
         // Fallback: không có crop modal → set trực tiếp
-        state.clothingImage = imageUrl;
-        state.clothingSourceUrl = sourceUrl;
-        updateUI();
+        if (window.toggleClothingSelection) {
+            window.toggleClothingSelection({
+                id: `crop-fallback-${Date.now()}`,
+                imageUrl: imageUrl,
+                name: (typeof getCategoryLabel === 'function' ? getCategoryLabel(cat) : '') || t('uploaded_item') || 'Đồ tải lên',
+                category: cat,
+                sourceUrl: sourceUrl,
+                originalUrl: imageUrl,
+                _originalUrl: imageUrl
+            });
+        } else {
+            state.clothingImage = imageUrl;
+            state.clothingSourceUrl = sourceUrl;
+            state.selectedItems = [{
+                id: `crop-fallback-${Date.now()}`,
+                imageUrl: imageUrl,
+                category: cat,
+                name: 'Đồ tải lên'
+            }];
+            updateUI();
+        }
         showToast(t('clothing_photo_added', window.state?.locale), 'success');
         return;
     }
@@ -595,23 +639,77 @@ async function handleClothingWithCrop(imageUrl, sourceUrl) {
         });
 
         if (result.action === 'confirm' && result.croppedDataUrl) {
-            state.clothingImage = result.croppedDataUrl;
-            state.clothingSourceUrl = sourceUrl;
-            updateUI();
+            if (window.toggleClothingSelection) {
+                window.toggleClothingSelection({
+                    id: `crop-${Date.now()}`,
+                    imageUrl: result.croppedDataUrl,
+                    name: (typeof getCategoryLabel === 'function' ? getCategoryLabel(cat) : '') || t('cropped_item') || 'Đồ đã cắt',
+                    category: cat,
+                    sourceUrl: sourceUrl,
+                    originalUrl: imageUrl,
+                    _originalUrl: imageUrl
+                });
+            } else {
+                state.clothingImage = result.croppedDataUrl;
+                state.clothingSourceUrl = sourceUrl;
+                state.selectedItems = [{
+                    id: `crop-${Date.now()}`,
+                    imageUrl: result.croppedDataUrl,
+                    category: cat,
+                    name: 'Đồ đã cắt'
+                }];
+                updateUI();
+            }
             showToast(t('clothing_cropped_success', window.state?.locale) || '✅ Đã chọn vùng quần áo', 'success');
         } else if (result.action === 'full') {
-            state.clothingImage = imageUrl;
-            state.clothingSourceUrl = sourceUrl;
-            updateUI();
+            if (window.toggleClothingSelection) {
+                window.toggleClothingSelection({
+                    id: `full-${Date.now()}`,
+                    imageUrl: imageUrl,
+                    name: (typeof getCategoryLabel === 'function' ? getCategoryLabel(cat) : '') || t('uploaded_item') || 'Đồ tải lên',
+                    category: cat,
+                    sourceUrl: sourceUrl,
+                    originalUrl: imageUrl,
+                    _originalUrl: imageUrl
+                });
+            } else {
+                state.clothingImage = imageUrl;
+                state.clothingSourceUrl = sourceUrl;
+                state.selectedItems = [{
+                    id: `full-${Date.now()}`,
+                    imageUrl: imageUrl,
+                    category: cat,
+                    name: 'Đồ tải lên'
+                }];
+                updateUI();
+            }
             showToast(t('clothing_photo_added', window.state?.locale), 'success');
         }
         // action === 'cancel' → do nothing
     } catch (err) {
         console.error('[Fitly CropClothing] Modal error:', err);
         // Fallback: set trực tiếp
-        state.clothingImage = imageUrl;
-        state.clothingSourceUrl = sourceUrl;
-        updateUI();
+        if (window.toggleClothingSelection) {
+            window.toggleClothingSelection({
+                id: `crop-err-${Date.now()}`,
+                imageUrl: imageUrl,
+                name: (typeof getCategoryLabel === 'function' ? getCategoryLabel(cat) : '') || t('uploaded_item') || 'Đồ tải lên',
+                category: cat,
+                sourceUrl: sourceUrl,
+                originalUrl: imageUrl,
+                _originalUrl: imageUrl
+            });
+        } else {
+            state.clothingImage = imageUrl;
+            state.clothingSourceUrl = sourceUrl;
+            state.selectedItems = [{
+                id: `crop-err-${Date.now()}`,
+                imageUrl: imageUrl,
+                category: cat,
+                name: 'Đồ tải lên'
+            }];
+            updateUI();
+        }
         showToast(t('clothing_photo_added', window.state?.locale), 'success');
     }
 
@@ -659,9 +757,32 @@ async function validateAndSetClothingImage(url) {
             : { ok: await testImageLoadable(url), displayUrl: url };
 
         if (prepared.ok) {
-            state.clothingImage = prepared.displayUrl || url;
-            state.clothingSourceUrl = null;
-            updateUI();
+            const finalUrl = prepared.displayUrl || url;
+            let cat = state.selectedCategory;
+            if (!cat || cat === 'all' || cat === 'unknown' || cat === 'outfit') {
+                cat = 'top';
+            }
+            if (window.toggleClothingSelection) {
+                window.toggleClothingSelection({
+                    id: `paste-${Date.now()}`,
+                    imageUrl: finalUrl,
+                    name: (typeof getCategoryLabel === 'function' ? getCategoryLabel(cat) : '') || t('uploaded_item') || 'Đồ tải lên',
+                    category: cat,
+                    sourceUrl: null,
+                    originalUrl: url,
+                    _originalUrl: url
+                });
+            } else {
+                state.clothingImage = finalUrl;
+                state.clothingSourceUrl = null;
+                state.selectedItems = [{
+                    id: `paste-${Date.now()}`,
+                    imageUrl: finalUrl,
+                    category: cat,
+                    name: 'Đồ tải lên'
+                }];
+                updateUI();
+            }
             showToast(t('image_added_success'), 'success');
         } else {
             showImageErrorModal(prepared.displayUrl || url);

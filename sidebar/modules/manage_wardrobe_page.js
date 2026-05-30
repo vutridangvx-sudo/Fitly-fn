@@ -28,6 +28,52 @@ const QUICK_CAROUSEL_BATCH_SIZE = 20;
 const QUICK_CAROUSEL_LOAD_MORE_THRESHOLD_PX = 96;
 const QUICK_CAROUSEL_DRAG_THRESHOLD_PX = 4;
 
+// [Domain:UI] Patterns indicating an image is NOT clothing (icon, favicon, SVG, placeholder, etc.)
+// Used to filter junk items from the quick wardrobe carousel.
+const NON_CLOTHING_URL_PATTERNS = [
+    /\/favicon/i,
+    /\/icon[s]?[\-\/_]/i,
+    /\.svg(\?|$)/i,
+    /\/sprite[s]?[\-\/_\.]/i,
+    /\/logo[s]?[\-\/_\.]/i,
+    /\/badge[s]?[\-\/_\.]/i,
+    /\/emoji[s]?[\-\/_\.]/i,
+    /\/pixel[\-\/_\.]/i,
+    /\/spacer[\-\/_\.]/i,
+    /\/blank[\-\/_\.]/i,
+    /\/placeholder[\-\/_\.]/i,
+    /\/loading[\-\/_\.]/i,
+    /\/spinner[\-\/_\.]/i,
+    /\/1x1[\-\/_\.]/i,
+    /\/tracking[\-\/_\.]/i,
+];
+
+/**
+ * Detect images that are clearly not clothing items.
+ * Filters out icons, favicons, SVGs, data URIs that are too short, etc.
+ * @param {object} item - Wardrobe item with imageUrl
+ * @returns {boolean} true if the image is likely NOT a clothing item
+ */
+function _isLikelyNonClothingImage(item) {
+    const url = item?.imageUrl || '';
+    if (!url) return true;
+
+    // Data URLs shorter than ~500 chars are almost certainly tiny icons/placeholders
+    if (url.startsWith('data:') && url.length < 500) return true;
+
+    // SVG data URIs are icons, not clothing photos
+    if (url.startsWith('data:image/svg')) return true;
+
+    // Check URL path against known non-clothing patterns
+    if (url.startsWith('http')) {
+        for (const pattern of NON_CLOTHING_URL_PATTERNS) {
+            if (pattern.test(url)) return true;
+        }
+    }
+
+    return false;
+}
+
 // Track visibility state before opening wardrobe
 let wasInlineResultVisible_w = false;
 let wasCreatedOutfitsVisible_w = false;
@@ -518,13 +564,18 @@ function renderQuickWardrobeCarousel(options = {}) {
     const carouselContainer = document.getElementById('quick-wardrobe-carousel');
     if (!carouselContainer) return;
 
-    // [Domain:UI] STEP 1: Filter ALL items, only exclude hidden ones
+    // [Domain:UI] STEP 1: Only show items that have been tried, are not hidden,
+    // and are actual clothing images (not icons/favicons/placeholders)
     const visibleItems = state.recentClothing.filter(item => {
         const itemKey = item.id || item.imageUrl;
         const isHidden = typeof hiddenClothingIds !== 'undefined'
             ? hiddenClothingIds.has(itemKey)
             : false;
-        return !isHidden;
+        if (isHidden) return false;
+        // FIX: Filter out non-clothing images (icons, SVGs, tiny placeholders)
+        // that were accidentally captured and falsely marked as "tried"
+        if (_isLikelyNonClothingImage(item)) return false;
+        return hasWardrobeItemBeenTried(item);
     });
 
     // STEP 2: Render the first batch, then load more as the user scrolls horizontally.
@@ -732,6 +783,8 @@ function renderWardrobeGrid() {
     hideWardrobeContextMenu();
 
     let filteredItems = state.recentClothing.filter(item => {
+        // FIX: Filter out non-clothing images (icons, SVGs, tiny placeholders)
+        if (_isLikelyNonClothingImage(item)) return false;
         if (wardrobeState.search) {
             const name = (item.name || '').toLowerCase();
             const source = (item.sourceUrl || '').toLowerCase();
@@ -1413,6 +1466,7 @@ window.quickTryClothingFromWardrobe = quickTryClothingFromWardrobe;
 window.deleteClothingFromWardrobe = deleteClothingFromWardrobe;
 window.renderQuickWardrobeCarousel = renderQuickWardrobeCarousel;
 window.switchWardrobeTab = switchWardrobeTab;
+window._isLikelyNonClothingImage = _isLikelyNonClothingImage;
 
 document.addEventListener('click', hideWardrobeContextMenu);
 document.addEventListener('scroll', hideWardrobeContextMenu, true);

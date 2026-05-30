@@ -204,6 +204,10 @@ export async function handleProcessTryOn(data) {
             disableProviderFallback: data.disable_provider_fallback !== undefined
                 ? !!data.disable_provider_fallback
                 : true,
+            // User's own Replicate API key (optional override for system key)
+            replicateApiKey: typeof data.replicate_api_key === 'string' && data.replicate_api_key.startsWith('r8_')
+                ? data.replicate_api_key
+                : undefined,
             signal: requestState.controller.signal,
         });
 

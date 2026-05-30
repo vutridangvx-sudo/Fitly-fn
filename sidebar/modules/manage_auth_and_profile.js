@@ -408,7 +408,7 @@ function updateUI() {
         const duplicateWarning = elements.duplicateTryOnWarning || document.getElementById('duplicate-tryon-warning');
         const duplicateWarningText = elements.duplicateTryOnWarningText || document.getElementById('duplicate-tryon-warning-text');
 
-        const currentSelectionKey = state.modelImage + '|' + state.selectedItems.map(i => i.id || i.url).join(',');
+        const currentSelectionKey = state.modelImage + '|' + state.selectedItems.map(i => i.id || i.imageUrl).join(',');
         if (window._lastSelectionKey !== currentSelectionKey) {
             window._pendingDuplicateRetry = false;
             window._lastSelectionKey = currentSelectionKey;
@@ -936,6 +936,16 @@ async function saveResults() {
             status: r.status || null,
             createdAt: r.createdAt || null,
             completedAt: r.completedAt || null,
+            clothingItems: Array.isArray(r.clothingItems)
+                ? r.clothingItems.map(item => ({
+                    imageUrl: (item.imageUrl && !item.imageUrl.startsWith('data:')) ? item.imageUrl : null,
+                    category: item.category,
+                    name: item.name,
+                    sourceUrl: item.sourceUrl,
+                    originalUrl: item.originalUrl,
+                    _originalUrl: item._originalUrl,
+                }))
+                : []
         })).filter(r => r.imageUrl); // Bỏ qua entries không có URL
         await chrome.storage.local.set({ 'fitly_results': compactResults });
     } catch (error) {
@@ -960,6 +970,16 @@ async function saveResults() {
                     status: r.status || null,
                     createdAt: r.createdAt || null,
                     completedAt: r.completedAt || null,
+                    clothingItems: Array.isArray(r.clothingItems)
+                        ? r.clothingItems.map(item => ({
+                            imageUrl: (item.imageUrl && !item.imageUrl.startsWith('data:')) ? item.imageUrl : null,
+                            category: item.category,
+                            name: item.name,
+                            sourceUrl: item.sourceUrl,
+                            originalUrl: item.originalUrl,
+                            _originalUrl: item._originalUrl,
+                        }))
+                        : []
                 })).filter(r => r.imageUrl);
                 await chrome.storage.local.set({ 'fitly_results': trimmed });
             } catch (_) {

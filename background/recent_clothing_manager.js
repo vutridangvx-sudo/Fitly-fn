@@ -235,6 +235,26 @@ export async function handleGetRecentClothing() {
 
     items = dedupeRecentClothingItems(items);
 
+    // [Domain:DataQuality] Filter out non-clothing images (icons, SVGs, tiny placeholders)
+    // that may have been saved before the save-time guard was added
+    items = items.filter(i => {
+        const url = i.imageUrl || i.image_url || '';
+        if (!url) return false;
+        if (url.startsWith('data:image/svg')) return false;
+        if (url.startsWith('data:') && url.length < 500) return false;
+        if (url.startsWith('http')) {
+            if (/\/favicon/i.test(url)) return false;
+            if (/\/icon[s]?[\-\/_]/i.test(url)) return false;
+            if (/\.svg(\?|$)/i.test(url)) return false;
+            if (/\/sprite[s]?[\-\/_\.]/i.test(url)) return false;
+            if (/\/logo[s]?[\-\/_\.]/i.test(url)) return false;
+            if (/\/1x1[\-\/_\.]/i.test(url)) return false;
+            if (/\/tracking[\-\/_\.]/i.test(url)) return false;
+            if (/\/pixel[\-\/_\.]/i.test(url)) return false;
+        }
+        return true;
+    });
+
     const wardrobeItems = data.demo_wardrobe || [];
     if (wardrobeItems.length > 0) {
         for (const wItem of wardrobeItems) {
@@ -288,6 +308,25 @@ export async function handleGetRecentClothing() {
 }
 
 export async function handleSaveRecentClothing(data) {
+    // [Domain:DataQuality] GUARD: Reject images that are clearly not clothing
+    // (icons, favicons, SVGs, tiny placeholders) to prevent junk in wardrobe
+    const imageUrl = data?.imageUrl || '';
+    if (!imageUrl) return { success: false, error: 'No image URL' };
+    if (imageUrl.startsWith('data:image/svg')) return { success: false, error: 'SVG not valid clothing' };
+    if (imageUrl.startsWith('data:') && imageUrl.length < 500) return { success: false, error: 'Image too small' };
+    if (imageUrl.startsWith('http')) {
+        const NON_CLOTHING_PATTERNS = [
+            /\/favicon/i, /\/icon[s]?[\-\/_]/i, /\.svg(\?|$)/i,
+            /\/sprite[s]?[\-\/_\.]/i, /\/logo[s]?[\-\/_\.]/i,
+            /\/badge[s]?[\-\/_\.]/i, /\/pixel[\-\/_\.]/i,
+            /\/spacer[\-\/_\.]/i, /\/blank[\-\/_\.]/i,
+            /\/1x1[\-\/_\.]/i, /\/tracking[\-\/_\.]/i,
+        ];
+        if (NON_CLOTHING_PATTERNS.some(p => p.test(imageUrl))) {
+            return { success: false, error: 'Non-clothing image detected' };
+        }
+    }
+
     const storage = await chrome.storage.local.get('recent_clothing');
     let recentClothing = dedupeRecentClothingItems(storage.recent_clothing || []);
     const incomingOriginalUrl = data.originalUrl || data.original_image_url || data.imageUrl;
