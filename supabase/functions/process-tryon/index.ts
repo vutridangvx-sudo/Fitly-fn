@@ -1253,12 +1253,13 @@ serve(async (req: Request) => {
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
       const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
-      const allowHeadwearReplacement = sortedClothing.some(item => item.headwear_mode === 'replace_reference')
+      const allowHeadwearReplacement = resolvedTryOnMode === 'copy_outfit'
+        || sortedClothing.some(item => item.headwear_mode === 'replace_reference')
       const isHeadOnlyRequest = sortedClothing.length > 0 && sortedClothing.every(
         item => String(item.category || '').toLowerCase() === 'headwear'
       )
       const identityGuardCategories = resolvedTryOnMode === 'copy_outfit'
-        ? ['full_outfit']
+        ? ['full_outfit', 'headwear']
         : sortedClothing
           .map(item => String(item.category || '').trim().toLowerCase())
           .filter(Boolean)

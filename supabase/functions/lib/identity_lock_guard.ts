@@ -115,6 +115,9 @@ function categoryAllowedZone(category: string): string {
     case 'accessory':
     case 'accessories':
       return 'the accessory placement area only, such as face, head, neck, shoulder, waist, hand, or wrist depending on the item'
+    case 'hairstyle':
+    case 'hair':
+      return 'visible uncovered hair only'
     default:
       return `${category} item surface only`
   }
@@ -132,6 +135,11 @@ export function buildIdentityLockChangeScopeInstruction(
 
   const zones = categories.map(category => `- ${category}: ${categoryAllowedZone(category)}`).join('\n')
 
+  const hasHairstyle = categories.some(c => c === 'hairstyle' || c === 'hair')
+  const hairstyleRules = hasHairstyle
+    ? `\n- A hairstyle request permits changing visible uncovered hair ONLY; do NOT alter, remove, or replace any hat, helmet, hardhat, headwear, glasses, or safety gear that exists in IMAGE A.`
+    : ''
+
   return `REQUESTED CHANGE SCOPE:
 The user intentionally requested these item categories:
 ${zones}
@@ -143,7 +151,7 @@ Scope-aware decision rules:
 - Reject only when the anatomical landmarks themselves move, scale, or become copied from the clothing reference person.
 - Still mark MISMATCH if head size, neck geometry, shoulder width, arm length, leg length, anatomical waist/hip position, stance, pose, camera framing, crop, visible body coverage, or background structure changes.
 - Still mark MISMATCH if an unrequested region changes. For example, a bottom-only request must preserve the face, head/headwear unless explicit headwear replacement is requested, upper-body clothing, arms/hands, background, and upper-torso landmarks.
-- A changed garment fit is acceptable only when it remains physically draped on the original person's unchanged body.`
+- A changed garment fit is acceptable only when it remains physically draped on the original person's unchanged body.${hairstyleRules}`
 }
 
 function buildStructuredIdentityVerifyPrompt(
@@ -731,7 +739,14 @@ export async function verifyIdentityLock(
     }
 
     // Step 3 — Ambiguous cases: use Face API as tiebreaker
-    if (structured.confidence < 0.75 || structured.verdict === 'UNCERTAIN') {
+    //   - low confidence (< 0.75)
+    //   - explicit UNCERTAIN
+    //   - MISMATCH with confidence below the high-confidence threshold (< 0.88)
+    const isAmbiguous =
+      structured.confidence < 0.75
+      || structured.verdict === 'UNCERTAIN'
+      || (structured.verdict === 'MISMATCH' && structured.confidence < 0.88)
+    if (isAmbiguous) {
       if (isFaceApiConfigured()) {
         // Dynamic threshold based on requested categories
         const faceThreshold = getFaceSimilarityThreshold(params.requestedCategories, params.occlusionLevel)
@@ -768,11 +783,16 @@ export async function verifyIdentityLock(
     }
 
     // Step 4 — Fallback: conservative — treat unclear as mismatch (refund)
+    //   Reached when verdict is ambiguous AND Face API tiebreaker is unavailable
+    //   (not configured) or errored. Reason text reflects which branch we hit.
+    const tiebreakerStatus = isFaceApiConfigured()
+      ? 'Face API tiebreaker unavailable (errored)'
+      : 'no Face API tiebreaker configured'
     return {
       match: false,
       verdict: structured.verdict || 'UNCERTAIN',
       confidence: structured.confidence,
-      reason: `No Face API configured; conservative fallback. Vision: ${structured.reason}`,
+      reason: `Conservative fallback (${tiebreakerStatus}). Vision verdict=${structured.verdict} confidence=${structured.confidence}: ${structured.reason}`,
       source: 'error_assumed_match',
     }
   } catch (error) {

@@ -74,7 +74,7 @@ async function getMasterKey(): Promise<CryptoKey> {
     // STEP 2: Import as CryptoKey for AES-GCM
     return crypto.subtle.importKey(
         'raw',
-        keyBytes,
+        keyBytes as BufferSource,
         { name: ALGORITHM, length: KEY_LENGTH },
         false,         // not extractable
         ['encrypt', 'decrypt']
@@ -157,7 +157,7 @@ export async function decrypt(
     // STEP 4: AES-256-GCM decrypt (tag verification happens automatically)
     try {
         const decrypted = await crypto.subtle.decrypt(
-            { name: ALGORITHM, iv, tagLength: TAG_LENGTH },
+            { name: ALGORITHM, iv: iv as BufferSource, tagLength: TAG_LENGTH },
             key,
             combined
         )
