@@ -140,7 +140,9 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('camera distance, framing, crop, headroom, footroom')
     expect(prompt).toContain('Do NOT zoom in, zoom out, auto-crop, recrop, or reframe the person')
     expect(prompt).toContain('full-body/head-to-toe')
-    expect(prompt).toContain('hardhat, helmet, glasses, or safety gear')
+    expect(prompt).toContain('HEAD / HAIR / HEADWEAR LOCK')
+    expect(prompt).toContain('hardhat, helmet, glasses, safety gear')
+    expect(prompt).toContain('Do NOT add, remove, replace, lift, restyle')
     expect(prompt).toContain('EYE / FACE ANCHORING (MOST CRITICAL)')
     expect(prompt).toContain('Freeze the entire region from eyebrows to cheekbones')
     expect(prompt).toContain('eyelid crease depth')
@@ -215,21 +217,22 @@ describe('reference prompt mapping', () => {
     expect(prompt).toContain('collar must wrap around the original neck naturally')
   })
 
-  it('allows explicit headwear replacement in copy outfit mode prompt', () => {
+  it('preserves headwear even if copy outfit payload asks for replacement', () => {
     const prompt = buildDirectOutfitTransferPrompt('standard', '', {
       category: 'dress',
       name: 'Dubai full set',
       headwear_mode: 'replace_reference',
     })
 
-    expect(prompt).toContain('HEADWEAR REPLACEMENT MODE')
-    expect(prompt).toContain('replace the TARGET PERSON\'s existing hardhat/helmet/hat')
-    expect(prompt).toContain('Treat the reference headwear as a required part of the requested outfit')
-    expect(prompt).toContain('its lower edge must stay above the eyebrows')
-    expect(prompt).not.toContain('If the TARGET PERSON wears a hardhat, helmet, glasses, or safety gear, preserve it exactly')
+    expect(prompt).toContain('HEAD / HAIR / HEADWEAR LOCK')
+    expect(prompt).toContain('preserve it exactly')
+    expect(prompt).toContain('Ignore all hair/headwear visible in reference clothing images')
+    expect(prompt).not.toContain('HEADWEAR REPLACEMENT MODE')
+    expect(prompt).not.toContain('replace the TARGET PERSON\'s existing hardhat/helmet/hat')
+    expect(prompt).not.toContain('Treat the reference headwear as a required part of the requested outfit')
   })
 
-  it('allows explicit headwear replacement in style mode prompt', () => {
+  it('preserves headwear even if style payload asks for replacement', () => {
     const prompt = buildTryOnPrompt({
       systemPrompt: '',
       quality: 'standard',
@@ -238,14 +241,15 @@ describe('reference prompt mapping', () => {
       ],
     })
 
-    expect(prompt).toContain('HEADWEAR REPLACEMENT MODE')
-    expect(prompt).toContain('replace the original person\'s existing hardhat/helmet/hat')
-    expect(prompt).toContain('Treat the reference headwear as a required part of the requested outfit')
-    expect(prompt).toContain('its lower edge must stay above the eyebrows')
-    expect(prompt).not.toContain('If the original person wears a hardhat, helmet, glasses, or safety gear, preserve it exactly')
+    expect(prompt).toContain('HEAD / HAIR / HEADWEAR LOCK')
+    expect(prompt).toContain('preserve it exactly')
+    expect(prompt).toContain('Ignore all hair/headwear visible in reference clothing images')
+    expect(prompt).not.toContain('HEADWEAR REPLACEMENT MODE')
+    expect(prompt).not.toContain('replace the original person\'s existing hardhat/helmet/hat')
+    expect(prompt).not.toContain('Treat the reference headwear as a required part of the requested outfit')
   })
 
-  it('describes AI-generated hairstyle without requiring a hairstyle reference image', () => {
+  it('ignores AI-generated hairstyle requests in prompt text', () => {
     const prompt = buildTryOnPrompt({
       systemPrompt: '',
       quality: 'standard',
@@ -255,18 +259,16 @@ describe('reference prompt mapping', () => {
       ],
     })
 
-    expect(prompt).toContain('AI tự tạo kiểu tóc')
-    expect(prompt).toContain('AUTO HAIRSTYLE STYLING')
-    expect(prompt).toContain('Choose a flattering hairstyle that matches the outfit')
-    expect(prompt).toContain('Keep the person\'s face, skin tone, body, pose, and visible hairline unchanged')
-    expect(prompt).toContain('If headwear covers all hair, keep the headwear and hidden hair unchanged')
-    expect(prompt).toContain('Keep the EXACT same face, hairline, skin tone, body shape from the original photo')
-    expect(prompt).not.toContain('Keep the EXACT same face, hair, skin tone, body shape from the original photo')
+    expect(prompt).not.toContain('AI tự tạo kiểu tóc')
+    expect(prompt).not.toContain('AUTO HAIRSTYLE STYLING')
+    expect(prompt).not.toContain('Choose a flattering hairstyle that matches the outfit')
+    expect(prompt).toContain('HEAD / HAIR / HEADWEAR LOCK')
+    expect(prompt).toContain('Keep the EXACT same face, hair, skin tone, body shape from the original photo')
     expect(prompt).not.toContain('you MAY remove it')
     expect(prompt).not.toContain('MAY remove it')
   })
 
-  it('allows explicit headwear removal for AI-generated hairstyle prompts', () => {
+  it('does not allow explicit headwear removal for AI-generated hairstyle prompts', () => {
     const prompt = buildTryOnPrompt({
       systemPrompt: '',
       quality: 'standard',
@@ -281,12 +283,13 @@ describe('reference prompt mapping', () => {
       ],
     })
 
-    expect(prompt).toContain('HEADWEAR REMOVAL FOR HAIRSTYLE (EXPLICIT USER CHOICE)')
-    expect(prompt).toContain('remove existing headwear only as needed to reveal the generated hairstyle')
-    expect(prompt).toContain('Keep the person\'s face, skin tone, body, pose, crop, and background unchanged')
+    expect(prompt).not.toContain('HEADWEAR REMOVAL FOR HAIRSTYLE')
+    expect(prompt).not.toContain('remove existing headwear only as needed to reveal the generated hairstyle')
+    expect(prompt).toContain('HEAD / HAIR / HEADWEAR LOCK')
+    expect(prompt).toContain('preserve it exactly')
   })
 
-  it('keeps AI-generated hairstyle as text-only style guidance in content parts', () => {
+  it('keeps AI-generated hairstyle out of style content parts', () => {
     const parts = buildStyleItemsContentParts({
       bodyImageUrl: 'https://example.com/body.jpg',
       prompt: 'VIRTUAL CLOTHING TRY-ON - STRICT ACCURACY REQUIRED',
@@ -299,7 +302,8 @@ describe('reference prompt mapping', () => {
       ],
     })
 
-    expect(parts.some(part => part.text?.includes('AUTO HAIRSTYLE STYLING'))).toBe(true)
+    expect(parts.some(part => part.text?.includes('AUTO HAIRSTYLE STYLING'))).toBe(false)
+    expect(parts.some(part => part.text?.includes('AI tự tạo kiểu tóc'))).toBe(false)
     expect(parts.filter(part => part.type === 'image_url' && part.image_url.url === 'https://example.com/shirt.jpg')).toHaveLength(1)
   })
 })

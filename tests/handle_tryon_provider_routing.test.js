@@ -134,7 +134,7 @@ describe('sidebar try-on provider routing', () => {
     expect(data.disable_provider_fallback).toBe(true)
   })
 
-  it('passes AI hairstyle as a text-only item in mix-match try-on requests', async () => {
+  it('filters AI hairstyle items out of mix-match try-on requests', async () => {
     window.state.mixMatchMode = true
     window.state.selectedItems = [
       {
@@ -159,16 +159,11 @@ describe('sidebar try-on provider routing', () => {
 
     expect(data.tryon_mode).toBe('style_items')
     expect(data.bypass_cache).toBe(true)
-    expect(data.clothing_images).toHaveLength(2)
+    expect(data.clothing_images).toHaveLength(1)
     expect(data.clothing_images[0]).toMatchObject({
       category: 'top',
       image: 'data:image/png;base64,shirt',
     })
-    expect(data.clothing_images[1]).toMatchObject({
-      category: 'hairstyle',
-      name: 'AI tự tạo kiểu tóc',
-      hairstyle_mode: 'auto',
-    })
-    expect(data.clothing_images[1].image).toBeUndefined()
+    expect(data.clothing_images.some(item => item.category === 'hairstyle')).toBe(false)
   })
 })

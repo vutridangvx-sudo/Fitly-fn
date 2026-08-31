@@ -10,7 +10,7 @@
  */
 
 export type TryOnMode = 'copy_outfit' | 'style_items'
-export type HeadwearMode = 'preserve_original' | 'replace_reference'
+export type HeadwearMode = 'preserve_original'
 
 export interface ClothingItem {
   category: string
@@ -26,6 +26,7 @@ export interface ClothingItem {
   sub_category?: string
   transfer_mode?: 'full_outfit' | 'single_item' | 'overlay'
   headwear_mode?: HeadwearMode
+  hairstyle_mode?: 'auto'
 }
 
 export interface PromptBuilderInput {
@@ -56,54 +57,30 @@ function withQualitySuffix(quality: string): string {
     : 'Photorealistic quality, clean edges, natural appearance.'
 }
 
-function shouldReplaceExistingHeadwear(items: ClothingItem[] | ClothingItem | undefined): boolean {
-  if (!items) {
-    return false
-  }
-
-  const normalizedItems = Array.isArray(items) ? items : [items]
-  return normalizedItems.some(item => item?.headwear_mode === 'replace_reference')
+function buildAutoHairstyleStylingBlock(_items: ClothingItem[]): string {
+  return ''
 }
 
 function buildHeadwearIdentityRule(
-  allowHeadwearReplacement: boolean,
+  _allowHeadwearReplacement: boolean,
   subjectLabel: string,
 ): string {
-  if (!allowHeadwearReplacement) {
-    return `- If the ${subjectLabel} wears a hardhat, helmet, glasses, or safety gear, preserve it exactly. This also applies to hats, caps, hoods, headscarves, and any hair-covering headwear; do NOT remove it, lift it, reveal hidden hair, or invent a visible hairstyle underneath unless explicit headwear replacement mode is enabled`
-  }
-
-  return `- HEADWEAR REPLACEMENT MODE: if the reference outfit clearly includes headwear (ghutra, keffiyeh, shemagh, turban, hood, headscarf, hat, cap, or similar), replace the ${subjectLabel}'s existing hardhat/helmet/hat with that reference headwear while keeping the face below the eyebrows identical`
+  return `- HEAD / HAIR / HEADWEAR LOCK: If the ${subjectLabel} wears a hardhat, helmet, glasses, safety gear, hats, caps, hoods, headscarves, or any hair-covering headwear, preserve it exactly. Do NOT add, remove, replace, lift, restyle, reveal hidden hair, or invent a visible hairstyle. Ignore all hair/headwear visible in reference clothing images.`
 }
 
 function buildHeadwearReplacementBlock(
-  allowHeadwearReplacement: boolean,
-  subjectLabel: string,
+  _allowHeadwearReplacement: boolean,
+  _subjectLabel: string,
 ): string {
-  if (!allowHeadwearReplacement) {
-    return ''
-  }
-
-  return `
-HEADWEAR REPLACEMENT (EXPLICIT USER CHOICE):
-   - Treat the reference headwear as a required part of the requested outfit, not as an optional accessory.
-   - Remove any existing headwear from the ${subjectLabel} when applying the outfit.
-   - Transfer ONLY the reference headwear design, wrap, drape, and silhouette. Never copy the reference model's face, hairline, or head shape.
-   - The face region from eyebrows to chin MUST remain identical to the ${subjectLabel}.
-   - The replacement headwear must sit naturally on top of the head and must NOT change eye shape, eyebrow position, nose, jawline, ethnicity, or head-to-body ratio.
-   - If the reference image does NOT clearly include headwear, keep the ${subjectLabel}'s original headwear instead of inventing one.
-
-${buildHeadwearRemovalGuidance()}`.trimEnd()
+  return ''
 }
 
 function buildEyeAnchoringBlock(
   subjectLabel: string,
-  allowHeadwearReplacement: boolean,
+  _allowHeadwearReplacement: boolean,
 ): string {
   const normalizedSubject = normalizeMetadataText(subjectLabel) || 'original person'
-  const headwearConstraint = allowHeadwearReplacement
-    ? `- If replacement headwear is requested, its lower edge must stay above the eyebrows and must NEVER reshape any feature below the eyebrows.`
-    : `- If the ${normalizedSubject} wears headwear, glasses, or safety gear, those items must sit naturally above/around the face and must NEVER reshape any feature below the eyebrows.`
+  const headwearConstraint = `- If the ${normalizedSubject} wears headwear, glasses, or safety gear, those items must remain unchanged and must NEVER reshape any feature below the eyebrows.`
 
   return `
 EYE / FACE ANCHORING (MOST CRITICAL):
@@ -149,6 +126,22 @@ function resolveAccessorySubCategory(item: ClothingItem): string | null {
   return null
 }
 
+function isUnsupportedHeadRegionItem(item: ClothingItem | undefined): boolean {
+  if (!item) return false
+
+  const category = normalizeMetadataText(item.category)?.toLowerCase()
+  const subCategory = resolveAccessorySubCategory(item) || normalizeMetadataText(item.sub_category)?.toLowerCase()
+  const fingerprint = [
+    category,
+    subCategory,
+    normalizeLabel(item),
+  ].filter(Boolean).join(' ').toLowerCase()
+
+  if (category === 'hairstyle' || category === 'headwear' || category === 'hair') return true
+  if (subCategory && /^(hairstyle|hair|headwear|hat|cap|beanie|helmet|hood|headscarf|turban)$/.test(subCategory)) return true
+  return /\b(hairstyle|haircut|hair style|headwear|hat|cap|beanie|helmet|hood|headscarf|turban|bucket hat)\b/.test(fingerprint)
+}
+
 function placementHint(item: ClothingItem): string {
   const itemType = normalizeLabel(item).toLowerCase()
   const category = (item.category || '').toLowerCase()
@@ -176,7 +169,7 @@ function placementHint(item: ClothingItem): string {
       case 'watch':
         return 'wear on the wrist with realistic scale and natural sleeve interaction'
       case 'hat':
-        return 'wear on top of the head matching head tilt and hairline'
+        return 'ignore this headwear reference; headwear and hair changes are disabled for identity safety'
       case 'bag':
         return 'wear as a carried bag in the correct position: shoulder, crossbody, hand, or back depending on the design'
       case 'belt':
@@ -311,15 +304,12 @@ function buildUnrequestedItemsProtection(items: ClothingItem[]): string {
       .map(item => (item.category || '').trim().toLowerCase())
       .filter(Boolean),
   )
-
   const protectedZones: string[] = []
 
   if (!requestedCategories.has('shoes')) {
     protectedZones.push('FOOTWEAR (shoes, sneakers, sandals, boots, slippers)')
   }
-  if (!requestedCategories.has('hat') && !requestedCategories.has('headwear') && !requestedCategories.has('accessory')) {
-    protectedZones.push('HEADWEAR (hats, caps, helmets, beanies, headbands)')
-  }
+  protectedZones.push('HEAD / HAIR / HEADWEAR (hair, hairline, hats, caps, helmets, beanies, headbands, hoods, headscarves)')
   if (!requestedCategories.has('bag') && !requestedCategories.has('accessory')) {
     protectedZones.push('BAGS (handbags, backpacks, tote bags, clutches)')
   }
@@ -413,6 +403,7 @@ function buildFramingLockRules(targetLabel: string, indent = '- '): string {
 
 export function sortClothingItemsForStyling(items: ClothingItem[]): ClothingItem[] {
   return [...items]
+    .filter(item => !isUnsupportedHeadRegionItem(item))
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
       const priorityA = CATEGORY_PRIORITY[a.item.category] ?? 99
@@ -458,7 +449,7 @@ export function buildDirectOutfitTransferPrompt(
   systemPrompt: string,
   referenceItem?: ClothingItem,
 ): string {
-  const allowHeadwearReplacement = shouldReplaceExistingHeadwear(referenceItem)
+  const allowHeadwearReplacement = false
   const prompt = `OUTFIT TRANSFER - TWO-PHASE PROCESS
 
 === PHASE 1: STUDY AND MEMORIZE THE TARGET PERSON (HIGHEST PRIORITY) ===
@@ -558,15 +549,17 @@ export function buildTryOnPrompt(input: PromptBuilderInput): string {
   const clothingItems = sortClothingItemsForStyling(input.clothingItems)
   const clothingNames = clothingItems.map(item => normalizeLabel(item)).join(', ')
   const clothingDetails = buildClothingDetailBlock(clothingItems)
-  const allowHeadwearReplacement = shouldReplaceExistingHeadwear(clothingItems)
+  const allowHeadwearReplacement = false
   const onePieceConversionRules = buildOnePieceConversionRules(clothingItems)
+  const autoHairstyleBlock = buildAutoHairstyleStylingBlock(clothingItems)
+  const identityHairAnchor = 'hair'
 
   const prompt = `VIRTUAL CLOTHING TRY-ON - STRICT ACCURACY REQUIRED
 
 YOU MUST FOLLOW THESE RULES EXACTLY:
 
 1. IDENTITY PRESERVATION (CRITICAL):
-   - Keep the EXACT same face, hair, skin tone, body shape from the original photo
+   - Keep the EXACT same face, ${identityHairAnchor}, skin tone, body shape from the original photo
    - Keep the EXACT same pose and background
    - CANVAS SIZE LOCK: output image width, height, and aspect ratio MUST match the original photo exactly
    - Do NOT change the output canvas to square, 3:4, 4:5, 9:16, landscape, or any provider-default size
@@ -631,6 +624,7 @@ ${buildHeadwearReplacementBlock(allowHeadwearReplacement, 'original person')}
 ${onePieceConversionRules}
 ${buildUnrequestedItemsProtection(clothingItems)}
 ${buildLegProportionLock(clothingItems)}
+${autoHairstyleBlock ? `\n${autoHairstyleBlock}` : ''}
 
 CLOTHING TO APPLY: ${clothingNames}
 

@@ -1,0 +1,61 @@
+{
+    "name": "Internet Generated VTO Test Suite",
+    "description": "Test suite using high-quality custom generated models and garments to verify extension prompt engine",
+    "cases": [
+        {
+            "id": "gen_01_yellow_dress_woman",
+            "name": "Yellow Floral Dress on European Woman",
+            "description": "European woman + yellow V-neck summer dress with small white floral patterns",
+            "model": "models/model_european_woman.png",
+            "clothing": [
+                {
+                    "image": "clothing/yellow_dress.png",
+                    "category": "dresses",
+                    "name": "Yellow Floral Dress",
+                    "is_primary": true,
+                    "sub_category": "maxi-dress"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "gen_02_denim_jacket_man",
+            "name": "Denim Jacket on Asian Man",
+            "description": "Asian man + classic blue denim jacket with metallic buttons and collar",
+            "model": "models/model_asian_man.png",
+            "clothing": [
+                {
+                    "image": "clothing/denim_jacket.png",
+                    "category": "outerwear",
+                    "name": "Classic Denim Jacket",
+                    "is_primary": true,
+                    "sub_category": "jacket"
+                }
+            ],
+            "quality": "standard"
+        },
+        {
+            "id": "gen_03_denim_dress_mix",
+            "name": "Denim Jacket + Yellow Floral Dress Layering",
+            "description": "European woman + yellow summer dress + classic denim jacket layered on top",
+            "model": "models/model_european_woman.png",
+            "clothing": [
+                {
+                    "image": "clothing/yellow_dress.png",
+                    "category": "dresses",
+                    "name": "Yellow Floral Dress",
+                    "is_primary": false,
+                    "sub_category": "maxi-dress"
+                },
+                {
+                    "image": "clothing/denim_jacket.png",
+                    "category": "outerwear",
+                    "name": "Classic Denim Jacket",
+                    "is_primary": true,
+                    "sub_category": "jacket"
+                }
+            ],
+            "quality": "standard"
+        }
+    ]
+}

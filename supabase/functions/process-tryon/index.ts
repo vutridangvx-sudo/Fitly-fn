@@ -148,9 +148,21 @@ type ExtendedClothingItem = ClothingItem & {
 }
 
 function normalizeHeadwearMode(value: unknown): ClothingItem['headwear_mode'] | undefined {
-  return value === 'replace_reference' || value === 'preserve_original'
-    ? value
-    : undefined
+  return value === 'preserve_original' ? 'preserve_original' : undefined
+}
+
+function isUnsupportedHeadRegionTryOnItem(item: ExtendedClothingItem): boolean {
+  const category = normalizeMetadataText(item.category)?.toLowerCase()
+  const subCategory = normalizeMetadataText(item.sub_category)?.toLowerCase()
+  const fingerprint = [
+    category,
+    subCategory,
+    item.name,
+  ].filter(Boolean).join(' ').toLowerCase()
+
+  if (category === 'hairstyle' || category === 'headwear' || category === 'hair') return true
+  if (subCategory && /^(hairstyle|hair|headwear|hat|cap|beanie|helmet|hood|headscarf|turban)$/.test(subCategory)) return true
+  return /\b(hairstyle|haircut|hair style|headwear|hat|cap|beanie|helmet|hood|headscarf|turban|bucket hat)\b/.test(fingerprint)
 }
 
 function sanitizeClothingItem(item: ExtendedClothingItem): ExtendedClothingItem {
@@ -597,6 +609,20 @@ serve(async (req: Request) => {
 
         clothing_images[i] = sanitizeClothingItem(item as ExtendedClothingItem)
       }
+
+      const supportedClothingImages = (clothing_images as ExtendedClothingItem[])
+        .filter(item => !isUnsupportedHeadRegionTryOnItem(item))
+      const skippedHeadRegionCount = clothing_images.length - supportedClothingImages.length
+      if (supportedClothingImages.length === 0) {
+        return new Response(JSON.stringify({
+          error: 'UNSUPPORTED_HEAD_REGION_ITEM',
+          message: 'Thử mũ/kiểu tóc đang tạm tắt để giữ khuôn mặt, mắt và tóc gốc ổn định.',
+        }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+      if (skippedHeadRegionCount > 0) {
+        console.log(`[process-tryon] Skipped ${skippedHeadRegionCount} head-region item(s); headwear/hairstyle try-on is disabled`)
+      }
+      clothing_images = supportedClothingImages
     }
 
     const resolvedTryOnMode: TryOnMode = edit_mode
@@ -649,13 +675,10 @@ serve(async (req: Request) => {
       const clothingDataList = clothing_images.map((item: ExtendedClothingItem) =>
         item.image
       )
-      const headwearModeSignature = clothing_images
-        .map((item: ExtendedClothingItem) => item.headwear_mode === 'replace_reference' ? 'replace_reference' : 'preserve_original')
-        .join('|')
       cacheKey = await generateCacheKey(
         model_image,
         clothingDataList,
-        `${quality}:${resolvedTryOnMode}:headwear=${headwearModeSignature}`,
+        `${quality}:${resolvedTryOnMode}:head-region=preserve`,
       )
       const { data: cachedResult } = await userClient
         .from('tryon_history')
@@ -882,6 +905,7 @@ serve(async (req: Request) => {
           clothingImageUrls = await Promise.all(
             sortedClothing.map(async (item) => {
               const itemImage = item.image || ''
+
               if (!itemImage) {
                 throw new Error(`Missing clothing image for category ${item.category || 'unknown'}`)
               }
@@ -910,16 +934,22 @@ serve(async (req: Request) => {
             })
           )
           sortedClothing = await Promise.all(
-            sortedClothing.map((item, idx) =>
-              maybeInferMetadataForItem(item, clothingImageUrls[idx], openrouterApiKey)
-            )
+            sortedClothing.map((item, idx) => {
+              if (!clothingImageUrls[idx]) {
+                return sanitizeClothingItem(item)
+              }
+              return maybeInferMetadataForItem(item, clothingImageUrls[idx], openrouterApiKey)
+            })
           )
 
           if (openrouterApiKey) {
             const extractionResults = await Promise.all(
-              sortedClothing.map((item, idx) =>
-                maybeExtractGarment(openrouterApiKey!, clothingImageUrls[idx], String(item.category || ''))
-              )
+              sortedClothing.map((item, idx) => {
+                if (!clothingImageUrls[idx]) {
+                  return { extracted: false, imageUrl: '' }
+                }
+                return maybeExtractGarment(openrouterApiKey!, clothingImageUrls[idx], String(item.category || ''))
+              })
             )
             extractionResults.forEach((result, idx) => {
               if (result.extracted) {
@@ -1253,19 +1283,13 @@ serve(async (req: Request) => {
         item.name || item.sub_category || `REFERENCE ITEM ${index + 1}`
       )
       const fidelityTargets = getGarmentFidelityTargets(sortedClothing, clothingImageUrls, resolvedTryOnMode)
-      const allowHeadwearReplacement = resolvedTryOnMode === 'copy_outfit'
-        || sortedClothing.some(item => item.headwear_mode === 'replace_reference')
-      const isHeadOnlyRequest = sortedClothing.length > 0 && sortedClothing.every(
-        item => String(item.category || '').toLowerCase() === 'headwear'
-      )
+      const allowHeadwearReplacement = false
       const identityGuardCategories = resolvedTryOnMode === 'copy_outfit'
-        ? ['full_outfit', 'headwear']
+        ? ['full_outfit']
         : sortedClothing
           .map(item => String(item.category || '').trim().toLowerCase())
           .filter(Boolean)
-      const headwearVerifyContext = allowHeadwearReplacement
-        ? 'The person\'s headwear was intentionally replaced. The head region above eyebrows is expected to differ. Focus verification ONLY on: face below eyebrows (eyes, nose, mouth, jawline), neck, and pose. Do NOT flag body silhouette drift — the body/torso should be unchanged but minor lighting/shadow differences from headwear change are acceptable and NOT a mismatch.'
-        : undefined
+      const headwearVerifyContext = undefined
       let refinementAttempted = false
       const replicateVerifier = replicateApiKey ? new IdentityVerifier(replicateApiKey) : null
       const replicateRefiner = replicateApiKey ? new IdentityRefiner(replicateApiKey, REPLICATE_MODEL) : null
@@ -1467,35 +1491,32 @@ serve(async (req: Request) => {
               'Garment-fidelity refinement applied to restore garment color/material accuracy.'
             )
 
-            // Skip post-refinement body_lock for head-only requests
-            if (!isHeadOnlyRequest) {
-              bodyCheck = await verifyBodyLock('refined')
-              if (!bodyCheck.match) {
-                guardResults.body_lock = 'failed'
-                const refundResult = await refundTryOnIfProcessing(
-                  serviceClient,
-                  userId,
-                  tryonId,
-                  gemsRequired,
-                  'BODY_SILHOUETTE_DRIFT: Identity/body lock guard failed after refinement',
-                )
-                return new Response(JSON.stringify({
-                  error: 'BODY_SILHOUETTE_DRIFT',
-                  message: refundResult.refunded
-                    ? 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.'
-                    : 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Không thể hoàn gems (trạng thái đã thay đổi).',
-                  tryon_id: tryonId,
-                  gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
-                  refunded: refundResult.refunded,
-                  detail: (bodyCheck as Record<string, unknown>).reason || `verdict=${bodyCheck.verdict} confidence=${'confidence' in bodyCheck ? bodyCheck.confidence : 'N/A'} source=${'source' in bodyCheck ? bodyCheck.source : 'phase' in bodyCheck ? bodyCheck.phase : 'unknown'}`,
-                  guard_debug: { body_lock: bodyCheck },
-                  warning_codes: warningCodes,
-                  guard_results: guardResults,
-                }), {
-                  status: 422,
-                  headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-                })
-              }
+            bodyCheck = await verifyBodyLock('refined')
+            if (!bodyCheck.match) {
+              guardResults.body_lock = 'failed'
+              const refundResult = await refundTryOnIfProcessing(
+                serviceClient,
+                userId,
+                tryonId,
+                gemsRequired,
+                'BODY_SILHOUETTE_DRIFT: Identity/body lock guard failed after refinement',
+              )
+              return new Response(JSON.stringify({
+                error: 'BODY_SILHOUETTE_DRIFT',
+                message: refundResult.refunded
+                  ? 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Gems đã được hoàn lại.'
+                  : 'Kết quả đã làm thay đổi form thân trên/torso so với ảnh gốc. Không thể hoàn gems (trạng thái đã thay đổi).',
+                tryon_id: tryonId,
+                gems_remaining: refundResult.newBalance ?? await fetchCurrentBalance(userClient, userId),
+                refunded: refundResult.refunded,
+                detail: (bodyCheck as Record<string, unknown>).reason || `verdict=${bodyCheck.verdict} confidence=${'confidence' in bodyCheck ? bodyCheck.confidence : 'N/A'} source=${'source' in bodyCheck ? bodyCheck.source : 'phase' in bodyCheck ? bodyCheck.phase : 'unknown'}`,
+                guard_debug: { body_lock: bodyCheck },
+                warning_codes: warningCodes,
+                guard_results: guardResults,
+              }), {
+                status: 422,
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+              })
             }
 
             fidelityResults = await runGarmentFidelityChecks()

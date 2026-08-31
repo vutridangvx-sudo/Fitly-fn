@@ -176,14 +176,17 @@ function _createPickerModal(imageUrl, options = {}) {
     chipsContainer.className = 'qcp-chips';
 
     // Category chips — select but don't dismiss; pre-select defaultCategory if provided
-    let _pickerSelectedCategory = defaultCategory || null;
+    const allowedDefaultCategory = QUICK_PICKER_CATEGORIES.some(cat => cat.key === defaultCategory)
+        ? defaultCategory
+        : null;
+    let _pickerSelectedCategory = allowedDefaultCategory;
     let _pickerIsOwned = false;
 
     // Confirm button — created before chip loop so click handlers can reference it
     const confirmBtn = document.createElement('button');
     confirmBtn.className = 'btn btn-primary btn-full qcp-confirm-btn';
     confirmBtn.type = 'button';
-    confirmBtn.disabled = !defaultCategory;
+    confirmBtn.disabled = !allowedDefaultCategory;
     confirmBtn.innerHTML = `<span class="material-symbols-outlined">check</span> <span>${_t(confirmTextKey, confirmTextFallback)}</span>`;
     confirmBtn.addEventListener('click', () => {
         if (_pickerSelectedCategory) {
@@ -197,7 +200,7 @@ function _createPickerModal(imageUrl, options = {}) {
         chip.type = 'button';
         chip.dataset.category = cat.key;
         chip.innerHTML = `${cat.emoji} <span>${_t(cat.labelKey, cat.fallback)}</span>`;
-        if (cat.key === defaultCategory) {
+        if (cat.key === allowedDefaultCategory) {
             chip.classList.add('active');
         }
         chip.addEventListener('click', () => {

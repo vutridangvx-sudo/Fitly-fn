@@ -313,10 +313,14 @@ function updateUI() {
     }
 
     // Clothing / selected items display
-    renderSelectedBubbles();
+    if (typeof window.renderSelectedBubbles === 'function') {
+        window.renderSelectedBubbles();
+    }
 
     // Outfit slots grid — sync 5 category slots with state.selectedItems
-    if (window.renderOutfitSlotsGrid) renderOutfitSlotsGrid();
+    if (typeof window.renderOutfitSlotsGrid === 'function') {
+        window.renderOutfitSlotsGrid();
+    }
 
     // Clothing image (legacy)
     if (elements.clothingImage && elements.clothingPlaceholder && elements.clothingImageContainer) {

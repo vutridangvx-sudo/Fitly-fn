@@ -13,9 +13,12 @@ Chrome extension cho virtual try-on thời trang. Extension hoạt động với
 
 - 2026-05-18: Cài đặt CPR (Compress, Preserve, Resume) cho Claude Code và adapt pattern cho Roo Code
 - 2026-05-18: Cài đặt Code Insights CLI để phân tích AI coding sessions
+- 2026-06-01: Tạo script tests/tryon_ai_judge.mjs, workflow /test-tryon và skill virtual-tryon-regression-tester để tự động hóa regression testing và visual prompt evaluation.
 
 ## Next Steps
 
+- Chạy test và chấm điểm visual results bằng AI-as-a-Judge
+- Tối ưu hóa modular prompt engine dựa trên diagnostics và prompt suggestions của AI Judge
 - Tiếp tục phát triển features theo roadmap
 - Sử dụng `/compress` cuối mỗi session để lưu context
 - Sử dụng `/resume` đầu mỗi session để restore context

@@ -24,6 +24,7 @@ export const OPENROUTER_MODEL_CANDIDATES = [
   'google/gemini-2.5-flash-image',
 ]
 export const OPENROUTER_MODEL = OPENROUTER_MODEL_CANDIDATES[0]
+export const OPENROUTER_IMAGE_MAX_TOKENS = 1024
 
 export interface OpenRouterImageResponse {
   type: 'image_url'
@@ -81,6 +82,19 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
+function getOpenRouterImageMaxTokens(): number {
+  const rawValue = (globalThis as {
+    Deno?: { env?: { get?: (key: string) => string | undefined } }
+  }).Deno?.env?.get?.('OPENROUTER_IMAGE_MAX_TOKENS')
+  const parsedValue = Number(rawValue)
+
+  if (!Number.isInteger(parsedValue) || parsedValue <= 0) {
+    return OPENROUTER_IMAGE_MAX_TOKENS
+  }
+
+  return parsedValue
+}
+
 export async function callOpenRouter(
   apiKey: string,
   contentParts: OpenRouterContentPart[],
@@ -122,6 +136,7 @@ export async function callOpenRouter(
       },
     ],
     modalities: ['image', 'text'],
+    max_tokens: getOpenRouterImageMaxTokens(),
   }
 
   const response = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
@@ -223,12 +238,21 @@ export async function callOpenRouterWithRetry(
         // Move to next model candidate immediately.
         const errorStr = lastError.message
         const isRateLimit = errorStr.includes('429')
+        const isInsufficientCredits =
+          errorStr.includes('402') ||
+          errorStr.toLowerCase().includes('requires more credits')
         const isClientFatal =
           errorStr.includes('400') ||
           errorStr.includes('401') ||
+          isInsufficientCredits ||
           errorStr.includes('403') ||
           errorStr.includes('404') ||
           errorStr.includes('422')
+
+        if (isInsufficientCredits) {
+          console.log(`[OpenRouter] ⏭️ Aborting OpenRouter retries due to insufficient credits`)
+          throw lastError
+        }
 
         if (isClientFatal && !isRateLimit) {
           console.log(`[OpenRouter] ⏭️ Switching model due to client error on ${modelName}`)

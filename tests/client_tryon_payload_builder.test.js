@@ -71,18 +71,18 @@ describe('client try-on payload builder', () => {
     expect(payload.transfer_mode).toBe('single_item')
   })
 
-  it('passes through explicit headwear replacement mode for copy outfit requests', () => {
+  it('does not pass through headwear replacement mode for copy outfit requests', () => {
     const payload = window.buildTryOnPayloadItem({
       category: 'dress',
       name: 'Dubai Full Set',
       headwearMode: 'replace_reference',
     }, 0, 'copy_outfit', 'data:image/png;base64,ghi')
 
-    expect(payload.headwear_mode).toBe('replace_reference')
+    expect(payload.headwear_mode).toBeUndefined()
     expect(payload.transfer_mode).toBe('full_outfit')
   })
 
-  it('marks AI hairstyle items without sending a reference image', () => {
+  it('does not create AI hairstyle payload modes', () => {
     const payload = window.buildTryOnPayloadItem({
       category: 'hairstyle',
       name: 'AI tự tạo kiểu tóc',
@@ -92,13 +92,13 @@ describe('client try-on payload builder', () => {
 
     expect(payload.category).toBe('hairstyle')
     expect(payload.name).toBe('AI tự tạo kiểu tóc')
-    expect(payload.image).toBeUndefined()
-    expect(payload.hairstyle_mode).toBe('auto')
+    expect(payload.image).toBe('data:image/svg+xml,%3Csvg%3E%3C/svg%3E')
+    expect(payload.hairstyle_mode).toBeUndefined()
     expect(payload.headwear_mode).toBeUndefined()
     expect(payload.transfer_mode).toBe('single_item')
   })
 
-  it('passes through explicit headwear removal mode for AI hairstyle requests', () => {
+  it('does not pass through headwear removal mode for AI hairstyle requests', () => {
     const payload = window.buildTryOnPayloadItem({
       category: 'hairstyle',
       name: 'AI tự tạo kiểu tóc',
@@ -107,12 +107,32 @@ describe('client try-on payload builder', () => {
       headwearMode: 'remove_for_hairstyle',
     }, 2, 'style_items', 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E')
 
-    expect(payload.image).toBeUndefined()
-    expect(payload.hairstyle_mode).toBe('auto')
-    expect(payload.headwear_mode).toBe('remove_for_hairstyle')
+    expect(payload.image).toBe('data:image/svg+xml,%3Csvg%3E%3C/svg%3E')
+    expect(payload.hairstyle_mode).toBeUndefined()
+    expect(payload.headwear_mode).toBeUndefined()
   })
 
-  it('marks manual hairstyle slot references as hairstyle or headwear references', () => {
+  it('detects manual hairstyle or headwear references as unsupported for try-on', () => {
+    expect(window.isUnsupportedHeadRegionTryOnItem({
+      category: 'hairstyle',
+      name: 'Bucket hat reference',
+      imageUrl: 'https://example.com/bucket-hat.jpg',
+    })).toBe(true)
+    expect(window.isUnsupportedHeadRegionTryOnItem({
+      category: 'accessories',
+      subCategory: 'hat',
+      name: 'Bucket hat reference',
+      imageUrl: 'https://example.com/bucket-hat.jpg',
+    })).toBe(true)
+    expect(window.isUnsupportedHeadRegionTryOnItem({
+      category: 'accessories',
+      subCategory: 'bag',
+      name: 'Leather bag',
+      imageUrl: 'https://example.com/bag.jpg',
+    })).toBe(false)
+  })
+
+  it('does not turn manual hairstyle slot references into headwear replacement mode', () => {
     const payload = window.buildTryOnPayloadItem({
       category: 'hairstyle',
       name: 'Bucket hat reference',
@@ -120,13 +140,13 @@ describe('client try-on payload builder', () => {
     }, 1, 'style_items', 'data:image/png;base64,hat')
 
     expect(payload.category).toBe('hairstyle')
-    expect(payload.sub_category).toBe('hat')
+    expect(payload.sub_category).toBeUndefined()
     expect(payload.hairstyle_mode).toBeUndefined()
-    expect(payload.headwear_mode).toBe('replace_reference')
+    expect(payload.headwear_mode).toBeUndefined()
     expect(payload.image).toBe('data:image/png;base64,hat')
   })
 
-  it('keeps manual hairstyle-only references out of headwear replacement mode', () => {
+  it('keeps manual hairstyle-only references out of special modes', () => {
     const payload = window.buildTryOnPayloadItem({
       category: 'hairstyle',
       name: 'Short haircut reference',
@@ -134,7 +154,8 @@ describe('client try-on payload builder', () => {
     }, 1, 'style_items', 'data:image/png;base64,hair')
 
     expect(payload.category).toBe('hairstyle')
-    expect(payload.sub_category).toBe('hairstyle')
+    expect(payload.sub_category).toBeUndefined()
     expect(payload.headwear_mode).toBeUndefined()
+    expect(payload.hairstyle_mode).toBeUndefined()
   })
 })

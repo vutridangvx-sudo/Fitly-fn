@@ -52,7 +52,7 @@ function renderModalDom() {
                 <div class="upload-category-chips">
                     <button class="upload-category-chip" data-category="top" type="button">Top</button>
                     <button class="upload-category-chip" data-category="bottom" type="button">Bottom</button>
-                    <button class="upload-category-chip" data-category="hairstyle" type="button">Hairstyle / Hat</button>
+                    <button class="upload-category-chip" data-category="accessories" type="button">Accessories</button>
                 </div>
                 <button id="confirm-upload-clothing-btn" type="button" disabled>Save</button>
             </div>
@@ -118,13 +118,15 @@ describe('upload modal web selection', () => {
         vi.restoreAllMocks();
     });
 
-    it('preselects the hairstyle/headwear category when opened from that slot', () => {
+    it('does not preselect unsupported hairstyle/headwear category when opened from legacy callers', () => {
         window.openUploadClothingModal({
             presetCategory: 'hairstyle',
             autoSelectSlot: true,
         });
 
-        expect(document.querySelector('.upload-category-chip[data-category="hairstyle"]')?.classList.contains('active')).toBe(true);
+        expect(document.querySelector('.upload-category-chip[data-category="hairstyle"]')).toBeNull();
+        expect(document.querySelector('.upload-category-chip.active')).toBeNull();
+        expect(document.getElementById('confirm-upload-clothing-btn').disabled).toBe(true);
     });
 
     it('claims picked web images into the upload preview when the web tab is active', async () => {

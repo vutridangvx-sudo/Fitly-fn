@@ -53,17 +53,14 @@ function renderFixture() {
             ${slotMarkup('outerwear', 'Áo khoác', 'checkroom')}
             ${slotMarkup('shoes', 'Giày', 'footprint')}
             ${slotMarkup('accessories', 'Phụ kiện', 'eyeglasses')}
-            ${slotMarkup('hairstyle', 'Kiểu tóc / mũ', 'content_cut')}
         </div>
         <div id="slot-dropdown-panel" class="slot-dropdown-panel hidden"></div>
         <span id="slot-dropdown-title"></span>
         <button id="slot-dropdown-filter-btn" type="button"></button>
         <button id="slot-dropdown-upload-btn" type="button"></button>
-        <button id="slot-dropdown-ai-hairstyle-btn" type="button" class="hidden"></button>
         <div id="slot-dropdown-items"></div>
         <div id="slot-dropdown-empty" class="hidden">
             <button class="slot-dropdown-upload-empty-btn" type="button"></button>
-            <button class="slot-dropdown-ai-hairstyle-empty-btn hidden" type="button"></button>
         </div>
     `;
 }
@@ -109,14 +106,14 @@ describe('outfit slots layout regression', () => {
         vi.restoreAllMocks();
     });
 
-    it('keeps all seven slots as direct grid children with standalone remove buttons', () => {
+    it('keeps all six supported slots as direct grid children with standalone remove buttons', () => {
         // Parse the real index.html into the jsdom document (same origin, no SecurityError)
         const parser = new DOMParser();
         const doc = parser.parseFromString(indexHtml, 'text/html');
         const grid = doc.querySelector('#outfit-slots-grid');
         const slots = Array.from(grid.children).filter(el => el.classList.contains('outfit-slot'));
 
-        expect(slots).toHaveLength(7);
+        expect(slots).toHaveLength(6);
 
         slots.forEach(slot => {
             const directChildren = Array.from(slot.children);
@@ -269,32 +266,10 @@ describe('outfit slots layout regression', () => {
         expect(window.openUploadClothingModal).not.toHaveBeenCalled();
     });
 
-    it('shows an AI hairstyle option only for the hairstyle dropdown', () => {
+    it('does not render a hairstyle slot or AI hairstyle dropdown option', () => {
         window.initOutfitSlots();
 
-        window.openSlotDropdown('hairstyle');
-        expect(document.getElementById('slot-dropdown-ai-hairstyle-btn')?.classList.contains('hidden')).toBe(false);
-
-        window.openSlotDropdown('top');
-        expect(document.getElementById('slot-dropdown-ai-hairstyle-btn')?.classList.contains('hidden')).toBe(true);
-    });
-
-    it('selects AI-generated hairstyle as a removable hairstyle slot item', async () => {
-        window.initOutfitSlots();
-        window.openSlotDropdown('hairstyle');
-
-        document.getElementById('slot-dropdown-ai-hairstyle-btn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(window.state.selectedItems).toHaveLength(1);
-        expect(window.state.selectedItems[0]).toMatchObject({
-            category: 'hairstyle',
-            name: 'AI tự tạo kiểu tóc',
-            isAutoHairstyle: true,
-        });
-        expect(window.state.selectedItems[0].imageUrl).toContain('data:image/svg+xml');
-        expect(document.querySelector('.outfit-slot[data-slot-category="hairstyle"] .outfit-slot-filled')?.classList.contains('hidden')).toBe(false);
-        expect(document.getElementById('slot-dropdown-panel')?.classList.contains('hidden')).toBe(true);
+        expect(document.querySelector('.outfit-slot[data-slot-category="hairstyle"]')).toBeNull();
+        expect(document.getElementById('slot-dropdown-ai-hairstyle-btn')).toBeNull();
     });
 });

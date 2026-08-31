@@ -985,16 +985,6 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
             </div>
         </div>
     `;
-    const headwearReplaceHtml = `
-            <label style="display:flex;gap:10px;align-items:flex-start;background:rgba(79,70,229,0.08);border-radius:10px;padding:10px 12px;margin-top:8px;cursor:pointer">
-                <input type="checkbox" data-action="replace-headwear" style="margin-top:2px">
-                <span style="display:block;font-size:12px;color:var(--color-foreground,#4a4a4a);line-height:1.45">
-                    <strong style="display:block;color:#4338ca;margin-bottom:2px">🧕 ${t('tryon_replace_headwear_title', { default: 'Thay headwear hiện có' })}</strong>
-                    ${t('tryon_replace_headwear_desc', { default: 'Nếu outfit tham chiếu có khăn trùm đầu, mũ, turban hoặc headwear tương tự, hãy thay luôn mũ/helmet hiện tại của người mẫu bằng headwear đó.' })}
-                </span>
-            </label>
-        `;
-
     const overlay = document.createElement('div');
     overlay.className = 'unified-tryon-dialog fitly-confirm-backdrop';
     overlay.innerHTML = `
@@ -1013,7 +1003,6 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
             </div>
             ${warningsHtml}
             ${transferChoiceHtml || transferHtml}
-            <div data-role="headwear-wrap">${headwearReplaceHtml}</div>
             <div class="fitly-confirm-buttons" style="margin-top:14px">
                 <button class="fitly-confirm-btn fitly-confirm-btn-cancel" data-action="cancel">${t('close') || 'Để sau'}</button>
                 <button class="fitly-confirm-btn fitly-confirm-btn-confirm type-tryon" data-action="proceed">${t('tryon_confirm_btn') || '✨ Thử ngay'}</button>
@@ -1028,7 +1017,6 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
 
     const dialogEl = overlay.querySelector('.fitly-confirm-dialog');
     const summaryEls = overlay.querySelectorAll('[data-role="tryon-mode-summary"]');
-    const headwearWrap = overlay.querySelector('[data-role="headwear-wrap"]');
     const modeButtons = overlay.querySelectorAll('[data-tryon-mode]');
 
     function syncTryOnModeUi() {
@@ -1049,10 +1037,6 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
             button.style.boxShadow = isActive ? '0 0 0 2px rgba(79,70,229,0.12)' : 'none';
             button.style.background = isActive ? 'rgba(79,70,229,0.06)' : '#fff';
         });
-
-        if (headwearWrap) {
-            headwearWrap.style.display = selectedTryOnMode === 'copy_outfit' ? '' : 'none';
-        }
     }
 
     modeButtons.forEach((button) => {
@@ -1071,17 +1055,11 @@ function showUnifiedTryOnDialog({ allWarnings, gemCost, currentBalance, onModelI
 
     overlay.querySelector('[data-action="proceed"]').addEventListener('click', () => {
         const outfitTargetItem = items.find(item => onModelItems?.includes(item)) || items[0];
-        const replaceHeadwear = !!overlay.querySelector('[data-action="replace-headwear"]')?.checked;
         items.forEach(item => {
             if (selectedTryOnMode === 'copy_outfit') {
                 item.transferMode = item === outfitTargetItem ? 'full_outfit' : 'single_item';
-                if (item === outfitTargetItem) {
-                    item.headwearMode = replaceHeadwear ? 'replace_reference' : 'preserve_original';
-                    item.headwear_mode = item.headwearMode;
-                } else {
-                    delete item.headwearMode;
-                    delete item.headwear_mode;
-                }
+                delete item.headwearMode;
+                delete item.headwear_mode;
             } else {
                 item.transferMode = 'single_item';
                 delete item.headwearMode;

@@ -115,4 +115,13 @@ describe('auth/profile wardrobe saved-state detection', () => {
 
         expect(document.getElementById('add-clothing-to-wardrobe-btn')?.classList.contains('hidden')).toBe(true);
     });
+
+    it('does not crash when selected item renderers have not loaded yet', () => {
+        delete window.renderSelectedBubbles;
+        delete global.renderSelectedBubbles;
+        delete window.renderOutfitSlotsGrid;
+        delete global.renderOutfitSlotsGrid;
+
+        expect(() => window.updateUI()).not.toThrow();
+    });
 });
