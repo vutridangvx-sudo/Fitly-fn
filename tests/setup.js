@@ -124,8 +124,22 @@ const mockSupabase = {
     setSession: vi.fn(async ({ access_token, refresh_token }) => {
       if (access_token) mockStorage.set('auth_token', access_token)
       if (refresh_token) mockStorage.set('refresh_token', refresh_token)
-      return { data: { session: { access_token, refresh_token } }, error: null }
-    })
+      return {
+        data: {
+          session: {
+            access_token,
+            refresh_token,
+            user: { id: 'test-user' }
+          }
+        },
+        error: null
+      }
+    }),
+    getUser: vi.fn(async () => ({
+      data: { user: { id: 'test-user' } },
+      error: null
+    })),
+    signOut: vi.fn(async () => ({ error: null }))
   },
   supabaseUrl: 'https://test.supabase.co',
   supabaseKey: 'test-anon-key'
@@ -143,6 +157,8 @@ global.resetMockStorage = () => {
   mockSupabase.auth.getSession.mockClear()
   mockSupabase.auth.refreshSession.mockClear()
   mockSupabase.auth.setSession.mockClear()
+  mockSupabase.auth.getUser.mockClear()
+  mockSupabase.auth.signOut.mockClear()
 }
 
 // Helper để set token với TTL cụ thể
@@ -168,4 +184,3 @@ global.setMockRefreshResult = (result) => {
 
 // Helper to get mock supabase for direct assertions
 global.getMockSupabase = () => mockSupabase
-
