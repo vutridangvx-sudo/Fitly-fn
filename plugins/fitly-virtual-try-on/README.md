@@ -13,6 +13,16 @@ An initial ChatGPT/Codex plugin that turns Fitly's strongest virtual try-on rule
 
 This version is stateless. It does not connect to the Fitly account, wardrobe, gem balance, Supabase database, or payment system.
 
+## Mobile (recommended for the MVP)
+
+The files in `mobile-gpt/` provide a phone-friendly setup that uses ChatGPT's native image generation. End users can run it from the ChatGPT mobile app after a one-time Custom GPT setup, or paste the included quick prompt into a normal mobile chat.
+
+This is the fastest path to test the Fitly experience on a phone. It needs no Cloudflare Worker, remote MCP server, shared Fitly JWT, or Supabase credentials.
+
+The local Codex plugin folder itself is not installed directly from Android or iOS. A production ChatGPT plugin with Fitly accounts, wardrobe, and gem balance should instead expose a public HTTPS `/mcp` endpoint and authenticate each user independently.
+
+See [mobile-gpt/SETUP.md](mobile-gpt/SETUP.md).
+
 ## Try it
 
 Start a new conversation with the plugin enabled, attach:

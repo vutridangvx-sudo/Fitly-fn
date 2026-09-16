@@ -1,0 +1,15 @@
+{
+  "name": "Fitly Virtual Try-On",
+  "description": "Thử quần áo lên ảnh, giữ nguyên nhận dạng và phom dáng.",
+  "capabilities": {
+    "image_generation": true,
+    "web_browsing": false,
+    "code_interpreter": false
+  },
+  "conversation_starters": [
+    "Thử các món đồ này lên ảnh của tôi.",
+    "Phối các món này thành một outfit.",
+    "Giữ nguyên khuôn mặt và cơ thể, chỉ đổi quần áo.",
+    "Try these clothes on my photo."
+  ]
+}
