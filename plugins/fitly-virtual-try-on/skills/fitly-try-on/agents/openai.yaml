@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fitly Virtual Try-On"
+  short_description: "Virtual clothing try-on with identity preservation"
+  default_prompt: "Try these clothes on my photo."
