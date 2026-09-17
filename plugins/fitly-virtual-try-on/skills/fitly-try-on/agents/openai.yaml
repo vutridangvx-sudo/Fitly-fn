@@ -1,4 +1,5 @@
 interface:
   display_name: "Fitly Virtual Try-On"
-  short_description: "Virtual clothing try-on with identity preservation"
-  default_prompt: "Try these clothes on my photo."
+  short_description: "Try clothes on photos while preserving identity"
+  brand_color: "#6D5DFB"
+  default_prompt: "Use $fitly-try-on to try these clothes on my photo while preserving my identity."

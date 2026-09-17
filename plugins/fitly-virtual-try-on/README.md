@@ -2,6 +2,15 @@
 
 An initial ChatGPT/Codex plugin that turns Fitly's strongest virtual try-on rules into a reusable image-editing skill.
 
+## Download
+
+Ready-to-upload packages are committed under `dist/`:
+
+- [fitly-try-on-skill.zip](dist/fitly-try-on-skill.zip) — standalone skill with `SKILL.md` at the ZIP root.
+- [fitly-virtual-try-on-plugin.zip](dist/fitly-virtual-try-on-plugin.zip) — portable plugin containing the skill for ChatGPT distribution.
+
+Read [UPLOAD_TO_CHATGPT.md](UPLOAD_TO_CHATGPT.md) before installing. Uploading a ZIP as a normal chat attachment does not install it.
+
 ## What this MVP does
 
 - Accepts a person photo and one or more garment references in the conversation.
@@ -13,19 +22,17 @@ An initial ChatGPT/Codex plugin that turns Fitly's strongest virtual try-on rule
 
 This version is stateless. It does not connect to the Fitly account, wardrobe, gem balance, Supabase database, or payment system.
 
-## Mobile (recommended for the MVP)
+## Mobile
 
-The files in `mobile-gpt/` provide a phone-friendly setup that uses ChatGPT's native image generation. End users can run it from the ChatGPT mobile app after a one-time Custom GPT setup, or paste the included quick prompt into a normal mobile chat.
+Standalone local skills are not installed directly in ChatGPT mobile. For mobile distribution, use the portable plugin package, install or publish the plugin through a supported ChatGPT plugin workflow, then use it from the mobile app.
 
-This is the fastest path to test the Fitly experience on a phone. It needs no Cloudflare Worker, remote MCP server, shared Fitly JWT, or Supabase credentials.
-
-The local Codex plugin folder itself is not installed directly from Android or iOS. A production ChatGPT plugin with Fitly accounts, wardrobe, and gem balance should instead expose a public HTTPS `/mcp` endpoint and authenticate each user independently.
+For an immediate no-install test, the files in `mobile-gpt/` provide a phone-friendly workflow using ChatGPT's native image generation. It needs no Cloudflare Worker, remote MCP server, shared Fitly JWT, or Supabase credentials.
 
 See [mobile-gpt/SETUP.md](mobile-gpt/SETUP.md).
 
 ## Try it
 
-Start a new conversation with the plugin enabled, attach:
+Attach:
 
 1. one clear person photo; and
 2. one or more clear garment photos.
@@ -47,4 +54,4 @@ python3 /root/.codex/skills/.system/skill-creator/scripts/quick_validate.py \
 python3 /root/.codex/skills/.system/plugin-creator/scripts/validate_plugin.py .
 ```
 
-Both validators pass for this scaffold.
+Both validators pass for this package.

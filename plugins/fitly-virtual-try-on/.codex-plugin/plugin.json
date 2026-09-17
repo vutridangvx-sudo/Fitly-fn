@@ -1,6 +1,6 @@
 {
   "name": "fitly-virtual-try-on",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Photorealistic virtual clothing try-on in ChatGPT with identity and garment fidelity safeguards.",
   "author": {
     "name": "Dang Vu008",
