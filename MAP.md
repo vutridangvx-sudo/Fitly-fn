@@ -1,7 +1,7 @@
 # Fitly — Codebase Map
 
-> Chrome Extension v1.1.8 · Manifest V3 · Virtual Try-On
-> Cập nhật: 2026-05-19
+> Chrome Extension v1.1.15 · Manifest V3 · Virtual Try-On
+> Cập nhật: 2026-09-30
 
 ---
 
@@ -13,15 +13,15 @@
 | `background/` | Tập hợp các handler & service chạy trong Service Worker: auth, wardrobe, try-on, sync, payment |
 | `content_scripts/` | Scripts inject vào trang web: phát hiện ảnh thời trang, hover button, floating popup kết quả, region capture |
 | `sidebar/` | UI panel chính (HTML + JS modules): wardrobe, try-on workflow, outfit gallery, auth, settings |
-| `sidebar/modules/` | 32 module JS của sidebar — mỗi file quản lý một màn hình hoặc modal cụ thể |
+| `sidebar/modules/` | 33 module JS của sidebar — mỗi file quản lý một màn hình hoặc modal cụ thể |
 | `popup/` | Popup nhỏ khi click icon extension (popup.html + popup.js) và result-popup.html |
 | `lib/` | Shared libraries dùng chung giữa sidebar và content scripts: i18n, Supabase client, icons, validator |
 | `lib/locales/` | 9 file ngôn ngữ (en, vi, ja, ko, zh, th, id, es, fr) — được load vào trang qua manifest |
 | `extension/config.js` | Khởi tạo Supabase client dùng chung cho toàn bộ background modules |
-| `supabase/` | Backend: 14 Edge Functions (Deno), 23 DB migrations, RLS policies, Polar payment setup |
+| `supabase/` | Backend: 13 Edge Functions (Deno) + `functions/lib` shared, 24 DB migrations, RLS policies, Polar payment setup |
 | `supabase/functions/` | Edge Functions: process-tryon, upload-image, check-and-deduct-gems, polar-webhook, v.v. |
 | `supabase/migrations/` | Lịch sử schema DB — từ initial schema đến rate limits, refund reports |
-| `tests/` | ~70 test files (Vitest + Playwright e2e) bao gồm unit tests cho từng module |
+| `tests/` | ~75 unit test files (Vitest + Playwright e2e) bao gồm unit tests cho từng module |
 | `control-server/` | Local dev server phục vụ automation / test harness cho try-on pipeline |
 | `web/` | Landing page `index.html` cho fitly.app (standalone, không phải extension) |
 | `_locales/` | Chrome extension i18n manifest strings (`__MSG_extension_name__`, v.v.) |
@@ -148,7 +148,7 @@ Upload item mới
 
 ### Sidebar Layer (loaded via `<script>` trong index.html)
 
-Tất cả 32 modules trong `sidebar/modules/` đều được load. Modules quan trọng nhất:
+Tất cả 33 modules trong `sidebar/modules/` đều được load. Modules quan trọng nhất:
 
 | File | Kích thước | Vai trò |
 |---|---|---|
@@ -163,6 +163,30 @@ Tất cả 32 modules trong `sidebar/modules/` đều được load. Modules qua
 | `handle_upload_clothing_modal.js` | **36 KB** | Modal upload clothing |
 | `state_and_config.js` | **7.8 KB** | Global state + i18n helpers — mọi module sidebar đều phụ thuộc |
 | `message_listener.js` | **19 KB** | Nhận tất cả messages từ service worker |
+
+#### Các module sidebar còn lại (tra nhanh theo tên)
+
+| File | Vai trò |
+|---|---|
+| `collection_picker.js` | Modal chọn collection để thêm item |
+| `compare_outfit_side_by_side.js` | So sánh 2 outfit side-by-side (drag & drop, carousel, share) |
+| `confirm_dialog.js` | Dialog xác nhận thay thế `window.confirm()` |
+| `handle_add_wardrobe_modal.js` | Modal xác nhận + chọn category khi thêm vào tủ đồ từ context menu |
+| `image_crop_modal.js` | Modal crop vùng ảnh khi ảnh quá phức tạp |
+| `image_lightbox.js` | Lightbox phóng to kết quả (zoom, pan, phím tắt) |
+| `manage_all_outfits_page.js` | Màn hình "All Outfits" — grid, filter, select, compare, lookbook |
+| `manage_gems_and_language_panel.js` | Panel mua Gems + đổi ngôn ngữ |
+| `manage_help_page.js` | Help page + FAQ accordion |
+| `manage_lookbook_editor_v2.js` | Lookbook Editor v2 (text layer, sticker, background, export PNG) |
+| `manage_provider_settings.js` | UI + logic AI Provider Settings |
+| `manage_share_lookbook.js` | Chia sẻ Lookbook — outfit swap, text, social share, canvas export |
+| `manage_user_models.js` | Ảnh model của user — load, render, add, delete, set default |
+| `outfit_history.js` | Outfit history — persistence, CRUD, render danh sách |
+| `overlay_helpers.js` | Loading/error/success overlay, toast |
+| `page_image_picker.js` | Chọn ảnh từ trang web đang mở (bỏ qua các trang bị hạn chế) |
+| `privacy_consent_manager.js` | Consent upload ảnh sinh trắc học (GDPR Art.9) |
+| `purchase_gems_handler.js` | Mua Gems qua Polar.sh, đồng bộ tiền tệ theo ngôn ngữ |
+| `share_result_modal.js` | Modal share mạng xã hội thay `navigator.share` |
 
 ### Content Scripts (luôn inject vào mọi trang)
 
@@ -202,7 +226,7 @@ Những files không được file nào khác `import` hoặc reference.
 
 ### Files trong sidebar không load trong index.html
 
-Tất cả 32 modules trong `sidebar/modules/` **đều được load** trong `sidebar/index.html` — không có dead code ở sidebar layer.
+Tất cả 33 modules trong `sidebar/modules/` **đều được load** trong `sidebar/index.html` — không có dead code ở sidebar layer.
 
 ---
 

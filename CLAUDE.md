@@ -22,3 +22,16 @@
 - Use Vanilla CSS for maximum flexibility. Do not use TailwindCSS unless explicitly requested.
 - Ensure all interactive elements have unique, descriptive IDs for browser testing.
 - UI elements must support 4 interactive states (default, hover, focus, active/disabled) and adhere to WCAG AA guidelines.
+
+## Session Bootstrap (đọc trước, đừng quét lại cả repo)
+Hai file dưới đây được nạp tự động vào mọi chat mới — dùng chúng để định vị file cần mở thay vì grep/đọc toàn bộ repo:
+
+@MAP.md
+@CONTEXT.md
+
+- Chi tiết sâu hơn (chỉ mở khi cần): `.planning/codebase/` (ARCHITECTURE, STRUCTURE, CONVENTIONS, TESTING, INTEGRATIONS, CONCERNS).
+- Lệnh thường dùng: `npm test` (Vitest unit), `npm run test:e2e` (Playwright), `npm run build` (bundle supabase-js vào `lib/supabase.min.js`). Edge Functions ở `supabase/functions/*` (Deno), migrations ở `supabase/migrations/`.
+
+## Giữ trí nhớ giữa các chat
+- Cuối mỗi phiên làm việc có thay đổi đáng kể: cập nhật `CONTEXT.md` (Recent Decisions, Next Steps, Known Issues) — ngắn gọn, tối đa ~5 dòng mỗi phiên.
+- Khi thêm/xóa/đổi tên file hoặc thay đổi luồng chính: cập nhật mục tương ứng trong `MAP.md` ngay trong cùng commit.
