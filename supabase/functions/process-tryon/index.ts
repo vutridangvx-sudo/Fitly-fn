@@ -686,6 +686,8 @@ serve(async (req: Request) => {
         .eq('cache_key', cacheKey)
         .eq('status', 'completed')
         .not('result_image_url', 'is', null)
+        // SECURITY: kết quả đã hoàn gem "Không hài lòng" không được phục vụ miễn phí lại qua cache
+        .is('refunded_at', null)
         .limit(1)
         .maybeSingle()
       if (cachedResult?.result_image_url) {
@@ -693,10 +695,11 @@ serve(async (req: Request) => {
 
         // FIX: Update created_at and completed_at so the cached item floats to the top of history
         // This prevents the bug where old cached items vanish on reload because they aren't in the top 50.
-        userClient.from('tryon_history').update({
+        // user role chỉ được sửa result_image_url (migration 021) → dùng service role + lọc user_id
+        serviceClient.from('tryon_history').update({
           created_at: new Date().toISOString(),
           completed_at: new Date().toISOString()
-        }).eq('id', cachedResult.id).then(({ error }: { error: { message: string; code?: string } | null }) => {
+        }).eq('id', cachedResult.id).eq('user_id', userId).then(({ error }: { error: { message: string; code?: string } | null }) => {
           if (error) console.error('[process-tryon] Failed to bump cached tryon timestamp:', error)
         })
 
@@ -775,7 +778,7 @@ serve(async (req: Request) => {
     }
 
     // 7. Deduct gems
-    const { data: newBalance, error: deductError } = await userClient.rpc('deduct_gems_atomic', {
+    const { data: newBalance, error: deductError } = await serviceClient.rpc('deduct_gems_atomic', {
       p_user_id: userId, p_amount: gemsRequired, p_tryon_id: tryonId,
     })
     if (deductError) {
@@ -803,7 +806,7 @@ serve(async (req: Request) => {
       })
 
     if (initTryonError) {
-      await userClient.rpc('refund_gems_atomic', {
+      await serviceClient.rpc('refund_gems_atomic', {
         p_user_id: userId,
         p_amount: gemsRequired,
         p_tryon_id: tryonId,

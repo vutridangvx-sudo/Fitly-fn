@@ -29,6 +29,30 @@ supabase functions deploy upload-image --project-ref YOUR_PROJECT_REF
 supabase functions deploy
 ```
 
+## Gem Security Hardening (migration 021) — thứ tự deploy bắt buộc
+
+Migration `021_harden_gem_security.sql` thu hồi quyền ghi gem của client. Deploy theo đúng thứ tự,
+thử trên staging trước:
+
+```bash
+# 1. Database
+supabase db push            # hoặc chạy 021_harden_gem_security.sql trong SQL Editor
+
+# 2. Edge Functions dùng service role cho deduct/refund
+supabase functions deploy process-tryon
+supabase functions deploy get-tryon-status
+supabase functions deploy refund-unsatisfied-tryon   # mới — nút "Không hài lòng"
+
+# 3. Phát hành extension mới (REFUND_GEMS gọi refund-unsatisfied-tryon)
+```
+
+Extension cũ gọi trực tiếp `rpc('refund_gems_atomic')` sẽ nhận `permission denied` sau bước 1
+(nút "Không hài lòng" báo lỗi, không mất gem) cho tới khi user cập nhật extension.
+
+Sau khi apply, kiểm tra bằng JWT của một user thường (phải bị từ chối):
+`PATCH /rest/v1/profiles {"gems_balance":999}`, `POST /rest/v1/rpc/add_gems`,
+`POST /rest/v1/rpc/refund_gems_atomic`, `POST /rest/v1/tryon_history`, `GET /rest/v1/wardrobe_quota_status`.
+
 ## Environment Variables
 
 Edge Functions cần các environment variables sau (configure trong Supabase Dashboard):

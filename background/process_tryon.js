@@ -4,7 +4,7 @@
  * Layer: Application / Feature (Orchestrator)
  *
  * Data Contract:
- * - Exports: handleProcessTryOn, handleRefundGems
+ * - Exports: handleProcessTryOn, handleCancelTryOn, handleRefundGems (re-export from request_unsatisfied_refund.js)
  *
  * REFACTOR NOTE: Logic extracted to sub-modules:
  * - resolve_tryon_auth.js  → auth + demo mode resolution
@@ -12,12 +12,10 @@
  * - upload_tryon_result.js  → permanent storage upload + DB update
  */
 
-import { supabase } from '../extension/config.js';
-import { isDemoMode, getAuthToken } from './auth_state_manager.js';
+import { getAuthToken } from './auth_state_manager.js';
 import { demoState, SUPABASE_AUTH_KEY, SUPABASE_AUTH_URL as SUPABASE_URL } from './ENVIRONMENT_CONFIG.js';
 import { handleSaveRecentClothing } from './recent_clothing_manager.js';
 import { compressImageBlob, blobToBase64, COMPRESS_MAX_DIMENSION, COMPRESS_QUALITY } from './image_compressor.js';
-import { isGuestMode } from './auth_handlers.js';
 import { log } from './debug_logger.js';
 
 import { resolveTryOnAuth } from './resolve_tryon_auth.js';
@@ -410,164 +408,7 @@ async function _prepareImages(data) {
 }
 
 // ============================================================================
-// REFUND ABUSE PREVENTION — Rate-limit + validation (security fix)
+// REFUND "KHÔNG HÀI LÒNG" — moved to request_unsatisfied_refund.js (server-enforced)
+// Re-exported here so existing imports (message_routing.js) keep working.
 // ============================================================================
-const _refundRateLimit = new Map();  // key: userId → { count, windowStart }
-const _REFUND_MAX_PER_WINDOW = 3;
-const _REFUND_WINDOW_MS = 60_000;   // 1 minute
-const _GEM_COST_STANDARD = 10;       // Must match frontend GEM_COST_STANDARD
-
-/** Check rate limit — returns true if allowed, false if exceeded */
-function _checkRefundRateLimit(userId) {
-    const now = Date.now();
-
-    // Memory cleanup: purge expired entries when Map grows large
-    if (_refundRateLimit.size > 50) {
-        for (const [key, entry] of _refundRateLimit) {
-            if (now - entry.windowStart > _REFUND_WINDOW_MS * 2) {
-                _refundRateLimit.delete(key);
-            }
-        }
-    }
-
-    const entry = _refundRateLimit.get(userId);
-
-    if (!entry || (now - entry.windowStart) > _REFUND_WINDOW_MS) {
-        // New window
-        _refundRateLimit.set(userId, { count: 1, windowStart: now });
-        return true;
-    }
-
-    if (entry.count >= _REFUND_MAX_PER_WINDOW) {
-        return false;  // Rate limited
-    }
-
-    entry.count++;
-    return true;
-}
-
-export async function handleRefundGems(data) {
-    const guestMode = await isGuestMode();
-    const demoMode = await isDemoMode();
-    const refundAmount = data.amount || 1;
-
-    log('[Fitly] Processing gem refund:', data.reason, 'Amount:', refundAmount);
-
-    // FIX (LOW #15): Generate a refund audit ID so every refund operation is traceable.
-    // The RPC stores p_tryon_id; when data.tryonId is absent or invalid, generate a UUID.
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    let auditRefundId = null;
-    if (data.tryonId && uuidRegex.test(data.tryonId)) {
-        auditRefundId = data.tryonId;
-    } else {
-        try {
-            auditRefundId = globalThis.crypto?.randomUUID?.() || null;
-        } catch (e) {
-            auditRefundId = null;
-        }
-    }
-
-    // SECURITY: Validate refund amount — only allow standard gem cost
-    if (refundAmount > _GEM_COST_STANDARD || refundAmount <= 0) {
-        console.warn('[Fitly] Refund rejected: invalid amount', refundAmount, 'expected <=', _GEM_COST_STANDARD);
-        return { success: false, error: 'Invalid refund amount' };
-    }
-
-    // SECURITY: maxBalance cap — refund must not push balance above pre-tryon level
-    const maxBalance = typeof data.maxBalance === 'number' ? data.maxBalance : null;
-
-    if (demoMode || guestMode) {
-        // SECURITY: Guest/demo rate-limit using session key
-        const guestKey = 'guest_' + (guestMode ? 'guest' : 'demo');
-        if (!_checkRefundRateLimit(guestKey)) {
-            return { success: false, error: 'Quá nhiều yêu cầu hoàn gem. Vui lòng thử lại sau.' };
-        }
-
-        let currentBalance = demoState.gemsBalance;
-        if (guestMode) {
-            const storageData = await chrome.storage.local.get('guest_gems_balance');
-            currentBalance = storageData.guest_gems_balance ?? demoState.gemsBalance;
-        }
-
-        // SECURITY: Cap refund so balance never exceeds pre-tryon level
-        let cappedRefund = refundAmount;
-        if (maxBalance != null) {
-            cappedRefund = Math.min(refundAmount, Math.max(0, maxBalance - currentBalance));
-            if (cappedRefund <= 0) {
-                return { success: true, gems_remaining: currentBalance, newBalance: currentBalance, capped: true };
-            }
-        }
-
-        const newBalance = currentBalance + cappedRefund;
-        demoState.gemsBalance = newBalance;
-
-        if (guestMode) {
-            await chrome.storage.local.set({ guest_gems_balance: newBalance });
-        }
-
-        chrome.runtime.sendMessage({
-            type: 'GEMS_BALANCE_UPDATED',
-            balance: newBalance
-        }).catch(() => { });
-
-        return { success: true, gems_remaining: newBalance };
-    }
-
-    try {
-        const token = await getAuthToken();
-        if (!token) return { success: false, error: 'Unauthorized' };
-
-        const tokenData = await chrome.storage.local.get(['user']);
-        const userId = tokenData.user?.id;
-        if (!userId) return { success: false, error: 'User missing' };
-
-        // SECURITY: Rate-limit per authenticated user
-        if (!_checkRefundRateLimit(userId)) {
-            console.warn('[Fitly] Refund rate-limited for user:', userId);
-            return { success: false, error: 'Quá nhiều yêu cầu hoàn gem. Vui lòng thử lại sau.' };
-        }
-
-        // SECURITY: If maxBalance provided, cap refund to prevent balance exceeding pre-tryon level
-        let cappedAmount = refundAmount;
-        if (maxBalance != null) {
-            // First get current balance to compute cap
-            const { data: currentBal } = await supabase
-                .from('profiles')
-                .select('gems_balance')
-                .eq('id', userId)
-                .single();
-            if (currentBal?.gems_balance != null) {
-                cappedAmount = Math.min(refundAmount, Math.max(0, maxBalance - currentBal.gems_balance));
-                if (cappedAmount <= 0) {
-                    return { success: true, gems_remaining: currentBal.gems_balance, newBalance: currentBal.gems_balance, capped: true };
-                }
-            }
-        }
-
-        const { data: newBalance, error: rpcError } = await supabase.rpc('refund_gems_atomic', {
-            p_user_id: userId,
-            p_amount: cappedAmount,
-            p_tryon_id: auditRefundId || null
-        });
-
-        if (rpcError) {
-            console.error('[Fitly] DB Refund RPC failed:', rpcError.message, rpcError.code);
-            return { success: false, error: 'Refund request failed: ' + rpcError.message };
-        }
-
-        const result = { gems_remaining: newBalance };
-
-        if (result.gems_remaining !== undefined) {
-            demoState.gemsBalance = result.gems_remaining;
-            chrome.runtime.sendMessage({
-                type: 'GEMS_BALANCE_UPDATED',
-                balance: result.gems_remaining
-            }).catch(() => { });
-        }
-
-        return { success: true, gems_remaining: result.gems_remaining, newBalance: result.gems_remaining };
-    } catch (error) {
-        console.error('[Fitly] handleRefundGems error:', error);
-        return { success: false, error: error.message };
-    }
-}
+export { handleRefundGems } from './request_unsatisfied_refund.js';

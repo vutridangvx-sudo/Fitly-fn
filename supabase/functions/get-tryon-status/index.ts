@@ -81,6 +81,10 @@ serve(async (req: Request) => {
     }
 
     const userId = user.id
+    // Ghi tryon_history / hoàn gem chỉ qua service role (migration 021 khóa quyền ghi của user)
+    const serviceClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
 
     // 2. Get tryon_id từ URL
     const url = new URL(req.url)
@@ -147,22 +151,8 @@ serve(async (req: Request) => {
           console.error('Failed to cancel prediction:', cancelError)
         }
 
-        // Refund gems
-        await supabase.rpc('refund_gems_atomic', {
-          p_user_id: userId,
-          p_amount: tryonRecord.gems_used,
-          p_tryon_id: tryonId,
-        })
-
-        // Update status to failed
-        await supabase
-          .from('tryon_history')
-          .update({
-            status: 'failed',
-            error_message: 'Processing timeout after 60 seconds',
-            completed_at: new Date().toISOString(),
-          })
-          .eq('id', tryonId)
+        // Refund đúng 1 lần: chỉ request chuyển được processing → failed mới hoàn gem
+        await failTryOnAndRefundOnce(serviceClient, userId, tryonId, tryonRecord.gems_used, 'Processing timeout after 60 seconds')
 
         const { data: profile } = await supabase
           .from('profiles')
@@ -193,22 +183,8 @@ serve(async (req: Request) => {
       } catch (replicateError) {
         console.error('Failed to get prediction status:', replicateError)
 
-        // Refund gems
-        await supabase.rpc('refund_gems_atomic', {
-          p_user_id: userId,
-          p_amount: tryonRecord.gems_used,
-          p_tryon_id: tryonId,
-        })
-
-        // Update status to failed
-        await supabase
-          .from('tryon_history')
-          .update({
-            status: 'failed',
-            error_message: 'Failed to check AI processing status',
-            completed_at: new Date().toISOString(),
-          })
-          .eq('id', tryonId)
+        // Refund đúng 1 lần: chỉ request chuyển được processing → failed mới hoàn gem
+        await failTryOnAndRefundOnce(serviceClient, userId, tryonId, tryonRecord.gems_used, 'Failed to check AI processing status')
 
         const errorMsg = replicateError instanceof Error ? replicateError.message : String(replicateError)
         throw new Error(`REPLICATE_ERROR: ${errorMsg}`)
@@ -232,8 +208,8 @@ serve(async (req: Request) => {
           tryonId
         )
 
-        // Update tryon_history
-        await supabase
+        // Update tryon_history (chỉ khi vẫn đang processing — không ghi đè trạng thái đã cancel/failed)
+        await serviceClient
           .from('tryon_history')
           .update({
             status: 'completed',
@@ -241,6 +217,8 @@ serve(async (req: Request) => {
             completed_at: new Date().toISOString(),
           })
           .eq('id', tryonId)
+          .eq('user_id', userId)
+          .eq('status', 'processing')
 
         const { data: profile } = await supabase
           .from('profiles')
@@ -264,22 +242,8 @@ serve(async (req: Request) => {
       } else if (prediction.status === 'failed' || prediction.status === 'canceled') {
         console.log(`Try-on ${tryonId} failed: ${prediction.error}`)
 
-        // Refund gems
-        await supabase.rpc('refund_gems_atomic', {
-          p_user_id: userId,
-          p_amount: tryonRecord.gems_used,
-          p_tryon_id: tryonId,
-        })
-
-        // Update status to failed
-        await supabase
-          .from('tryon_history')
-          .update({
-            status: 'failed',
-            error_message: prediction.error || 'AI processing failed',
-            completed_at: new Date().toISOString(),
-          })
-          .eq('id', tryonId)
+        // Refund đúng 1 lần: chỉ request chuyển được processing → failed mới hoàn gem
+        await failTryOnAndRefundOnce(serviceClient, userId, tryonId, tryonRecord.gems_used, prediction.error || 'AI processing failed')
 
         const { data: profile } = await supabase
           .from('profiles')
@@ -334,6 +298,47 @@ serve(async (req: Request) => {
     return createErrorResponse(errorResponse)
   }
 })
+
+/**
+ * Helper: Chuyển try-on sang failed và hoàn gem — atomic theo trạng thái.
+ * Nhiều request poll song song chỉ có 1 request chuyển được processing → failed nên chỉ hoàn 1 lần.
+ */
+async function failTryOnAndRefundOnce(
+  serviceClient: any,
+  userId: string,
+  tryonId: string,
+  gemsUsed: number,
+  errorMessage: string,
+): Promise<boolean> {
+  const { data: transitioned, error: updateError } = await serviceClient
+    .from('tryon_history')
+    .update({
+      status: 'failed',
+      error_message: errorMessage,
+      completed_at: new Date().toISOString(),
+    })
+    .eq('id', tryonId)
+    .eq('user_id', userId)
+    .eq('status', 'processing')
+    .select('id')
+    .maybeSingle()
+
+  if (updateError && updateError.code !== 'PGRST116') {
+    console.error('[get-tryon-status] Failed to mark try-on as failed:', updateError)
+  }
+  if (!transitioned?.id || !(gemsUsed > 0)) return false
+
+  const { error: refundError } = await serviceClient.rpc('refund_gems_atomic', {
+    p_user_id: userId,
+    p_amount: gemsUsed,
+    p_tryon_id: tryonId,
+  })
+  if (refundError) {
+    console.error('[get-tryon-status] Refund failed:', refundError)
+    return false
+  }
+  return true
+}
 
 /**
  * Helper: Download result từ Replicate và upload to Supabase Storage
