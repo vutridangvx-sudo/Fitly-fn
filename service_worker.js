@@ -17,6 +17,7 @@ import { supabase } from './extension/config.js';
 import { markSessionReady } from './background/session_ready_gate.js';
 import { initDemoState } from './background/ENVIRONMENT_CONFIG.js';
 import { cropScreenshot } from './background/crop_screenshot.js';
+import { isMessageAllowedFromSender } from './background/validate_message_sender.js';
 
 function looksLikeImageUrl(url) {
     if (!url || typeof url !== 'string') return false;
@@ -189,6 +190,15 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 // Setup Message Routing
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // SECURITY: content script (chạy trên trang web) chỉ được gửi các message an toàn;
+    // auth/gems/xóa dữ liệu... chỉ nhận từ trang của extension (sidebar, popup).
+    const senderCheck = isMessageAllowedFromSender(chrome.runtime.id, message, sender);
+    if (!senderCheck.allowed) {
+        console.warn('[SW] Rejected message', message?.type, 'from', sender?.url, '-', senderCheck.reason);
+        sendResponse({ success: false, error: 'FORBIDDEN_SENDER' });
+        return false;
+    }
+
     // Xử lý message STORE_CONTEXT_MENU_IMAGE từ content script
     if (message.type === 'STORE_CONTEXT_MENU_IMAGE') {
         chrome.storage.session.set({
