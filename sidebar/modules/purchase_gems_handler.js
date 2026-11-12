@@ -41,7 +41,7 @@ function syncDisplayedGemsBalance(balance) {
     const panelBalance = document.getElementById('gems-panel-balance');
     const panelTries = document.getElementById('gems-panel-tries');
     if (panelBalance) panelBalance.textContent = balance;
-    if (panelTries) panelTries.textContent = Math.floor(balance / GEM_COST_STANDARD);
+    if (panelTries) panelTries.textContent = Math.max(0, Math.floor(balance / GEM_COST_STANDARD));
 }
 
 function clearPendingPaymentMonitor() {

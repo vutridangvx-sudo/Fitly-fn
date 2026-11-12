@@ -5,9 +5,11 @@
  *
  * Flow:
  * 1. Xác thực webhook theo Standard Webhooks.
- * 2. Chỉ xử lý event `order.paid`.
- * 3. Resolve user/package từ metadata hoặc product mapping.
- * 4. Bỏ qua delivery trùng và cộng gems đúng một lần.
+ * 2. `order.paid`: resolve package theo sản phẩm THỰC TẾ đã thanh toán (product_id → price_id),
+ *    metadata.package_id chỉ là fallback; không bao giờ tin số gem trong metadata.
+ *    Bỏ qua delivery trùng và cộng gems đúng một lần.
+ * 3. `order.refunded` / `order.updated` (status refunded|partially_refunded): thu hồi gem theo tỷ lệ
+ *    hoàn tiền qua reverse_gem_purchase (idempotent). Số dư có thể âm (nợ gem).
  */
 
 // @ts-nocheck — Deno runtime file: deno.land và Deno.env không được VS Code TS server nhận dạng
@@ -18,13 +20,14 @@ import { Webhook } from 'npm:standardwebhooks'
 
 import { createCorsHeaders } from '../lib/security_headers.ts'
 import { getDecryptedKey } from '../lib/crypto_vault.ts'
-import { extractPolarOrderContext } from '../lib/polar.ts'
+import { computePolarRefundRatio, extractPolarOrderContext } from '../lib/polar.ts'
 
 async function findGemPackageForOrder(supabaseAdmin: ReturnType<typeof createClient>, orderContext: ReturnType<typeof extractPolarOrderContext>) {
+  // Sản phẩm thực trả trước, metadata sau — metadata không quyết định số gem
   const lookupStrategies = [
-    ['id', orderContext.packageId],
     ['gateway_product_id', orderContext.productId],
     ['gateway_price_id', orderContext.productPriceId],
+    ['id', orderContext.packageId],
   ] as const
 
   for (const [column, value] of lookupStrategies) {
@@ -46,17 +49,59 @@ async function findGemPackageForOrder(supabaseAdmin: ReturnType<typeof createCli
     }
   }
 
-  if (orderContext.gems) {
-    return {
-      id: orderContext.packageId,
-      name: orderContext.packageName || 'Polar purchase',
-      gems: orderContext.gems,
-      gateway_product_id: orderContext.productId,
-      gateway_price_id: orderContext.productPriceId,
-    }
+  return null
+}
+
+function jsonResponse(body: Record<string, unknown>, status: number, corsHeaders: Record<string, string>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+const REFUND_ORDER_STATUSES = ['refunded', 'partially_refunded']
+
+async function handleOrderRefund(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  payload: { type: string; data: Record<string, unknown> },
+  corsHeaders: Record<string, string>,
+) {
+  const orderId = typeof payload.data?.id === 'string' ? payload.data.id : null
+  const status = typeof payload.data?.status === 'string' ? payload.data.status : null
+
+  if (payload.type === 'order.updated' && !REFUND_ORDER_STATUSES.includes(status || '')) {
+    return jsonResponse({ received: true, ignored: `order.updated:${status}` }, 200, corsHeaders)
   }
 
-  return null
+  const ratio = computePolarRefundRatio(payload.data)
+  if (!orderId || ratio === null || ratio <= 0) {
+    console.warn('[polar-webhook] Refund event without usable amounts — manual review:', { orderId, status })
+    return jsonResponse({ received: true, ignored: 'refund_amount_unknown' }, 200, corsHeaders)
+  }
+
+  const { data, error } = await supabaseAdmin.rpc('reverse_gem_purchase', {
+    p_gateway_provider: 'polar',
+    p_gateway_transaction_id: orderId,
+    p_refund_ratio: ratio,
+  })
+
+  if (error) {
+    if (error.message?.includes('PURCHASE_NOT_FOUND')) {
+      // order.paid có thể chưa được xử lý → trả lỗi để Polar retry
+      console.warn('[polar-webhook] Refund before purchase recorded, will retry:', orderId)
+      return new Response('Purchase not recorded yet', { status: 409 })
+    }
+    console.error('[polar-webhook] Error reversing gems:', error)
+    return new Response('Database error', { status: 500 })
+  }
+
+  const row = Array.isArray(data) ? data[0] : data
+  console.log(`[polar-webhook] ↩️ order=${orderId} ratio=${ratio} reversed=${row?.gems_reversed} balance=${row?.new_balance}`)
+  return jsonResponse({
+    received: true,
+    order_id: orderId,
+    gems_reversed: row?.gems_reversed ?? 0,
+  }, 200, corsHeaders)
 }
 
 serve(async (req) => {
@@ -104,6 +149,15 @@ serve(async (req) => {
     }
 
     const payload = JSON.parse(payloadText)
+
+    if (payload.type === 'order.refunded' || payload.type === 'order.updated') {
+      const supabaseAdmin = createClient(
+        Deno.env.get('SUPABASE_URL') ?? '',
+        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+      )
+      return await handleOrderRefund(supabaseAdmin, payload, corsHeaders)
+    }
+
     if (payload.type !== 'order.paid') {
       return new Response(JSON.stringify({ received: true, ignored: payload.type }), {
         status: 200,

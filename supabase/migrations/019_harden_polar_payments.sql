@@ -49,7 +49,9 @@ BEGIN
   JOIN pg_class rel ON rel.oid = con.conrelid
   WHERE rel.relname = 'gem_transactions'
     AND con.contype = 'c'
-    AND pg_get_constraintdef(con.oid) ILIKE '%type IN (%';
+    AND (con.conname = 'gem_transactions_type_check'
+         OR pg_get_constraintdef(con.oid) ILIKE '%type IN (%'
+         OR pg_get_constraintdef(con.oid) ILIKE '%type = ANY%');
 
   IF existing_constraint IS NOT NULL THEN
     EXECUTE format('ALTER TABLE gem_transactions DROP CONSTRAINT %I', existing_constraint);

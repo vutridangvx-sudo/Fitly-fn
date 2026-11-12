@@ -11,7 +11,7 @@
  * 1. Validate JWT → extract user_id
  * 2. Lookup gem_cost từ gem_costs table (hoặc dùng override)
  * 3. Check balance >= cost
- * 4. Deduct atomically via deduct_gems_atomic RPC
+ * 4. Deduct atomically via deduct_gems_atomic RPC (RPC tự ghi gem_transactions)
  * 5. Return result
  *
  * Security Note:
@@ -133,13 +133,7 @@ serve(async (req) => {
       })
     }
 
-    // 6. Log transaction
-    await serviceClient.from('gem_transactions').insert({
-      user_id: user.id,
-      amount: -gemCost,
-      type: 'used',
-      description: `${action} (${gemCost} gems)`,
-    })
+    // deduct_gems_atomic đã ghi gem_transactions — không ghi thêm (tránh sổ cái bị trừ 2 lần)
 
     console.log(`[check-and-deduct-gems] ✅ ${action}: ${gemCost} gems deducted for user ${user.id}`)
 

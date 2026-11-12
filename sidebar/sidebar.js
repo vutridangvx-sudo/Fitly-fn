@@ -37,6 +37,8 @@ async function init() {
     listenForMessages();
     listenForStorageChanges();
     setupAuthStateListener();
+    // Giá gem lấy từ server (không chặn khởi động)
+    refreshGemCostsFromServer();
 
     if (DEV_BYPASS_LOGIN) {
         console.log('[Fitly] 🧪 DEV_BYPASS_LOGIN enabled — skipping auth UI, showing main content');

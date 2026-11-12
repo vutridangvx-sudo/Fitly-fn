@@ -53,6 +53,23 @@ Sau khi apply, kiểm tra bằng JWT của một user thường (phải bị t�
 `PATCH /rest/v1/profiles {"gems_balance":999}`, `POST /rest/v1/rpc/add_gems`,
 `POST /rest/v1/rpc/refund_gems_atomic`, `POST /rest/v1/tryon_history`, `GET /rest/v1/wardrobe_quota_status`.
 
+## Migration 022 — hoàn tiền Polar & giá gem
+
+```bash
+supabase db push   # 022_gem_ledger_and_chargebacks.sql (sau 021)
+supabase functions deploy polar-webhook create-polar-checkout check-and-deduct-gems process-tryon
+```
+
+- **Polar dashboard → Webhooks:** bật thêm event `order.refunded` và `order.updated` cho endpoint `polar-webhook`.
+  Thử một đơn hoàn tiền một phần + toàn phần trên **Polar sandbox** trước: payload hoàn tiền được parse
+  theo các trường `status`, `refunded_amount`, `net_amount` / `amount` / `subtotal_amount - discount_amount`.
+  Nếu không xác định được số tiền, webhook bỏ qua và log `refund_amount_unknown` để xử lý thủ công.
+- Số dư gem có thể âm sau khi hoàn tiền (user đã tiêu gem). User nợ không thử đồ được cho tới khi nạp thêm.
+- Giá gem: server tính theo `ai_config.cost_standard` / `cost_hd`; sidebar đọc cùng giá này (cache 1h).
+  Đổi giá chỉ cần cập nhật `ai_config` — không cần phát hành lại extension.
+- `process-tryon` phải deploy cùng lúc với 022 (nó đọc `ai_config` bằng service role; bản cũ đọc bằng
+  quyền user sẽ bị từ chối và rơi về giá mặc định 1/2 gem).
+
 ## Environment Variables
 
 Edge Functions cần các environment variables sau (configure trong Supabase Dashboard):

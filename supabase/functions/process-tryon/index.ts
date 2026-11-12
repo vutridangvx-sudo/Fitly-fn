@@ -634,7 +634,8 @@ serve(async (req: Request) => {
     }
 
     // 4. Load ai_config
-    const { data: aiConfig } = await userClient
+    // service role: client không còn quyền đọc system_prompt (migration 022)
+    const { data: aiConfig } = await serviceClient
       .from('ai_config')
       .select('system_prompt, cost_standard, cost_hd')
       .eq('id', 'default')

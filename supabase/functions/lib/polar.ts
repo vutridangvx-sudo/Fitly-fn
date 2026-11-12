@@ -145,3 +145,41 @@ export function extractPolarOrderContext(orderData: Record<string, unknown> | nu
     gems: asPositiveInteger(metadata.gems),
   }
 }
+
+// ============================================================================
+// Refund handling (order.refunded / order.updated)
+// ============================================================================
+
+export const POLAR_REFUND_EVENT_TYPES = ['order.refunded', 'order.updated'] as const
+
+function asNonNegativeNumber(value: unknown): number | null {
+  const parsed = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''))
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
+/**
+ * Tính tỷ lệ (0..1) số gem cần thu hồi cho một order đã hoàn tiền.
+ * - status 'refunded' → thu hồi toàn bộ (1).
+ * - Có refunded_amount → chia cho số tiền gốc trước thuế (net_amount → amount → subtotal - discount).
+ *   refunded_amount được coi là lũy kế; DB chỉ trừ phần chênh lệch so với lần trước nên gọi lặp an toàn.
+ * - Không xác định được → null (webhook bỏ qua, không đoán).
+ */
+export function computePolarRefundRatio(orderData: Record<string, unknown> | null | undefined): number | null {
+  const data = orderData && typeof orderData === 'object' ? orderData : {}
+  const status = asNonEmptyString(data.status)
+
+  if (status === 'refunded') return 1
+
+  const refunded = asNonNegativeNumber(data.refunded_amount)
+  if (refunded === null || refunded === 0) return null
+
+  const subtotal = asNonNegativeNumber(data.subtotal_amount)
+  const discount = asNonNegativeNumber(data.discount_amount) ?? 0
+  const base = asNonNegativeNumber(data.net_amount)
+    ?? asNonNegativeNumber(data.amount)
+    ?? (subtotal !== null ? Math.max(0, subtotal - discount) : null)
+
+  if (!base) return null
+
+  return Math.min(1, refunded / base)
+}

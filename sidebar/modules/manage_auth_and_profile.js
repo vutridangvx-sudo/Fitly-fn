@@ -405,7 +405,7 @@ function updateUI() {
         const hasModel = !!state.modelImage;
         const hasClothing = state.selectedItems.length > 0;
         const hasGems = state.gemsBalance >= GEM_COST_STANDARD;
-        const triesRemaining = Math.floor(state.gemsBalance / GEM_COST_STANDARD);
+        const triesRemaining = Math.max(0, Math.floor(state.gemsBalance / GEM_COST_STANDARD));
         const duplicateTryOnInfo = (hasModel && hasClothing)
             ? _getDuplicateTryOnSelectionState()
             : { isDuplicate: false };
