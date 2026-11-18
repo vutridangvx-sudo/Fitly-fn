@@ -76,7 +76,7 @@ import {
 } from '../lib/legacy_prompt_builder.ts'
 import { IdentityVerifier } from '../lib/prompt_engine/IdentityVerifier.ts'
 import { IdentityRefiner } from '../lib/prompt_engine/IdentityRefiner.ts'
-import { routeModel } from '../lib/model_router.ts'
+import { resolveModelProfile, routeModel } from '../lib/model_router.ts'
 
 // Note: OutputGuard removed from main flow — Pipeline handled its own guard logic
 
@@ -642,6 +642,23 @@ serve(async (req: Request) => {
       .single()
 
     const systemPrompt = aiConfig?.system_prompt || ''
+
+    // 4.1 Model profile (seedream | gemini_lite | gemini) — truy vấn riêng: nếu cột chưa tồn tại
+    // (chưa chạy migration 023) thì không làm hỏng truy vấn giá ở trên.
+    const { data: profileConfig } = await serviceClient
+      .from('ai_config')
+      .select('image_model_profile')
+      .eq('id', 'default')
+      .maybeSingle()
+    // Override từ request chỉ dùng cho staging/test harness (ALLOW_CLIENT_MODEL_PROFILE=true)
+    // @ts-ignore: Deno runtime API
+    const allowClientModelProfile = (Deno.env.get('ALLOW_CLIENT_MODEL_PROFILE') || '').toLowerCase() === 'true'
+    const modelProfile = resolveModelProfile(
+      allowClientModelProfile ? body.model_profile : undefined,
+      profileConfig?.image_model_profile,
+      // @ts-ignore: Deno runtime API
+      Deno.env.get('TRYON_MODEL_PROFILE'),
+    )
     gemsRequired = edit_mode
       ? (aiConfig?.cost_standard || 1)
       : (quality === 'hd' ? (aiConfig?.cost_hd || 2) : (aiConfig?.cost_standard || 1))
@@ -1060,6 +1077,9 @@ serve(async (req: Request) => {
       tryOnMode: edit_mode ? undefined : resolvedTryOnMode,
       quality: quality as 'standard' | 'hd',
       itemCount: edit_mode ? 0 : (clothing_images?.length ?? 0),
+      modelProfile,
+      // @ts-ignore: Deno runtime API
+      seedreamModel: Deno.env.get('SEEDREAM_MODEL') || undefined,
     })
     console.log(`[process-tryon] 🧭 Model route: ${modelRoute.reason} | preferred=${modelRoute.preferred}`)
 
@@ -1639,6 +1659,7 @@ serve(async (req: Request) => {
       model: usedModel,
       prompt_used: finalPrompt || null,
       mode_used: edit_mode ? 'edit' : resolvedTryOnMode,
+      model_profile: modelRoute.profile,
       warning,
       warning_codes: warningCodes,
       guard_results: guardResults,

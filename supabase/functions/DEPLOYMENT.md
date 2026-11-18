@@ -70,6 +70,38 @@ supabase functions deploy polar-webhook create-polar-checkout check-and-deduct-g
 - `process-tryon` phải deploy cùng lúc với 022 (nó đọc `ai_config` bằng service role; bản cũ đọc bằng
   quyền user sẽ bị từ chối và rơi về giá mặc định 1/2 gem).
 
+## Model sinh ảnh — Seedream (mặc định) / Gemini Flash-Lite (migration 023)
+
+```bash
+supabase db push                       # 023_add_image_model_profile.sql → mặc định 'seedream'
+supabase functions deploy process-tryon
+```
+
+Chọn bộ model (không cần deploy lại):
+
+```sql
+UPDATE ai_config SET image_model_profile = 'seedream'    WHERE id = 'default'; -- ByteDance Seedream (mặc định)
+UPDATE ai_config SET image_model_profile = 'gemini_lite' WHERE id = 'default'; -- Gemini 3.1 Flash-Lite Image
+UPDATE ai_config SET image_model_profile = 'gemini'      WHERE id = 'default'; -- như cũ (Gemini 3.1 Flash Preview)
+```
+
+- Mọi profile tự dự phòng sang Gemini Flash Preview → Pro khi model chính lỗi. HD luôn dùng Gemini Pro.
+- Seedream gọi qua OpenRouter Images API (`POST /api/v1/images`), dùng chung `OPENROUTER_API_KEY`.
+- Đổi bản Seedream bằng secret `SEEDREAM_MODEL` (mặc định `bytedance-seed/seedream-5-0-lite`;
+  ví dụ `bytedance-seed/seedream-5-0-flash` rẻ hơn, `bytedance-seed/seedream-5-0-pro` đẹp hơn).
+  Kiểm tra slug trên openrouter.ai trước khi đặt.
+- Thứ tự ưu tiên profile: `model_profile` trong request (chỉ khi `ALLOW_CLIENT_MODEL_PROFILE=true`)
+  → `ai_config.image_model_profile` → secret `TRYON_MODEL_PROFILE` → `seedream`.
+
+So sánh chất lượng trên **staging** (đặt `ALLOW_CLIENT_MODEL_PROFILE=true` chỉ ở staging):
+
+```bash
+node tests/tryon_runner.mjs --suite single_item --profile seedream    -o tests/results/seedream
+node tests/tryon_runner.mjs --suite single_item --profile gemini_lite -o tests/results/gemini_lite
+node tests/tryon_runner.mjs --suite single_item --profile gemini      -o tests/results/gemini
+npm run test:tryon:judge
+```
+
 ## Environment Variables
 
 Edge Functions cần các environment variables sau (configure trong Supabase Dashboard):

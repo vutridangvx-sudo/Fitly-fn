@@ -15,7 +15,12 @@
  * - Uses OpenAI-compatible chat completions API
  *
  * Edge Cases: timeout, rate limit, model unavailable, no image in response
+ *
+ * Model không hỗ trợ chat completions (Seedream) được chuyển sang OpenRouter Images API
+ * (call_openrouter_images_api.ts) — cùng input/output, cùng retry/fallback.
  */
+
+import { callOpenRouterImagesApi, isImagesApiModel } from './call_openrouter_images_api.ts'
 
 export const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1'
 export const OPENROUTER_MODEL_CANDIDATES = [
@@ -126,6 +131,10 @@ export async function callOpenRouter(
     }
     return part
   }))
+
+  if (isImagesApiModel(modelName)) {
+    return await callOpenRouterImagesApi(apiKey, resolvedContentParts, modelName)
+  }
 
   const requestBody = {
     model: modelName,
