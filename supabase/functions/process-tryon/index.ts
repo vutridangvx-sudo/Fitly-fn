@@ -76,7 +76,12 @@ import {
 } from '../lib/legacy_prompt_builder.ts'
 import { IdentityVerifier } from '../lib/prompt_engine/IdentityVerifier.ts'
 import { IdentityRefiner } from '../lib/prompt_engine/IdentityRefiner.ts'
-import { routeModel } from '../lib/model_router.ts'
+import {
+  resolveModelProfile,
+  routeModel,
+  selectAuxiliaryImageModel,
+  selectRefinementCandidates,
+} from '../lib/model_router.ts'
 
 // Note: OutputGuard removed from main flow — Pipeline handled its own guard logic
 
@@ -634,13 +639,35 @@ serve(async (req: Request) => {
     }
 
     // 4. Load ai_config
-    const { data: aiConfig } = await userClient
+    // service role: client không còn quyền đọc system_prompt (migration 022)
+    const { data: aiConfig } = await serviceClient
       .from('ai_config')
       .select('system_prompt, cost_standard, cost_hd')
       .eq('id', 'default')
       .single()
 
     const systemPrompt = aiConfig?.system_prompt || ''
+
+    // 4.1 Model profile (seedream | gemini_lite | gemini) — truy vấn riêng: nếu cột chưa tồn tại
+    // (chưa chạy migration 023) thì không làm hỏng truy vấn giá ở trên.
+    const { data: profileConfig } = await serviceClient
+      .from('ai_config')
+      .select('image_model_profile')
+      .eq('id', 'default')
+      .maybeSingle()
+    // Override từ request chỉ dùng cho staging/test harness (ALLOW_CLIENT_MODEL_PROFILE=true)
+    // @ts-ignore: Deno runtime API
+    const allowClientModelProfile = (Deno.env.get('ALLOW_CLIENT_MODEL_PROFILE') || '').toLowerCase() === 'true'
+    const modelProfile = resolveModelProfile(
+      allowClientModelProfile ? body.model_profile : undefined,
+      profileConfig?.image_model_profile,
+      // @ts-ignore: Deno runtime API
+      Deno.env.get('TRYON_MODEL_PROFILE'),
+    )
+    // @ts-ignore: Deno runtime API
+    const seedreamModelOverride: string | undefined = Deno.env.get('SEEDREAM_MODEL') || undefined
+    // Model rẻ nhất của profile cho bước phụ (tách quần áo khỏi ảnh có người mẫu)
+    const auxiliaryImageModel = selectAuxiliaryImageModel(modelProfile, seedreamModelOverride)
     gemsRequired = edit_mode
       ? (aiConfig?.cost_standard || 1)
       : (quality === 'hd' ? (aiConfig?.cost_hd || 2) : (aiConfig?.cost_standard || 1))
@@ -686,6 +713,8 @@ serve(async (req: Request) => {
         .eq('cache_key', cacheKey)
         .eq('status', 'completed')
         .not('result_image_url', 'is', null)
+        // SECURITY: kết quả đã hoàn gem "Không hài lòng" không được phục vụ miễn phí lại qua cache
+        .is('refunded_at', null)
         .limit(1)
         .maybeSingle()
       if (cachedResult?.result_image_url) {
@@ -693,10 +722,11 @@ serve(async (req: Request) => {
 
         // FIX: Update created_at and completed_at so the cached item floats to the top of history
         // This prevents the bug where old cached items vanish on reload because they aren't in the top 50.
-        userClient.from('tryon_history').update({
+        // user role chỉ được sửa result_image_url (migration 021) → dùng service role + lọc user_id
+        serviceClient.from('tryon_history').update({
           created_at: new Date().toISOString(),
           completed_at: new Date().toISOString()
-        }).eq('id', cachedResult.id).then(({ error }: { error: { message: string; code?: string } | null }) => {
+        }).eq('id', cachedResult.id).eq('user_id', userId).then(({ error }: { error: { message: string; code?: string } | null }) => {
           if (error) console.error('[process-tryon] Failed to bump cached tryon timestamp:', error)
         })
 
@@ -775,7 +805,7 @@ serve(async (req: Request) => {
     }
 
     // 7. Deduct gems
-    const { data: newBalance, error: deductError } = await userClient.rpc('deduct_gems_atomic', {
+    const { data: newBalance, error: deductError } = await serviceClient.rpc('deduct_gems_atomic', {
       p_user_id: userId, p_amount: gemsRequired, p_tryon_id: tryonId,
     })
     if (deductError) {
@@ -803,7 +833,7 @@ serve(async (req: Request) => {
       })
 
     if (initTryonError) {
-      await userClient.rpc('refund_gems_atomic', {
+      await serviceClient.rpc('refund_gems_atomic', {
         p_user_id: userId,
         p_amount: gemsRequired,
         p_tryon_id: tryonId,
@@ -883,7 +913,7 @@ serve(async (req: Request) => {
           ]
 
           if (openrouterApiKey) {
-            const extractResult = await maybeExtractGarment(openrouterApiKey, outfitImageUrl, String(outfitSource.category || 'dress'))
+            const extractResult = await maybeExtractGarment(openrouterApiKey, outfitImageUrl, String(outfitSource.category || 'dress'), auxiliaryImageModel)
             if (extractResult.extracted) {
               clothingImageUrls = [extractResult.imageUrl]
               warningCodes.push('GARMENT_EXTRACTED')
@@ -948,7 +978,7 @@ serve(async (req: Request) => {
                 if (!clothingImageUrls[idx]) {
                   return { extracted: false, imageUrl: '' }
                 }
-                return maybeExtractGarment(openrouterApiKey!, clothingImageUrls[idx], String(item.category || ''))
+                return maybeExtractGarment(openrouterApiKey!, clothingImageUrls[idx], String(item.category || ''), auxiliaryImageModel)
               })
             )
             extractionResults.forEach((result, idx) => {
@@ -1056,16 +1086,21 @@ serve(async (req: Request) => {
       tryOnMode: edit_mode ? undefined : resolvedTryOnMode,
       quality: quality as 'standard' | 'hd',
       itemCount: edit_mode ? 0 : (clothing_images?.length ?? 0),
+      modelProfile,
+      seedreamModel: seedreamModelOverride,
     })
     console.log(`[process-tryon] 🧭 Model route: ${modelRoute.reason} | preferred=${modelRoute.preferred}`)
 
-    const providerOrder = disableProviderFallback
-      ? [providerPreference === 'auto' ? 'openrouter' : providerPreference]
-      : providerPreference === 'openrouter'
-        ? ['openrouter', 'replicate']
-        : providerPreference === 'auto'
-          ? ['openrouter', 'replicate']
-          : ['replicate', 'openrouter']
+    // COST GUARD: không tự chuyển provider khi lỗi (Replicate chạy model đắt hơn Seedream Flash).
+    // - 'replicate' chỉ dùng khi user tự cung cấp Replicate key (user tự trả tiền).
+    // - Server không có OpenRouter key nhưng có Replicate key → dùng Replicate (cấu hình, không phải fallback).
+    const effectiveProvider = (providerPreference === 'replicate' && clientReplicateApiKey) || !openrouterApiKey
+      ? 'replicate'
+      : 'openrouter'
+    const providerOrder = [effectiveProvider]
+    if (!disableProviderFallback) {
+      console.log('[process-tryon] disable_provider_fallback=false ignored — provider fallback is disabled by cost guard')
+    }
 
     console.log(`[process-tryon] Provider preference=${providerPreference}, order=${providerOrder.join(' -> ')}`)
 
@@ -1342,6 +1377,7 @@ serve(async (req: Request) => {
             clothingReferenceLabels,
             allowHeadwearReplacement,
             requestedCategories: identityGuardCategories,
+            modelCandidates: selectRefinementCandidates(modelRoute, quality === 'hd' ? 'hd' : 'standard'),
           })
 
           if (refineResult.success && refineResult.imageUrl) {
@@ -1635,6 +1671,7 @@ serve(async (req: Request) => {
       model: usedModel,
       prompt_used: finalPrompt || null,
       mode_used: edit_mode ? 'edit' : resolvedTryOnMode,
+      model_profile: modelRoute.profile,
       warning,
       warning_codes: warningCodes,
       guard_results: guardResults,

@@ -19,6 +19,7 @@ import { handleCreateCollection, handleGetCollections, handleUpdateCollection, h
 import { handleGetRecentClothing, handleSaveRecentClothing, handleDeleteRecentClothing, handleSaveClothingToWardrobe, handleDeleteWardrobeItem } from './recent_clothing_manager.js';
 import { handleProcessTryOn, handleRefundGems, handleCancelTryOn } from './process_tryon.js';
 import { handleSubmitRefundReport } from './submit_refund_report.js';
+import { handleGetGemCosts } from './fetch_gem_costs.js';
 import { handleEditImage } from './process_edit.js';
 import { handleSaveOutfit, handleGetOutfits, handleGetTryonHistory, handleDeleteOutfit, handleGetDeletedOutfits, handleRestoreOutfit, handlePermanentDeleteOutfit, handleRenameOutfit } from './outfit_manager.js';
 import { handleGetUserModels, handleAddUserModel, handleDeleteUserModel, handleSetDefaultModel, handleGetDefaultModel, handleSaveModelImage, handleGetModelImage } from './user_model_manager.js';
@@ -175,6 +176,8 @@ export async function handleMessage(message, sender) {
                 return await handleGetSettings();
             case 'CHECK_PAYMENT_STATUS':
                 return await handleCheckPaymentStatus();
+            case 'GET_GEM_COSTS':
+                return await handleGetGemCosts(message.data);
             case 'REFUND_GEMS':
                 return await handleRefundGems(message.data);
             case 'SUBMIT_REFUND_REPORT':

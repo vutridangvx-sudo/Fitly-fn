@@ -798,15 +798,17 @@ async function handleUnsatisfied() {
         return;
     }
 
-    // SECURITY: Cap refund — balance after refund must NOT exceed gemsBeforeTryon
     const targetResult = refundResultId != null
         ? state.results.find(r => String(r.id) === String(refundResultId))
         : null;
     const gemsBeforeTryon = targetResult?.gemsBeforeTryon;
     const gemCost = window.GEM_COST_STANDARD || 10;
     let effectiveRefundAmount = gemCost;
+    // Kết quả có tryon_history id → server quyết định số gem hoàn (đúng gems_used, 1 lần, trong 24h).
+    // Cap phía client chỉ áp dụng cho guest/demo (số dư giả lập, không có history id).
+    const isServerRefund = !!targetResult?.tryonHistoryId;
 
-    if (gemsBeforeTryon != null) {
+    if (!isServerRefund && gemsBeforeTryon != null) {
         // Cap: refund only up to the pre-tryon balance
         const maxRefund = Math.max(0, gemsBeforeTryon - state.gemsBalance);
         effectiveRefundAmount = Math.min(gemCost, maxRefund);
@@ -853,11 +855,17 @@ async function handleUnsatisfied() {
                 await _markResultRefunded(refundResultId);
             }
 
+            const refundedAmount = typeof response.refunded_amount === 'number'
+                ? response.refunded_amount
+                : effectiveRefundAmount;
+
             // Fire-and-forget: submit refund report with composite image
             // MUST capture targetResult data BEFORE deleteResult removes it
-            if (targetResult) _submitRefundReport(targetResult, effectiveRefundAmount);
+            if (targetResult) _submitRefundReport(targetResult, refundedAmount);
 
-            state.gemsBalance = response.newBalance ?? response.gems_remaining ?? (state.gemsBalance + (window.GEM_COST_STANDARD || 10));
+            if (typeof (response.newBalance ?? response.gems_remaining) === 'number') {
+                state.gemsBalance = response.newBalance ?? response.gems_remaining;
+            }
 
             // Reset tried-state cho combo này để user có thể thử lại từ đầu
             if (targetResult && typeof window.unmarkClothingAsTried === 'function') {
@@ -873,6 +881,14 @@ async function handleUnsatisfied() {
                 deleteResult(targetId);
             }
         } else {
+            // Server đã hoàn trước đó → đồng bộ trạng thái local để không hỏi lại
+            if (response?.errorCode === 'REFUND_ALREADY_REFUNDED' && refundResultId != null) {
+                await _markResultRefunded(refundResultId);
+            }
+            if (typeof response?.gems_remaining === 'number') {
+                state.gemsBalance = response.gems_remaining;
+                updateUI();
+            }
             showToast(response?.error || t('error_occurred'), 'error');
         }
     } catch (error) {

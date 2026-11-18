@@ -29,6 +29,84 @@ supabase functions deploy upload-image --project-ref YOUR_PROJECT_REF
 supabase functions deploy
 ```
 
+## Gem Security Hardening (migration 021) — thứ tự deploy bắt buộc
+
+Migration `021_harden_gem_security.sql` thu hồi quyền ghi gem của client. Deploy theo đúng thứ tự,
+thử trên staging trước:
+
+```bash
+# 1. Database
+supabase db push            # hoặc chạy 021_harden_gem_security.sql trong SQL Editor
+
+# 2. Edge Functions dùng service role cho deduct/refund
+supabase functions deploy process-tryon
+supabase functions deploy get-tryon-status
+supabase functions deploy refund-unsatisfied-tryon   # mới — nút "Không hài lòng"
+
+# 3. Phát hành extension mới (REFUND_GEMS gọi refund-unsatisfied-tryon)
+```
+
+Extension cũ gọi trực tiếp `rpc('refund_gems_atomic')` sẽ nhận `permission denied` sau bước 1
+(nút "Không hài lòng" báo lỗi, không mất gem) cho tới khi user cập nhật extension.
+
+Sau khi apply, kiểm tra bằng JWT của một user thường (phải bị từ chối):
+`PATCH /rest/v1/profiles {"gems_balance":999}`, `POST /rest/v1/rpc/add_gems`,
+`POST /rest/v1/rpc/refund_gems_atomic`, `POST /rest/v1/tryon_history`, `GET /rest/v1/wardrobe_quota_status`.
+
+## Migration 022 — hoàn tiền Polar & giá gem
+
+```bash
+supabase db push   # 022_gem_ledger_and_chargebacks.sql (sau 021)
+supabase functions deploy polar-webhook create-polar-checkout check-and-deduct-gems process-tryon
+```
+
+- **Polar dashboard → Webhooks:** bật thêm event `order.refunded` và `order.updated` cho endpoint `polar-webhook`.
+  Thử một đơn hoàn tiền một phần + toàn phần trên **Polar sandbox** trước: payload hoàn tiền được parse
+  theo các trường `status`, `refunded_amount`, `net_amount` / `amount` / `subtotal_amount - discount_amount`.
+  Nếu không xác định được số tiền, webhook bỏ qua và log `refund_amount_unknown` để xử lý thủ công.
+- Số dư gem có thể âm sau khi hoàn tiền (user đã tiêu gem). User nợ không thử đồ được cho tới khi nạp thêm.
+- Giá gem: server tính theo `ai_config.cost_standard` / `cost_hd`; sidebar đọc cùng giá này (cache 1h).
+  Đổi giá chỉ cần cập nhật `ai_config` — không cần phát hành lại extension.
+- `process-tryon` phải deploy cùng lúc với 022 (nó đọc `ai_config` bằng service role; bản cũ đọc bằng
+  quyền user sẽ bị từ chối và rơi về giá mặc định 1/2 gem).
+
+## Model sinh ảnh — Seedream (mặc định) / Gemini Flash-Lite (migration 023)
+
+```bash
+supabase db push                       # 023_add_image_model_profile.sql → mặc định 'seedream'
+supabase functions deploy process-tryon
+```
+
+Chọn bộ model (không cần deploy lại):
+
+```sql
+UPDATE ai_config SET image_model_profile = 'seedream'    WHERE id = 'default'; -- ByteDance Seedream (mặc định)
+UPDATE ai_config SET image_model_profile = 'gemini_lite' WHERE id = 'default'; -- Gemini 3.1 Flash-Lite Image
+UPDATE ai_config SET image_model_profile = 'gemini'      WHERE id = 'default'; -- như cũ (Gemini 3.1 Flash Preview)
+```
+
+- **Cost guard:** khi model chính lỗi, hệ thống KHÔNG tự chuyển sang model đắt hơn (chỉ cho phép
+  fallback có giá ≤ model chính, theo bảng `MODEL_PRICE_USD` trong `lib/model_router.ts`).
+  Seedream 5.0 Flash là rẻ nhất → không có fallback: lỗi = try-on thất bại, gem được hoàn.
+  Áp dụng cho cả lượt sửa lại ảnh sau guard và bước tách quần áo. Không tự chuyển sang Replicate
+  (chỉ dùng Replicate khi user tự nhập Replicate key của họ).
+- HD (user trả giá HD) dùng Gemini Pro, chỉ fallback sang model rẻ hơn.
+- Seedream gọi qua OpenRouter Images API (`POST /api/v1/images`), dùng chung `OPENROUTER_API_KEY`.
+- Mặc định `bytedance-seed/seedream-5-0-flash`. Đổi bản bằng secret `SEEDREAM_MODEL`
+  (kiểm tra slug trên openrouter.ai trước khi đặt). Khi đổi giá/model, cập nhật `MODEL_PRICE_USD`.
+- Theo dõi tỷ lệ lỗi Seedream trong log `[OpenRouter Images]` — nếu cao, chuyển profile bằng SQL ở trên.
+- Thứ tự ưu tiên profile: `model_profile` trong request (chỉ khi `ALLOW_CLIENT_MODEL_PROFILE=true`)
+  → `ai_config.image_model_profile` → secret `TRYON_MODEL_PROFILE` → `seedream`.
+
+So sánh chất lượng trên **staging** (đặt `ALLOW_CLIENT_MODEL_PROFILE=true` chỉ ở staging):
+
+```bash
+node tests/tryon_runner.mjs --suite single_item --profile seedream    -o tests/results/seedream
+node tests/tryon_runner.mjs --suite single_item --profile gemini_lite -o tests/results/gemini_lite
+node tests/tryon_runner.mjs --suite single_item --profile gemini      -o tests/results/gemini
+npm run test:tryon:judge
+```
+
 ## Environment Variables
 
 Edge Functions cần các environment variables sau (configure trong Supabase Dashboard):

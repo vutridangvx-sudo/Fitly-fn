@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     buildPolarCheckoutRequest,
+    computePolarRefundRatio,
     extractPolarOrderContext,
     resolvePolarCheckoutEndpoint,
 } from '../supabase/functions/lib/polar.ts';
@@ -101,6 +102,30 @@ describe('Polar payment helpers', () => {
             productPriceId: 'price_123',
             packageName: 'Pro Pack',
             gems: 300,
+        });
+    });
+
+    describe('computePolarRefundRatio', () => {
+        it('treats a fully refunded order as a full reversal', () => {
+            expect(computePolarRefundRatio({ status: 'refunded', refunded_amount: 0 })).toBe(1);
+        });
+
+        it('computes partial refunds against the pre-tax net amount', () => {
+            expect(computePolarRefundRatio({ status: 'partially_refunded', net_amount: 1000, refunded_amount: 250 })).toBe(0.25);
+        });
+
+        it('falls back to subtotal minus discount when net_amount is missing', () => {
+            expect(computePolarRefundRatio({ status: 'partially_refunded', subtotal_amount: 1200, discount_amount: 200, refunded_amount: 500 })).toBe(0.5);
+        });
+
+        it('caps the ratio at 1', () => {
+            expect(computePolarRefundRatio({ net_amount: 1000, refunded_amount: 1500 })).toBe(1);
+        });
+
+        it('returns null when the refund cannot be quantified (never guesses)', () => {
+            expect(computePolarRefundRatio({ status: 'paid' })).toBeNull();
+            expect(computePolarRefundRatio({ status: 'partially_refunded', refunded_amount: 300 })).toBeNull();
+            expect(computePolarRefundRatio(null)).toBeNull();
         });
     });
 });

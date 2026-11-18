@@ -63,6 +63,7 @@ function parseCLIArgs() {
             filter: { type: 'string', short: 'f' },
             delay: { type: 'string', short: 'd' },
             output: { type: 'string', short: 'o' },
+            profile: { type: 'string', short: 'p' },
             'dry-run': { type: 'boolean' },
             help: { type: 'boolean', short: 'h' },
         },
@@ -82,6 +83,8 @@ Options:
   -f, --filter <pattern> Filter cases by ID (substring match)
   -d, --delay <ms>       Delay between tests in ms (default: ${DEFAULT_DELAY_MS})
   -o, --output <dir>     Output directory for results
+  -p, --profile <name>   Model profile: seedream | gemini_lite | gemini
+                         (server must set ALLOW_CLIENT_MODEL_PROFILE=true — staging only)
       --dry-run          List test cases without executing
   -h, --help             Show this help
 
@@ -96,6 +99,7 @@ Examples:
   node tests/tryon_runner.mjs --filter "hardhat_01"        # Run one specific case
   node tests/tryon_runner.mjs --delay 5000 --suite single_item
   node tests/tryon_runner.mjs --dry-run                    # List all cases
+  node tests/tryon_runner.mjs --suite single_item --profile seedream -o tests/results/seedream
 `)
         process.exit(0)
     }
@@ -106,6 +110,7 @@ Examples:
         delayMs: values.delay ? parseInt(values.delay, 10) : DEFAULT_DELAY_MS,
         outputDir: values.output ? resolve(process.cwd(), values.output) : RESULTS_DIR,
         dryRun: values['dry-run'] || false,
+        modelProfile: values.profile || null,
     }
 }
 
@@ -196,7 +201,7 @@ function collectImagePaths(suites) {
 
 // ─── Execute single test case ────────────────────────────────────────
 
-async function executeTestCase(tc, token, outputDir) {
+async function executeTestCase(tc, token, outputDir, modelProfile = null) {
     const resolved = resolveTestCase(tc)
 
     // Encode model image
@@ -221,6 +226,7 @@ async function executeTestCase(tc, token, outputDir) {
         model_image: modelBase64,
         clothing_images: clothingPayload,
         quality: tc.quality || 'standard',
+        ...(modelProfile ? { model_profile: modelProfile, bypass_cache: true } : {}),
     }
 
     const startTime = Date.now()
@@ -233,6 +239,7 @@ async function executeTestCase(tc, token, outputDir) {
         if (status === 200 && body.result_image_url) {
             log('✅', `SUCCESS! Processing time: ${body.processing_time_ms || elapsed}ms`)
             log('💎', `Gems used: ${body.gems_used}, remaining: ${body.gems_remaining}`)
+            log('🤖', `Model: ${body.model || 'n/a'} (profile=${body.model_profile || 'n/a'})`)
 
             if (body.pipeline_modules) {
                 log('🧠', `Pipeline modules: ${body.pipeline_modules.join(', ')}`)
@@ -268,6 +275,8 @@ async function executeTestCase(tc, token, outputDir) {
                 resultImageUrl: body.result_image_url,
                 resultLocalPath: resultPath,
                 pipelineModules: body.pipeline_modules,
+                model: body.model,
+                modelProfile: body.model_profile,
                 promptBlocksApplied: body.prompt_blocks_applied,
                 warning: body.warning,
                 cached: body.cached,
@@ -376,7 +385,7 @@ async function main() {
             log('🧪', `[${caseIndex}/${totalCases}] ${tc.name}`)
             log('📝', tc.description)
 
-            const result = await executeTestCase(tc, token, args.outputDir)
+            const result = await executeTestCase(tc, token, args.outputDir, args.modelProfile)
             result.suiteName = suite.name
             allResults.push(result)
 

@@ -77,9 +77,11 @@ const state = {
 // Web App Base URL
 const WEB_APP_BASE_URL = 'https://fitly.app';
 
-const GEM_COST_STANDARD = 10;
-const GEM_COST_HD = 10;
-const GEM_COST_EDIT = 8;
+// Giá mặc định — được ghi đè bằng giá server qua refreshGemCostsFromServer().
+// Server (process-tryon) luôn là nơi quyết định số gem bị trừ thật.
+let GEM_COST_STANDARD = 10;
+let GEM_COST_HD = 10;
+let GEM_COST_EDIT = 8;
 const GEM_COST_TRANSFER = 10;
 const GEM_COST_ANALYZE = 1;
 const MAX_SELECTED_ITEMS = 6;
@@ -235,6 +237,31 @@ window.GEM_COST_EDIT = GEM_COST_EDIT;
 window.GEM_COST_TRANSFER = GEM_COST_TRANSFER;
 window.GEM_COST_ANALYZE = GEM_COST_ANALYZE;
 window.MAX_SELECTED_ITEMS = MAX_SELECTED_ITEMS;
+
+/** Áp giá gem do server trả về (GET_GEM_COSTS) cho toàn bộ sidebar. */
+function applyServerGemCosts(costs) {
+    if (!costs || !(costs.standard > 0)) return false;
+    GEM_COST_STANDARD = costs.standard;
+    GEM_COST_HD = costs.hd > 0 ? costs.hd : costs.standard;
+    GEM_COST_EDIT = costs.edit > 0 ? costs.edit : costs.standard;
+    window.GEM_COST_STANDARD = GEM_COST_STANDARD;
+    window.GEM_COST_HD = GEM_COST_HD;
+    window.GEM_COST_EDIT = GEM_COST_EDIT;
+    return true;
+}
+
+async function refreshGemCostsFromServer() {
+    try {
+        const response = await chrome.runtime.sendMessage({ type: 'GET_GEM_COSTS' });
+        if (applyServerGemCosts(response?.costs) && typeof window.updateUI === 'function') {
+            window.updateUI();
+        }
+    } catch (error) {
+        console.warn('[Fitly] Could not load gem costs, using defaults:', error?.message);
+    }
+}
+window.applyServerGemCosts = applyServerGemCosts;
+window.refreshGemCostsFromServer = refreshGemCostsFromServer;
 window.SAMPLE_WARDROBE_ITEMS = SAMPLE_WARDROBE_ITEMS;
 window.t = t;
 window.formatPrice = formatPrice;

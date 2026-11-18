@@ -49,6 +49,7 @@ export async function extractGarmentFromImage(
   apiKey: string,
   imageUrl: string,
   category: string,
+  modelName: string = EXTRACTOR_MODEL, // process-tryon truyền model rẻ nhất của profile
 ): Promise<GarmentExtractionResult> {
   if (!shouldExtractGarment(category)) {
     return { extractedImageUrl: null, skipped: true, reason: `Category "${category}" does not need extraction` }
@@ -64,7 +65,7 @@ export async function extractGarmentFromImage(
       apiKey,
       parts,
       1,
-      [EXTRACTOR_MODEL],
+      [modelName],
     )
 
     if (result.imageUrl) {
@@ -126,6 +127,7 @@ export async function maybeExtractGarment(
   apiKey: string,
   imageUrl: string,
   category: string,
+  modelName: string = EXTRACTOR_MODEL,
 ): Promise<{ imageUrl: string; extracted: boolean }> {
   if (!shouldExtractGarment(category)) {
     return { imageUrl, extracted: false }
@@ -138,7 +140,7 @@ export async function maybeExtractGarment(
   }
 
   console.log(`[GarmentExtractor] Image for "${category}" has model wearing it — extracting garment`)
-  const result = await extractGarmentFromImage(apiKey, imageUrl, category)
+  const result = await extractGarmentFromImage(apiKey, imageUrl, category, modelName)
 
   if (result.extractedImageUrl) {
     return { imageUrl: result.extractedImageUrl, extracted: true }

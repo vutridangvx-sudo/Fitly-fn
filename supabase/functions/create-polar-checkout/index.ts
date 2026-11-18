@@ -100,6 +100,7 @@ serve(async (req) => {
             .from('gem_packages')
             .select('*')
             .eq('id', package_id)
+            .eq('is_active', true) // Không bán lại gói đã ngừng (giá cũ)
             .single()
 
         if (pkgError || !gemPackage) {
