@@ -6,11 +6,11 @@
  * Deps: 006_ai_config.sql, 022_gem_ledger_and_chargebacks.sql (column grants)
  *
  * Giá trị:
- *   'seedream'    — ByteDance Seedream qua OpenRouter Images API (mặc định, rẻ nhất)
+ *   'seedream'    — ByteDance Seedream 5.0 Flash qua OpenRouter Images API (mặc định, rẻ nhất)
  *   'gemini_lite' — Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)
  *   'gemini'      — hành vi cũ: Gemini 3.1 Flash Image Preview
- * Mọi profile đều tự dự phòng sang Gemini Flash Preview / Pro khi model chính lỗi.
- * HD luôn dùng Gemini Pro.
+ * Cost guard: khi model chính lỗi KHÔNG tự chuyển sang model đắt hơn — try-on thất bại và gem
+ * được hoàn. HD (user trả giá HD) dùng Gemini Pro.
  *
  * Đổi profile:
  *   UPDATE ai_config SET image_model_profile = 'gemini_lite' WHERE id = 'default';

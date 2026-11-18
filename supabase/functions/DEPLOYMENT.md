@@ -85,11 +85,16 @@ UPDATE ai_config SET image_model_profile = 'gemini_lite' WHERE id = 'default'; -
 UPDATE ai_config SET image_model_profile = 'gemini'      WHERE id = 'default'; -- như cũ (Gemini 3.1 Flash Preview)
 ```
 
-- Mọi profile tự dự phòng sang Gemini Flash Preview → Pro khi model chính lỗi. HD luôn dùng Gemini Pro.
+- **Cost guard:** khi model chính lỗi, hệ thống KHÔNG tự chuyển sang model đắt hơn (chỉ cho phép
+  fallback có giá ≤ model chính, theo bảng `MODEL_PRICE_USD` trong `lib/model_router.ts`).
+  Seedream 5.0 Flash là rẻ nhất → không có fallback: lỗi = try-on thất bại, gem được hoàn.
+  Áp dụng cho cả lượt sửa lại ảnh sau guard và bước tách quần áo. Không tự chuyển sang Replicate
+  (chỉ dùng Replicate khi user tự nhập Replicate key của họ).
+- HD (user trả giá HD) dùng Gemini Pro, chỉ fallback sang model rẻ hơn.
 - Seedream gọi qua OpenRouter Images API (`POST /api/v1/images`), dùng chung `OPENROUTER_API_KEY`.
-- Đổi bản Seedream bằng secret `SEEDREAM_MODEL` (mặc định `bytedance-seed/seedream-5-0-lite`;
-  ví dụ `bytedance-seed/seedream-5-0-flash` rẻ hơn, `bytedance-seed/seedream-5-0-pro` đẹp hơn).
-  Kiểm tra slug trên openrouter.ai trước khi đặt.
+- Mặc định `bytedance-seed/seedream-5-0-flash`. Đổi bản bằng secret `SEEDREAM_MODEL`
+  (kiểm tra slug trên openrouter.ai trước khi đặt). Khi đổi giá/model, cập nhật `MODEL_PRICE_USD`.
+- Theo dõi tỷ lệ lỗi Seedream trong log `[OpenRouter Images]` — nếu cao, chuyển profile bằng SQL ở trên.
 - Thứ tự ưu tiên profile: `model_profile` trong request (chỉ khi `ALLOW_CLIENT_MODEL_PROFILE=true`)
   → `ai_config.image_model_profile` → secret `TRYON_MODEL_PROFILE` → `seedream`.
 

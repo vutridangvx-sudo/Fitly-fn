@@ -7,9 +7,13 @@ import {
     MODEL_FLASH,
     MODEL_FLASH_LITE,
     MODEL_FLASH_PRV,
+    MODEL_PRICE_USD,
     MODEL_PRO,
+    capFallbacksToPrimaryPrice,
     resolveModelProfile,
     routeModel,
+    selectAuxiliaryImageModel,
+    selectRefinementCandidates,
 } from '../supabase/functions/lib/model_router.ts';
 import {
     buildImagesApiRequest,
@@ -46,41 +50,61 @@ function webpVp8xDataUrl(width, height) {
     return `data:image/webp;base64,${b.toString('base64')}`;
 }
 
-describe('model_router profiles', () => {
+describe('model_router profiles + cost guard', () => {
     const tryOn = { editMode: false, quality: 'standard', itemCount: 2, tryOnMode: 'style_items' };
 
-    it('defaults to Seedream with Gemini fallbacks for standard try-on', () => {
+    it('defaults to Seedream 5.0 Flash with NO fallback (nothing cheaper exists)', () => {
         const route = routeModel(tryOn);
+        expect(DEFAULT_SEEDREAM_MODEL).toBe('bytedance-seed/seedream-5-0-flash');
         expect(route.profile).toBe('seedream');
-        expect(route.candidates).toEqual([DEFAULT_SEEDREAM_MODEL, MODEL_FLASH_PRV, MODEL_PRO]);
+        expect(route.candidates).toEqual([DEFAULT_SEEDREAM_MODEL]);
     });
 
-    it('honors a Seedream model override (env SEEDREAM_MODEL)', () => {
-        const route = routeModel({ ...tryOn, seedreamModel: 'bytedance-seed/seedream-5-0-flash' });
-        expect(route.preferred).toBe('bytedance-seed/seedream-5-0-flash');
-    });
-
-    it('routes gemini_lite profile to Gemini 3.1 Flash-Lite Image first', () => {
-        const route = routeModel({ ...tryOn, modelProfile: 'gemini_lite' });
-        expect(route.candidates).toEqual([MODEL_FLASH_LITE, MODEL_FLASH_PRV, MODEL_PRO]);
-    });
-
-    it('keeps legacy behavior for the gemini profile', () => {
-        expect(routeModel({ ...tryOn, modelProfile: 'gemini' }).candidates).toEqual([MODEL_FLASH_PRV, MODEL_PRO, MODEL_FLASH]);
-        expect(routeModel({ editMode: true, editScope: 'color', quality: 'standard', itemCount: 0, modelProfile: 'gemini' }).preferred).toBe(MODEL_FLASH);
-    });
-
-    it('always uses Gemini Pro first for HD, regardless of profile', () => {
-        for (const modelProfile of ['seedream', 'gemini_lite', 'gemini']) {
-            expect(routeModel({ ...tryOn, quality: 'hd', modelProfile }).preferred).toBe(MODEL_PRO);
+    it('never falls back from Seedream to a pricier model, for try-on or edits', () => {
+        const edits = ['color', 'general'].map(editScope =>
+            routeModel({ editMode: true, editScope, quality: 'standard', itemCount: 0 }));
+        for (const route of [routeModel(tryOn), ...edits]) {
+            const primaryPrice = MODEL_PRICE_USD[route.preferred];
+            for (const model of route.candidates) {
+                expect(MODEL_PRICE_USD[model]).toBeLessThanOrEqual(primaryPrice);
+            }
         }
     });
 
-    it('uses the profile primary for edits with scope-appropriate fallbacks', () => {
-        const light = routeModel({ editMode: true, editScope: 'color', quality: 'standard', itemCount: 0 });
-        expect(light.candidates).toEqual([DEFAULT_SEEDREAM_MODEL, MODEL_FLASH, MODEL_FLASH_PRV]);
-        const general = routeModel({ editMode: true, editScope: 'general', quality: 'standard', itemCount: 0, modelProfile: 'gemini_lite' });
-        expect(general.candidates).toEqual([MODEL_FLASH_LITE, MODEL_FLASH_PRV, MODEL_PRO]);
+    it('allows only cheaper/equal fallbacks for a pricier Seedream override, none for unknown models', () => {
+        const lite = routeModel({ ...tryOn, seedreamModel: 'bytedance-seed/seedream-5-0-lite' });
+        expect(lite.candidates).toEqual(['bytedance-seed/seedream-5-0-lite']);
+        const unknown = routeModel({ ...tryOn, seedreamModel: 'bytedance-seed/seedream-9' });
+        expect(unknown.candidates).toEqual(['bytedance-seed/seedream-9']);
+    });
+
+    it('routes gemini_lite profile to Gemini 3.1 Flash-Lite Image only', () => {
+        expect(routeModel({ ...tryOn, modelProfile: 'gemini_lite' }).candidates).toEqual([MODEL_FLASH_LITE]);
+    });
+
+    it('legacy gemini profile drops the Pro fallback but keeps cheaper Flash', () => {
+        expect(routeModel({ ...tryOn, modelProfile: 'gemini' }).candidates).toEqual([MODEL_FLASH_PRV, MODEL_FLASH]);
+        expect(routeModel({ editMode: true, editScope: 'color', quality: 'standard', itemCount: 0, modelProfile: 'gemini' }).candidates).toEqual([MODEL_FLASH]);
+    });
+
+    it('HD (user-paid) still uses Gemini Pro first with cheaper fallbacks only', () => {
+        for (const modelProfile of ['seedream', 'gemini_lite', 'gemini']) {
+            expect(routeModel({ ...tryOn, quality: 'hd', modelProfile }).candidates).toEqual([MODEL_PRO, MODEL_FLASH_PRV, MODEL_FLASH]);
+        }
+    });
+
+    it('capFallbacksToPrimaryPrice filters by price', () => {
+        expect(capFallbacksToPrimaryPrice([MODEL_FLASH, MODEL_FLASH_PRV, MODEL_FLASH_LITE])).toEqual([MODEL_FLASH, MODEL_FLASH_LITE]);
+    });
+
+    it('refinement never climbs to Pro, auxiliary steps use the profile\'s cheapest model', () => {
+        const route = routeModel(tryOn);
+        expect(selectRefinementCandidates(route, 'standard')).toEqual([DEFAULT_SEEDREAM_MODEL]);
+        const hdRoute = routeModel({ ...tryOn, quality: 'hd' });
+        expect(selectRefinementCandidates(hdRoute, 'hd')).toEqual([MODEL_FLASH_PRV, MODEL_FLASH]);
+        expect(selectAuxiliaryImageModel('seedream')).toBe(DEFAULT_SEEDREAM_MODEL);
+        expect(selectAuxiliaryImageModel('gemini_lite')).toBe(MODEL_FLASH_LITE);
+        expect(selectAuxiliaryImageModel('gemini')).toBe(MODEL_FLASH);
     });
 
     it('resolves profile from the first valid source and ignores junk', () => {
@@ -149,29 +173,32 @@ describe('call_openrouter_images_api', () => {
     });
 });
 
-describe('openrouter_executor fallback', () => {
+describe('openrouter_executor with cost guard', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it('falls back from Seedream (Images API) to Gemini (chat completions) on a client error', async () => {
-        const geminiImage = 'data:image/png;base64,R0VN';
-        global.fetch = vi.fn(async (url) => {
-            if (url === 'https://openrouter.ai/api/v1/images') {
-                return { ok: false, status: 400, text: async () => 'unsupported input' };
-            }
-            return {
-                ok: true,
-                json: async () => ({ choices: [{ message: { role: 'assistant', content: null, images: [{ type: 'image_url', image_url: { url: geminiImage } }] }, finish_reason: 'stop' }] }),
-            };
-        });
+    const parts = () => [{ type: 'text', text: 'try on' }, { type: 'image_url', image_url: { url: pngDataUrl(600, 800) } }];
 
-        const parts = [{ type: 'text', text: 'try on' }, { type: 'image_url', image_url: { url: pngDataUrl(600, 800) } }];
+    it('does NOT call any pricier Gemini model when Seedream fails — the error surfaces (gems get refunded)', async () => {
+        global.fetch = vi.fn(async () => ({ ok: false, status: 400, text: async () => 'unsupported input' }));
         const route = routeModel({ editMode: false, quality: 'standard', itemCount: 1 });
-        const result = await callOpenRouterWithRetry('sk-or-test', parts, 0, route.candidates);
 
-        expect(result).toEqual({ imageUrl: geminiImage, model: MODEL_FLASH_PRV });
-        expect(global.fetch.mock.calls.map(([u]) => u)).toEqual([
-            'https://openrouter.ai/api/v1/images',
-            'https://openrouter.ai/api/v1/chat/completions',
-        ]);
+        await expect(callOpenRouterWithRetry('sk-or-test', parts(), 0, route.candidates)).rejects.toThrow('error 400');
+        expect(global.fetch.mock.calls.map(([u]) => u)).toEqual(['https://openrouter.ai/api/v1/images']);
+    });
+
+    it('legacy gemini profile falls back only to the cheaper Flash stable model', async () => {
+        const flashImage = 'data:image/png;base64,RkxBU0g=';
+        global.fetch = vi.fn(async (_url, init) => {
+            const { model } = JSON.parse(init.body);
+            if (model === MODEL_FLASH_PRV) return { ok: false, status: 400, text: async () => 'bad' };
+            return { ok: true, json: async () => ({ choices: [{ message: { role: 'assistant', content: null, images: [{ type: 'image_url', image_url: { url: flashImage } }] }, finish_reason: 'stop' }] }) };
+        });
+        const route = routeModel({ editMode: false, quality: 'standard', itemCount: 1, modelProfile: 'gemini' });
+
+        const result = await callOpenRouterWithRetry('sk-or-test', parts(), 0, route.candidates);
+        expect(result).toEqual({ imageUrl: flashImage, model: MODEL_FLASH });
+        const modelsCalled = global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body).model);
+        expect(modelsCalled).toEqual([MODEL_FLASH_PRV, MODEL_FLASH]);
+        expect(modelsCalled).not.toContain(MODEL_PRO);
     });
 });

@@ -76,7 +76,12 @@ import {
 } from '../lib/legacy_prompt_builder.ts'
 import { IdentityVerifier } from '../lib/prompt_engine/IdentityVerifier.ts'
 import { IdentityRefiner } from '../lib/prompt_engine/IdentityRefiner.ts'
-import { resolveModelProfile, routeModel } from '../lib/model_router.ts'
+import {
+  resolveModelProfile,
+  routeModel,
+  selectAuxiliaryImageModel,
+  selectRefinementCandidates,
+} from '../lib/model_router.ts'
 
 // Note: OutputGuard removed from main flow — Pipeline handled its own guard logic
 
@@ -659,6 +664,10 @@ serve(async (req: Request) => {
       // @ts-ignore: Deno runtime API
       Deno.env.get('TRYON_MODEL_PROFILE'),
     )
+    // @ts-ignore: Deno runtime API
+    const seedreamModelOverride: string | undefined = Deno.env.get('SEEDREAM_MODEL') || undefined
+    // Model rẻ nhất của profile cho bước phụ (tách quần áo khỏi ảnh có người mẫu)
+    const auxiliaryImageModel = selectAuxiliaryImageModel(modelProfile, seedreamModelOverride)
     gemsRequired = edit_mode
       ? (aiConfig?.cost_standard || 1)
       : (quality === 'hd' ? (aiConfig?.cost_hd || 2) : (aiConfig?.cost_standard || 1))
@@ -904,7 +913,7 @@ serve(async (req: Request) => {
           ]
 
           if (openrouterApiKey) {
-            const extractResult = await maybeExtractGarment(openrouterApiKey, outfitImageUrl, String(outfitSource.category || 'dress'))
+            const extractResult = await maybeExtractGarment(openrouterApiKey, outfitImageUrl, String(outfitSource.category || 'dress'), auxiliaryImageModel)
             if (extractResult.extracted) {
               clothingImageUrls = [extractResult.imageUrl]
               warningCodes.push('GARMENT_EXTRACTED')
@@ -969,7 +978,7 @@ serve(async (req: Request) => {
                 if (!clothingImageUrls[idx]) {
                   return { extracted: false, imageUrl: '' }
                 }
-                return maybeExtractGarment(openrouterApiKey!, clothingImageUrls[idx], String(item.category || ''))
+                return maybeExtractGarment(openrouterApiKey!, clothingImageUrls[idx], String(item.category || ''), auxiliaryImageModel)
               })
             )
             extractionResults.forEach((result, idx) => {
@@ -1078,18 +1087,20 @@ serve(async (req: Request) => {
       quality: quality as 'standard' | 'hd',
       itemCount: edit_mode ? 0 : (clothing_images?.length ?? 0),
       modelProfile,
-      // @ts-ignore: Deno runtime API
-      seedreamModel: Deno.env.get('SEEDREAM_MODEL') || undefined,
+      seedreamModel: seedreamModelOverride,
     })
     console.log(`[process-tryon] 🧭 Model route: ${modelRoute.reason} | preferred=${modelRoute.preferred}`)
 
-    const providerOrder = disableProviderFallback
-      ? [providerPreference === 'auto' ? 'openrouter' : providerPreference]
-      : providerPreference === 'openrouter'
-        ? ['openrouter', 'replicate']
-        : providerPreference === 'auto'
-          ? ['openrouter', 'replicate']
-          : ['replicate', 'openrouter']
+    // COST GUARD: không tự chuyển provider khi lỗi (Replicate chạy model đắt hơn Seedream Flash).
+    // - 'replicate' chỉ dùng khi user tự cung cấp Replicate key (user tự trả tiền).
+    // - Server không có OpenRouter key nhưng có Replicate key → dùng Replicate (cấu hình, không phải fallback).
+    const effectiveProvider = (providerPreference === 'replicate' && clientReplicateApiKey) || !openrouterApiKey
+      ? 'replicate'
+      : 'openrouter'
+    const providerOrder = [effectiveProvider]
+    if (!disableProviderFallback) {
+      console.log('[process-tryon] disable_provider_fallback=false ignored — provider fallback is disabled by cost guard')
+    }
 
     console.log(`[process-tryon] Provider preference=${providerPreference}, order=${providerOrder.join(' -> ')}`)
 
@@ -1366,6 +1377,7 @@ serve(async (req: Request) => {
             clothingReferenceLabels,
             allowHeadwearReplacement,
             requestedCategories: identityGuardCategories,
+            modelCandidates: selectRefinementCandidates(modelRoute, quality === 'hd' ? 'hd' : 'standard'),
           })
 
           if (refineResult.success && refineResult.imageUrl) {

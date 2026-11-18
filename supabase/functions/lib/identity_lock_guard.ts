@@ -816,6 +816,8 @@ export async function refineIdentityLock(
     clothingReferenceLabels?: string[]
     allowHeadwearReplacement?: boolean
     requestedCategories?: string[]
+    /** Chuỗi model đã cap giá từ model_router — không để refine tự leo lên model đắt. */
+    modelCandidates?: string[]
   }
 ): Promise<IdentityLockRefineResult> {
   try {
@@ -823,6 +825,7 @@ export async function refineIdentityLock(
       apiKey,
       buildIdentityRefinementContentParts(params),
       1,
+      params.modelCandidates?.length ? params.modelCandidates : undefined,
     )
 
     return {
