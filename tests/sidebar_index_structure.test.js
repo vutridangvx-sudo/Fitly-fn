@@ -30,7 +30,8 @@ describe('sidebar index structure', () => {
         expect(app).not.toBeNull();
         expect(mainContent?.parentElement).toBe(app);
         expect(inlineResultSection?.parentElement).toBe(mainContent);
-        expect(quickWardrobeContainer?.parentElement).toBe(inlineResultSection);
+        // Quick wardrobe carousel is a standalone section (visible even without a result)
+        expect(quickWardrobeContainer?.parentElement).toBe(mainContent);
         expect(createdOutfitsSection?.parentElement).toBe(mainContent);
         expect(wardrobeSection?.parentElement).toBe(app);
     });

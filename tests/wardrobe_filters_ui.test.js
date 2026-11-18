@@ -75,6 +75,8 @@ describe('wardrobe compact filters ui', () => {
         global.saveSelectedItems = window.saveSelectedItems;
         window.hasItemBeenTried = vi.fn(() => false);
         global.hasItemBeenTried = window.hasItemBeenTried;
+        // Filter changes re-render the grid on the next animation frame — run it synchronously
+        vi.stubGlobal('requestAnimationFrame', (cb) => { cb(0); return 0; });
 
         window.state = {
             recentClothing: [
@@ -111,6 +113,7 @@ describe('wardrobe compact filters ui', () => {
     afterEach(() => {
         document.body.innerHTML = '';
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it('opens ownership filter as a vertical menu and filters the grid', () => {
