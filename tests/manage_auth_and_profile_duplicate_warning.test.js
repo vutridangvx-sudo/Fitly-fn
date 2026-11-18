@@ -128,7 +128,7 @@ describe('auth/profile duplicate try-on warning UI', () => {
 
         expect(window.elements.tryOnBtn.disabled).toBe(false);
         expect(window.elements.tryOnBtn.classList.contains('is-duplicate-selection')).toBe(true);
-        expect(window.elements.tryOnBtn.textContent).toContain('Already tried this combo');
+        expect(window.elements.tryOnBtn.textContent).toContain('Đã thử combo này');
         expect(window.elements.duplicateTryOnWarning.classList.contains('hidden')).toBe(false);
         expect(window.elements.duplicateTryOnWarningText.textContent).toContain('được thử rồi');
     });

@@ -24,13 +24,15 @@ describe('edit_request_builder', () => {
     expect(prompt.length).toBeLessThanOrEqual(500)
   })
 
-  it('recognizes hairstyle edits and preserves headwear by default', () => {
-    const prompt = buildProtectedEditRequest('AI gợi ý kiểu tóc phù hợp', 'hairstyle')
+  it('does not expose a hairstyle scope (head-region edits are disabled) and keeps hair + headwear locked', () => {
+    // process-tryon only accepts edit_scope: auto | general | color | accessory | style | scene
+    expect(resolveEditScope('AI gợi ý kiểu tóc phù hợp')).toBe('general')
+    expect(resolveEditScope('AI gợi ý kiểu tóc phù hợp', 'hairstyle')).toBe('general')
 
-    expect(resolveEditScope('AI gợi ý kiểu tóc phù hợp')).toBe('hairstyle')
-    expect(prompt).toContain('Change only visible uncovered hair')
-    expect(prompt).toContain('keep hat, helmet, hood, headscarf, cap, glasses, and safety gear unchanged')
-    expect(prompt).not.toContain('remove')
+    const prompt = buildProtectedEditRequest('AI gợi ý kiểu tóc phù hợp', 'hairstyle')
+    expect(prompt).toContain('Keep the exact same person identity, face, hair')
+    expect(prompt).toContain('hardhat/safety gear')
+    expect(prompt).toContain('Change only the specifically requested detail')
     expect(prompt.length).toBeLessThanOrEqual(620)
   })
 })

@@ -219,36 +219,6 @@ function setupEventListeners() {
         if (state.currentResultId) openResultPopup(state.currentResultId);
         else if (state.results.length > 0) openResultPopup(state.results[0].id);
     });
-    // Preset edit tags — click to directly submit edit request (no free-text input)
-    document.querySelectorAll('.edit-suggestion-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const suggestion = btn.dataset.suggestion;
-            const editScope = btn.closest('.edit-tab-panel')?.dataset.panel || 'auto';
-            if (suggestion) {
-                btn.classList.add('active');
-                setTimeout(() => btn.classList.remove('active'), 500);
-                handlePresetEdit(suggestion, editScope);
-            }
-        });
-    });
-    // Edit tabs — only relevant if more quick-edit scopes are re-enabled later
-    document.querySelectorAll('.edit-tab-btn').forEach(tabBtn => {
-        tabBtn.addEventListener('click', () => {
-            const tabId = tabBtn.dataset.tab;
-            if (!tabId) return;
-            // Deactivate all tabs + panels
-            document.querySelectorAll('.edit-tab-btn').forEach(b => {
-                b.classList.remove('active');
-                b.setAttribute('aria-selected', 'false');
-            });
-            document.querySelectorAll('.edit-tab-panel').forEach(p => p.classList.remove('active'));
-            // Activate clicked tab + matching panel
-            tabBtn.classList.add('active');
-            tabBtn.setAttribute('aria-selected', 'true');
-            const panel = document.querySelector(`.edit-tab-panel[data-panel="${tabId}"]`);
-            if (panel) panel.classList.add('active');
-        });
-    });
     // Satisfaction confirmation buttons
     $('result-satisfied-btn')?.addEventListener('click', () => handleSatisfied());
     $('result-unsatisfied-btn')?.addEventListener('click', () => handleUnsatisfied());

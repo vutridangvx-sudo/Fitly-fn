@@ -257,7 +257,7 @@ describe('outfit detail studio', () => {
         expect(window.updateUI).toHaveBeenCalled();
         expect(window.renderClothingHistory).toHaveBeenCalled();
         expect(window.renderOutfitSlotsGrid).toHaveBeenCalled();
-        expect(window.showToast).toHaveBeenCalledWith('Đã dùng outfit này làm ảnh mẫu. Chọn món mới để phối tiếp.', 'success');
+        expect(window.showToast).toHaveBeenCalledWith('This outfit is now your base model. Pick new items to keep styling.', 'success');
     });
 
     it('loads imported web outfits as reference clothing instead of replacing the user model', async () => {

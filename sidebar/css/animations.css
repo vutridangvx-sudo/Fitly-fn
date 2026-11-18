@@ -182,11 +182,6 @@
   transition-duration: 0.05s;
 }
 
-.edit-suggestion-btn:active {
-  transform: scale(0.95);
-  transition-duration: 0.05s;
-}
-
 .satisfaction-btn:active {
   transform: scale(0.96);
   transition-duration: 0.05s;

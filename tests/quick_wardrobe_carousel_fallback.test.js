@@ -32,7 +32,8 @@ describe('quick wardrobe carousel image fallback', () => {
 
         window.t = vi.fn((key, vars = {}) => vars.default || key);
         global.t = window.t;
-        window.hasItemBeenTried = vi.fn(() => false);
+        // Quick carousel only shows items that have been tried ("LỊCH SỬ ITEM ĐÃ THỬ")
+        window.hasItemBeenTried = vi.fn(() => true);
         global.hasItemBeenTried = window.hasItemBeenTried;
         window.loadCachedFallback = vi.fn(async (img) => {
             img.style.display = 'none';
