@@ -563,90 +563,6 @@ async function handleResultRegenerate() {
     }
 }
 
-/**
- * handlePresetEdit — Gửi preset edit request trực tiếp (không cần text input)
- * Preset text đã hardcode an toàn trong HTML data-suggestion, không cần sanitize.
- *
- * @param {string} presetText - Nội dung chỉnh sửa từ preset button (đã hardcode)
- */
-async function handlePresetEdit(presetText, editScope = 'auto') {
-    const progressNote = $('edit-progress-note');
-    const resultImage = $('inline-result-image');
-
-    if (!presetText || !presetText.trim()) return;
-    if (!resultImage?.src) { showToast(t('no_image_to_edit', window.state?.locale), 'error'); return; }
-
-    // Kiểm tra gems
-    if (state.gemsBalance < (window.GEM_COST_EDIT || 8)) {
-        showToast(t('not_enough_gems', window.state?.locale), 'error');
-        return;
-    }
-
-    const originalImageSrc = resultImage.src;
-
-    // STEP 1: Progress timer
-    let elapsed = 0;
-    let timerInterval = null;
-    const startTimer = () => {
-        if (progressNote) progressNote.textContent = 'AI đang chỉnh sửa... 0s';
-        timerInterval = setInterval(() => {
-            elapsed++;
-            if (progressNote) progressNote.textContent = `AI đang chỉnh sửa... ${elapsed}s`;
-        }, 1000);
-    };
-    const stopTimer = () => {
-        clearInterval(timerInterval);
-        if (progressNote) progressNote.textContent = '';
-    };
-
-    // Disable all preset buttons during processing
-    const allPresetBtns = document.querySelectorAll('.edit-suggestion-btn');
-    allPresetBtns.forEach(b => b.disabled = true);
-
-    try {
-        startTimer();
-        showToast(t('editing_image', window.state?.locale), 'info');
-
-        const currentResult = state.results.find(r => r.id === state.currentResultId);
-        const modelUrl = currentResult?.modelUrl || state.modelImage || null;
-
-        const response = await chrome.runtime.sendMessage({
-            type: 'EDIT_IMAGE',
-            data: { imageUrl: resultImage.src, editRequest: presetText, modelUrl, editScope, headwearMode }
-        });
-
-        if (response?.success && response?.resultImage) {
-            // Push ảnh cũ vào editHistory
-            if (state.currentResultId) {
-                const result = state.results.find(r => r.id === state.currentResultId);
-                if (result) {
-                    if (!result.editHistory) result.editHistory = [];
-                    result.editHistory.push(originalImageSrc);
-                    result.imageUrl = response.resultImage;
-                    saveResults();
-                    renderResultThumbnails();
-                }
-            }
-
-            resultImage.src = response.resultImage;
-
-            if (response.gemsRemaining !== undefined) {
-                state.gemsBalance = response.gemsRemaining;
-                updateUI();
-            }
-
-            showToast(t('edit_success', window.state?.locale), 'success');
-        } else {
-            showToast('❌ ' + (response?.error || t('edit_error')), 'error');
-        }
-    } catch (error) {
-        showToast(t('edit_error', window.state?.locale), 'error');
-    } finally {
-        stopTimer();
-        allPresetBtns.forEach(b => b.disabled = false);
-    }
-}
-
 
 /**
  * handleSatisfied — User confirms result is good
@@ -1171,7 +1087,6 @@ window.handleResultCopy = handleResultCopy;
 window.handleResultSave = handleResultSave;
 window.handleResultShare = handleResultShare;
 window.handleUseResultAsModel = handleUseResultAsModel;
-window.handlePresetEdit = handlePresetEdit;
 window.handleSatisfied = handleSatisfied;
 window.handleUnsatisfied = handleUnsatisfied;
 window.deleteResult = deleteResult;
