@@ -551,7 +551,7 @@ async function processTryOn(event) {
 
     if (state.gemsBalance < GEM_COST_STANDARD) {
         showToast(t('error_insufficient_gems'), 'error');
-        chrome.tabs.create({ url: (typeof WEB_APP_BASE_URL !== 'undefined' ? WEB_APP_BASE_URL : '') + '/profile' });
+        if (typeof window.showGemsPanel === 'function') window.showGemsPanel();
         return;
     }
 

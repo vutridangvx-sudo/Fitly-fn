@@ -7,7 +7,7 @@
  */
 
 import { FEATURES, SUPABASE_AUTH_URL } from './ENVIRONMENT_CONFIG.js';
-import { handleGetAuthState, handleEnableGuestMode, handleEmailLogin, handleEmailRegister, handleSocialLogin, handleStoreAuthToken, handleGoogleSignIn, handleAuthSuccess, handleLogout, handleDeleteUserData } from './auth_handlers.js';
+import { handleGetAuthState, handleEnableGuestMode, handleEmailLogin, handleEmailRegister, handleSocialLogin, handleGoogleSignIn, handleAuthSuccess, handleLogout, handleDeleteUserData } from './auth_handlers.js';
 import { forceRefreshToken } from './auth_state_manager.js';
 // MV3 race fix: session must be restored before processing messages
 import { sessionReady } from './session_ready_gate.js';
@@ -48,8 +48,6 @@ export async function handleMessage(message, sender) {
                 return await handleGetAuthState();
             case 'ENABLE_GUEST_MODE':
                 return await handleEnableGuestMode();
-            case 'STORE_AUTH_TOKEN':
-                return await handleStoreAuthToken(message.payload);
             case 'AUTH_SUCCESS':
                 return await handleAuthSuccess(message.session);
             case 'GOOGLE_SIGN_IN':
@@ -209,29 +207,10 @@ export async function handleMessage(message, sender) {
                 // Proxy image fetch through background SW to bypass sidebar CORS restrictions.
                 // Background has host permissions from manifest, sidebar content script does not.
                 try {
-                    const imgUrl = message.imageUrl;
-                    if (!imgUrl || typeof imgUrl !== 'string') {
-                        return { success: false, error: 'Invalid URL for cache proxy' };
-                    }
-                    // SECURITY: Validate URL scheme — only allow http/https
-                    if (!imgUrl.startsWith('https://') && !imgUrl.startsWith('http://')) {
-                        return { success: false, error: 'Only http/https URLs are allowed' };
-                    }
-                    // SECURITY: Block private/internal IPs to prevent SSRF
-                    try {
-                        const urlObj = new URL(imgUrl);
-                        const hostname = urlObj.hostname;
-                        if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0'
-                            || hostname.startsWith('192.168.') || hostname.startsWith('10.')
-                            || hostname.startsWith('172.16.') || hostname.endsWith('.local')) {
-                            return { success: false, error: 'Internal URLs are not allowed' };
-                        }
-                    } catch (_) {
-                        return { success: false, error: 'Invalid URL format' };
-                    }
-
+                    // SECURITY: handleFetchImage validates scheme, credentials, private/local
+                    // IPv4/IPv6 hosts and every redirect hop (validatePublicHttpUrl).
                     const proxied = await handleFetchImage({
-                        imageUrl: imgUrl,
+                        imageUrl: message.imageUrl,
                         sourceUrl: message.sourceUrl || message.referrer || null,
                     });
 

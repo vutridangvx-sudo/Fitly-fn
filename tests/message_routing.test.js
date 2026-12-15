@@ -26,7 +26,6 @@ const mockHandlers = {
     handleEmailLogin: vi.fn(() => ({ success: true })),
     handleEmailRegister: vi.fn(() => ({ success: true })),
     handleSocialLogin: vi.fn(() => ({ success: true })),
-    handleStoreAuthToken: vi.fn(() => ({ success: true })),
     handleGoogleSignIn: vi.fn(() => ({ success: true })),
     handleAuthSuccess: vi.fn(() => ({ success: true })),
     handleLogout: vi.fn(() => ({ success: true })),

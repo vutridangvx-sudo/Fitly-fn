@@ -117,9 +117,6 @@ export async function handleFetchImage(data) {
     const sourceUrl = sourceValidation?.ok ? sourceValidation.url.href : null;
     const sameOriginSource = sourceValidation?.ok && sourceValidation.url.origin === imageValidation.url.origin;
 
-    console.log('[Fitly][DEBUG-FETCH-PROXY] ====== FETCH_IMAGE ======');
-    console.log('[Fitly][DEBUG-FETCH-PROXY] url:', url.substring(0, 120));
-    console.log('[Fitly][DEBUG-FETCH-PROXY] sourceUrl:', sourceUrl?.substring(0, 80) || 'NULL');
     try {
         const guessMimeFromUrl = (candidateUrl) => {
             const lowerUrl = candidateUrl.toLowerCase();
@@ -181,10 +178,9 @@ export async function handleFetchImage(data) {
 
         let response;
         for (let i = 0; i < strategies.length; i++) {
-            const { name, key } = strategies[i];
+            const { key } = strategies[i];
             if (i > 0) await delay(200);
             response = await fetchWithValidatedRedirects(url, buildOptions(key));
-            console.log(`[Fitly][DEBUG-FETCH-PROXY] Attempt ${i + 1} (${name}) status:`, response.status, response.statusText);
             if (response.ok) break;
         }
 
@@ -213,9 +209,6 @@ export async function handleFetchImage(data) {
             && /\.(avif|bmp|gif|heic|heif|ico|jpe?g|jfif|png|svg|webp)(?:$|[?#])/i.test(url)
             && (!responseContentType || responseContentType.includes('octet-stream'));
 
-        console.log('[Fitly][DEBUG-FETCH-PROXY] Blob type:', blob.type, '| size:', blob.size, 'bytes');
-        console.log('[Fitly][DEBUG-FETCH-PROXY] Content-Type:', responseContentType || 'UNKNOWN');
-
         if (!imageMime && !likelyBinaryImage) {
             console.error('[Fitly][DEBUG-FETCH-PROXY] ❌ FAILED: Response is not an image');
             return { success: false, error: `Response is not an image (${responseContentType || blobContentType || 'unknown'})` };
@@ -230,7 +223,6 @@ export async function handleFetchImage(data) {
         const base64 = btoa(binary);
         const mimeType = imageMime || guessMimeFromUrl(url);
         const dataUrl = `data:${mimeType};base64,${base64}`;
-        console.log('[Fitly][DEBUG-FETCH-PROXY] ✅ SUCCESS: dataUrl length:', dataUrl.length);
         return { success: true, dataUrl };
     } catch (error) {
         console.error('[Fitly][DEBUG-FETCH-PROXY] ❌ EXCEPTION:', error.message);

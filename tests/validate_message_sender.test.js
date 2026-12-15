@@ -7,7 +7,8 @@ const ID = 'abcdefghijklmnopabcdefghijklmnop';
 const sidebar = { id: ID, url: `chrome-extension://${ID}/sidebar/index.html` };
 const sidebarIframeInTab = { id: ID, url: `chrome-extension://${ID}/sidebar/index.html`, tab: { id: 3 } };
 const shopPage = { id: ID, url: 'https://shop.example.com/product/1', tab: { id: 3 } };
-const fitlyWeb = { id: ID, url: 'https://fitly.app/auth/callback', tab: { id: 4 } };
+// Domain không thuộc dự án nữa: không được tin cho đăng nhập.
+const formerWebApp = { id: ID, url: 'https://fitly.app/auth/callback', tab: { id: 4 } };
 
 describe('validate_message_sender', () => {
     it('trusts extension pages, including the sidebar iframe hosted in a tab', () => {
@@ -29,12 +30,12 @@ describe('validate_message_sender', () => {
         }
     });
 
-    it('accepts auth bridge messages only from the official web origin', () => {
-        expect(isMessageAllowedFromSender(ID, { type: 'AUTH_SUCCESS' }, fitlyWeb).allowed).toBe(true);
-        expect(isMessageAllowedFromSender(ID, { type: 'STORE_AUTH_TOKEN' }, fitlyWeb).allowed).toBe(true);
-        expect(isMessageAllowedFromSender(ID, { type: 'AUTH_SUCCESS' }, shopPage).allowed).toBe(false);
-        const lookalike = { id: ID, url: 'https://fitly.app.evil.com/x' };
-        expect(isMessageAllowedFromSender(ID, { type: 'STORE_AUTH_TOKEN' }, lookalike).allowed).toBe(false);
+    it('rejects session-setting messages from every web page (no web auth bridge)', () => {
+        for (const sender of [formerWebApp, shopPage]) {
+            for (const type of ['AUTH_SUCCESS', 'STORE_AUTH_TOKEN']) {
+                expect(isMessageAllowedFromSender(ID, { type }, sender)).toEqual({ allowed: false, reason: 'not_allowed_from_content_script' });
+            }
+        }
     });
 
     it('rejects senders from other extensions', () => {

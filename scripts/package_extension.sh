@@ -4,7 +4,7 @@
 # Purpose: Build a clean .zip for Chrome Web Store submission
 # Layer: Build
 # Domain: DevOps
-# Deps: zip CLI
+# Deps: zip CLI, npm run build (lib/supabase.min.js)
 ##
 
 set -euo pipefail
@@ -13,43 +13,39 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUTPUT="$ROOT_DIR/fitly-extension.zip"
 
+# Allowlist: only what the extension loads at runtime ships to the store.
+# Anything new the extension needs must be added here explicitly.
+RUNTIME_PATHS=(
+  manifest.json
+  service_worker.js
+  _locales
+  assets
+  background
+  content_scripts
+  extension
+  fonts
+  icons
+  lib
+  popup
+  sidebar
+)
+
 echo "📦 Packaging Fitly extension for Chrome Web Store..."
 echo "   Source: $ROOT_DIR"
 
-# Remove old build
-rm -f "$OUTPUT"
-
 cd "$ROOT_DIR"
 
-zip -r "$OUTPUT" . \
-  -x ".env" \
-  -x ".env.*" \
-  -x ".git/*" \
-  -x ".gitignore" \
-  -x ".gitattributes" \
-  -x ".github/*" \
-  -x "node_modules/*" \
-  -x "tests/*" \
-  -x ".agents/*" \
-  -x ".claude/*" \
-  -x ".kiro/*" \
-  -x ".gemini/*" \
-  -x ".planning/*" \
-  -x ".playwright-cli/*" \
-  -x ".vscode/*" \
-  -x "control-server/*" \
-  -x "scripts/*" \
-  -x "docs/*" \
-  -x "plans/*" \
-  -x "supabase/*" \
-  -x "web/*" \
-  -x "references/*" \
+if [ ! -f lib/supabase.min.js ]; then
+  echo "❌ lib/supabase.min.js is missing. Run: npm ci && npm run build" >&2
+  exit 1
+fi
+
+rm -f "$OUTPUT"
+
+zip -r "$OUTPUT" "${RUNTIME_PATHS[@]}" \
+  -x "*.md" \
   -x "*.test.js" \
-  -x "*.config.js" \
-  -x "key.pem" \
-  -x "package.json" \
-  -x "package-lock.json" \
-  -x "fitly-extension.zip" \
+  -x "*.map" \
   -x ".DS_Store" \
   -x "**/.DS_Store"
 
@@ -58,6 +54,5 @@ echo "✅ Package created: $OUTPUT"
 echo "   Size: $(du -h "$OUTPUT" | cut -f1)"
 echo ""
 echo "⚠️  Pre-submission checklist:"
-echo "   1. Verify .env is NOT included: unzip -l $OUTPUT | grep '.env'"
-echo "   2. Verify no test files: unzip -l $OUTPUT | grep '.test.js'"
-echo "   3. Verify no secrets: unzip -l $OUTPUT | grep 'key.pem'"
+echo "   1. Inspect contents: unzip -l $OUTPUT"
+echo "   2. Load the unpacked zip in chrome://extensions and run a try-on"

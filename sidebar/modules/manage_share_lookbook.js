@@ -228,7 +228,8 @@ async function handleSocialShare(platform) {
                     }
                 }
                 // Fallback: Telegram share link
-                const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent('https://fitly.app')}&text=${encodeURIComponent(shareText)}`;
+                // Telegram bắt buộc tham số url; không có web riêng nên gửi chính nội dung chia sẻ.
+                const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(shareText)}`;
                 window.open(telegramUrl, '_blank');
                 showToast(t('lookbook.share_telegram') || 'Opening Telegram...', 'success');
                 break;
@@ -262,24 +263,6 @@ async function handleSocialShare(platform) {
             showToast(t('cannot_share') || 'Cannot share', 'error');
         }
     }
-}
-
-// ==========================================
-// COPY LINK
-// ==========================================
-
-function handleCopyLookbookLink() {
-    // Generate a pseudo-link for now (future: real share URL)
-    const shareId = Math.random().toString(36).substring(2, 8);
-    const shareUrl = `https://fitly.app/share/${shareId}`;
-
-    // Update the displayed URL
-    const linkUrlEl = document.querySelector('.link-url');
-    if (linkUrlEl) linkUrlEl.textContent = `fitly.app/share/${shareId}...`;
-
-    navigator.clipboard.writeText(shareUrl)
-        .then(() => showToast(t('link_copied') || '📋 Link copied!', 'success'))
-        .catch(() => showToast(t('cannot_copy') || 'Cannot copy', 'error'));
 }
 
 // ==========================================
@@ -531,9 +514,6 @@ function setupShareLookbookEvents() {
             if (platform) handleSocialShare(platform);
         });
     });
-
-    // Copy link
-    document.getElementById('copy-link-btn')?.addEventListener('click', handleCopyLookbookLink);
 
     // Download button
     document.getElementById('download-final-btn')?.addEventListener('click', downloadLookbookAsImage);

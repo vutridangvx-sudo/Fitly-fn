@@ -23,7 +23,7 @@
 | `supabase/migrations/` | Lịch sử schema DB — từ initial schema đến rate limits, refund reports |
 | `tests/` | ~75 unit test files (Vitest + Playwright e2e) bao gồm unit tests cho từng module |
 | `control-server/` | Local dev server phục vụ automation / test harness cho try-on pipeline |
-| `web/` | Landing page `index.html` cho fitly.app (standalone, không phải extension) |
+| `web/` | Landing page `index.html` cũ (standalone, không phải extension). Domain fitly.app không thuộc dự án: extension không còn bridge đăng nhập từ web, mọi đăng nhập đi qua `chrome.identity` hoặc Edge Function |
 | `_locales/` | Chrome extension i18n manifest strings (`__MSG_extension_name__`, v.v.) |
 | `assets/` | Ảnh/icon tĩnh của extension |
 | `docs/` | Tài liệu nội bộ (getting-started, v.v.) |
@@ -206,21 +206,12 @@ Những files không được file nào khác `import` hoặc reference.
 
 ### Xác nhận là dead code / dev-only
 
-| File | Lý do |
-|---|---|
-| `background/call_gemini_direct.js` | **DEV/TESTING ONLY** (header file tự ghi chú rõ), không được import trong production runtime. Tuy nhiên đây là file có logic đầy đủ: auto-discover Gemini image models, smart fallback, cache working model 30 phút. Vừa được cập nhật thêm `TRYON_OUTFIT_PROMPT` và routing `tryOnMode === 'copy_outfit'` (diff 2026-05-19). Có thể dùng để test trực tiếp Gemini API mà không cần Edge Function/auth/gems. |
-| `background/detect_api_environment_and_port.js` | Không được import bởi bất kỳ file nào — chức năng có thể đã được inline vào `ENVIRONMENT_CONFIG.js` |
-| `background/plugin_loader.js` | Skeleton class chưa hoàn thiện — hàm `listPluginDirectories()` trả về `[]` cứng, không có plugin path thực. Không được import |
-| `background/plugin_registry.js` | Cùng nhóm với `plugin_loader.js` — không được import |
+Đã dọn 2026-12-16: xóa `background/call_gemini_direct.js`, `detect_api_environment_and_port.js`, `plugin_loader.js`, `plugin_registry.js` (không được import), xóa script của dự án khác (`fix_studio_page.mjs`, `fix_types_and_translations.mjs`, `extracted_translations_assistant.json`), chuyển script i18n vào `scripts/i18n/` (chạy từ thư mục gốc repo).
 
 ### Nghi ngờ / cần xem xét
 
 | File | Lý do nghi ngờ |
 |---|---|
-| `fix_studio_page.mjs` (root) | Script fix one-time (20KB) ở root — không có reference trong package.json scripts |
-| `fix_missing_i18n.py` (root) | Script Python utility — không liên quan đến runtime |
-| `find_untranslated.py` (root) | Script Python utility — không liên quan đến runtime |
-| `patch_html.py` (root) | Script Python utility — không liên quan đến runtime |
 | `web/index.html` | Landing page độc lập, không phải một phần của extension |
 | `control-server/` | Dev/test harness — không phải extension code |
 

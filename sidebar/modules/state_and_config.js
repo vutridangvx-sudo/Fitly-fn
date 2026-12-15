@@ -74,9 +74,6 @@ const state = {
 // ==========================================
 // CONFIG
 // ==========================================
-// Web App Base URL
-const WEB_APP_BASE_URL = 'https://fitly.app';
-
 // Giá mặc định — được ghi đè bằng giá server qua refreshGemCostsFromServer().
 // Server (process-tryon) luôn là nơi quyết định số gem bị trừ thật.
 let GEM_COST_STANDARD = 10;

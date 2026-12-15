@@ -14,6 +14,7 @@ Chrome extension cho virtual try-on thời trang. Extension hoạt động với
 - 2026-05-18: Cài đặt CPR (Compress, Preserve, Resume) cho Claude Code và adapt pattern cho Roo Code
 - 2026-05-18: Cài đặt Code Insights CLI để phân tích AI coding sessions
 - 2026-06-01: Tạo script tests/tryon_ai_judge.mjs, workflow /test-tryon và skill virtual-tryon-regression-tester để tự động hóa regression testing và visual prompt evaluation.
+- 2026-12-16: fitly.app đang được rao bán, không thuộc dự án → gỡ bridge đăng nhập `auth_listener.js` (lỗ hổng đẩy phiên lạ), nút web app, link chia sẻ giả. Đăng nhập chỉ qua `chrome.identity` / Edge Function.
 
 ## Next Steps
 
@@ -26,7 +27,8 @@ Chrome extension cho virtual try-on thời trang. Extension hoạt động với
 
 ## Known Issues
 
-- (Chưa có issues được ghi nhận trong session này)
+- Email `support@` / `privacy@fitly.app` (sidebar, privacy.html, locales) chưa thay bằng email thật.
+- Header `HTTP-Referer: https://fitly.app` trong Edge Functions gọi OpenRouter (chỉ để ghi nhận nguồn) và `web/index.html` vẫn còn tham chiếu domain cũ.
 
 ## Session History (last 5)
 

@@ -23,21 +23,11 @@ export const CONTENT_SCRIPT_MESSAGE_TYPES = Object.freeze(new Set([
     'GOOGLE_SIGN_IN',
 ]));
 
-/** Message đăng nhập chỉ nhận từ content script chạy trên web app chính thức. */
-export const AUTH_BRIDGE_MESSAGE_TYPES = Object.freeze(new Set([
-    'AUTH_SUCCESS',
-    'STORE_AUTH_TOKEN',
-]));
-
-export const FITLY_WEB_ORIGIN = 'https://fitly.app';
-
-function getOrigin(url) {
-    try {
-        return new URL(url).origin;
-    } catch {
-        return null;
-    }
-}
+/**
+ * Không có bridge đăng nhập từ trang web: phiên đăng nhập chỉ đến từ chrome.identity
+ * hoặc Edge Function trong service worker. Mọi message đặt phiên (STORE_AUTH_TOKEN,
+ * AUTH_SUCCESS) từ content script đều bị từ chối.
+ */
 
 /**
  * @param {string} runtimeId - chrome.runtime.id
@@ -68,12 +58,6 @@ export function isMessageAllowedFromSender(runtimeId, message, sender) {
     const type = typeof message?.type === 'string' ? message.type : '';
     if (CONTENT_SCRIPT_MESSAGE_TYPES.has(type)) {
         return { allowed: true };
-    }
-    if (AUTH_BRIDGE_MESSAGE_TYPES.has(type)) {
-        const origin = getOrigin(sender.url || sender.origin || '');
-        return origin === FITLY_WEB_ORIGIN
-            ? { allowed: true }
-            : { allowed: false, reason: 'auth_bridge_wrong_origin' };
     }
     return { allowed: false, reason: 'not_allowed_from_content_script' };
 }

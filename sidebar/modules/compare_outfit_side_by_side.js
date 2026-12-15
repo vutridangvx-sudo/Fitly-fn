@@ -457,7 +457,7 @@ async function handleCompareShare(platform) {
         const socialUrls = {
             instagram: null, // IG doesn't have web share URL, just download
             twitter: `https://twitter.com/intent/tweet?text=${shareText}`,
-            telegram: `https://t.me/share/url?url=${encodeURIComponent('https://fitly.app')}&text=${shareText}`
+            telegram: `https://t.me/share/url?url=${shareText}`
         };
 
         if (socialUrls[platform]) {
@@ -547,7 +547,7 @@ async function generateCompareCanvasBlob() {
     ctx.fillStyle = '#8D6E63';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Tạo bởi FITLY — Virtual Try-On  ✨  fitly.app', W / 2, footerY + 40);
+    ctx.fillText('Tạo bởi FITLY — Virtual Try-On  ✨', W / 2, footerY + 40);
 
     return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 }

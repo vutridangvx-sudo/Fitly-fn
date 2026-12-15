@@ -58,6 +58,7 @@ const mockGeneratePixelHash = vi.fn().mockResolvedValue('pixel-hash-abc123');
 vi.mock('../background/image_compressor.js', () => ({
     generateImageHash: (...args) => mockGenerateImageHash(...args),
     generatePixelHash: (...args) => mockGeneratePixelHash(...args),
+    createThumbnailBase64: vi.fn().mockResolvedValue('data:image/jpeg;base64,thumb'),
 }));
 
 import { handleAddToWardrobe, handleGetWardrobe, handleUploadClothingToWardrobe } from '../background/wardrobe_manager.js';

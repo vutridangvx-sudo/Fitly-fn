@@ -9,11 +9,17 @@
  * 1. Check auth state via service worker
  * 2. Show auth section (login) hoặc main section (logged in)
  * 3. Toggle dropdown menu khi click vào user-info
- * 4. Handle menu item actions (sidebar, wardrobe, web app, gems, logout)
+ * 4. Handle menu item actions (sidebar, wardrobe, gems, logout)
  */
 
-// Web App Base URL
-const WEB_APP_BASE_URL = 'https://fitly.app';
+// Không có web app riêng: tủ đồ và mua gems nằm trong sidebar.
+async function openSidePanelForActiveTab() {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) {
+        await chrome.sidePanel.open({ tabId: tab.id });
+    }
+    window.close();
+}
 
 // State
 let state = {
@@ -39,7 +45,6 @@ const elements = {
     selectImage: $('select-image'),
     regionCapture: $('region-capture'),
     viewWardrobe: $('view-wardrobe'),
-    openWeb: $('open-web'),
     // Dropdown menu elements
     userInfo: $('user-info'),
     profileMenu: $('profile-menu'),
@@ -48,7 +53,6 @@ const elements = {
     menuEmail: $('menu-email'),
     menuOpenSidebar: $('menu-open-sidebar'),
     menuWardrobe: $('menu-wardrobe'),
-    menuWebapp: $('menu-webapp'),
     menuCredits: $('menu-credits'),
     menuLogout: $('menu-logout'),
 };
@@ -273,23 +277,9 @@ function setupEventListeners() {
         window.close();
     });
 
-    // Menu: Wardrobe
-    elements.menuWardrobe?.addEventListener('click', () => {
-        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/wardrobe` });
-        window.close();
-    });
-
-    // Menu: Web App
-    elements.menuWebapp?.addEventListener('click', () => {
-        chrome.tabs.create({ url: WEB_APP_BASE_URL });
-        window.close();
-    });
-
-    // Menu: Buy Gems
-    elements.menuCredits?.addEventListener('click', () => {
-        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/profile` });
-        window.close();
-    });
+    // Menu: Wardrobe / Buy Gems → mở sidebar
+    elements.menuWardrobe?.addEventListener('click', openSidePanelForActiveTab);
+    elements.menuCredits?.addEventListener('click', openSidePanelForActiveTab);
 
     // Menu: Logout (dropdown menu)
     elements.menuLogout?.addEventListener('click', async () => {
@@ -359,24 +349,9 @@ function setupEventListeners() {
         window.close();
     });
 
-    // View wardrobe
-    elements.viewWardrobe?.addEventListener('click', () => {
-        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/wardrobe` });
-        window.close();
-    });
-
-    // Open web app (footer link)
-    elements.openWeb?.addEventListener('click', (e) => {
-        e.preventDefault();
-        chrome.tabs.create({ url: WEB_APP_BASE_URL });
-        window.close();
-    });
-
-    // Gems badge click - go to profile to buy gems
-    elements.gemsBadge?.addEventListener('click', () => {
-        chrome.tabs.create({ url: `${WEB_APP_BASE_URL}/profile` });
-        window.close();
-    });
+    // View wardrobe / Gems badge → mở sidebar
+    elements.viewWardrobe?.addEventListener('click', openSidePanelForActiveTab);
+    elements.gemsBadge?.addEventListener('click', openSidePanelForActiveTab);
 
 }
 

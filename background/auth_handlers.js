@@ -3,7 +3,7 @@
  * Purpose: Xử lý đăng nhập, đăng xuất, lưu trữ token, và refresh token
  * Layer: Application / Feature
  * * Data Contract:
- * - Exports: handleStoreAuthToken, handleGoogleSignIn, handleAuthSuccess, handleLogout, proactiveTokenRefresh, startProactiveRefreshTimer, stopProactiveRefreshTimer
+ * - Exports: handleGoogleSignIn, handleAuthSuccess, handleLogout, proactiveTokenRefresh, startProactiveRefreshTimer, stopProactiveRefreshTimer
  */
 
 import { updateCachedAuthState, refreshAuthToken, forceRefreshToken } from './auth_state_manager.js';
@@ -106,29 +106,6 @@ export async function fetchProfileFromSupabase(accessToken) {
         console.error('[auth_handlers] fetchProfileFromSupabase error:', error);
     }
     return null;
-}
-
-export async function handleStoreAuthToken(payload) {
-    if (!payload || typeof payload !== 'object') {
-        return { success: false, error: 'Invalid auth payload' };
-    }
-    if (payload.authenticated === true) {
-        try {
-            await _finalizeAuthSession({
-                accessToken: payload.access_token,
-                refreshToken: payload.refresh_token,
-                user: payload.user,
-            });
-            return { success: true };
-        } catch (error) {
-            console.warn('[AUTH] Rejected auth-state session:', error.message);
-            return { success: false, error: 'Invalid auth session' };
-        }
-    }
-    if (payload.authenticated === false) {
-        return await handleLogout();
-    }
-    return { success: false, error: 'Invalid auth payload' };
 }
 
 export async function handleGoogleSignIn() {

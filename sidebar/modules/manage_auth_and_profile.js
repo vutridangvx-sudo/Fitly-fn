@@ -683,7 +683,6 @@ async function updateProfileMenuContent() {
 
 function initProfileMenuEvents() {
     document.getElementById('menu-language')?.addEventListener('click', () => { toggleLanguagePanel(); hideProfileMenu(); });
-    document.getElementById('menu-webapp')?.addEventListener('click', () => { chrome.tabs.create({ url: (typeof WEB_APP_BASE_URL !== 'undefined' ? WEB_APP_BASE_URL : 'https://fitly.app') }); hideProfileMenu(); });
     document.getElementById('menu-wardrobe')?.addEventListener('click', () => { openWardrobe(); hideProfileMenu(); });
     document.getElementById('menu-cache-settings')?.addEventListener('click', async () => {
         if (!window.imageCache) return;

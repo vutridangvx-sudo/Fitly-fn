@@ -18,3 +18,11 @@ supabase/.temp/
 *.swo
 *~
 key.pem
+
+# Test & tool output
+test-results/
+playwright-report/
+.playwright-cli/
+
+# Store package (scripts/package_extension.sh)
+fitly-extension.zip

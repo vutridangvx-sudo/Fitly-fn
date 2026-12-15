@@ -251,15 +251,13 @@ ORDER BY u.updated_at DESC;
 
 ## Bước 8: Production Deployment
 
-### 8.1. Update success_url trong create-polar-checkout
-Sửa file `supabase/functions/create-polar-checkout/index.ts`:
-```typescript
-// TRƯỚC (localhost):
-success_url: "http://localhost:3000/profile?payment=success",
-
-// SAU (production):
-success_url: "https://fitly.app/profile?payment=success",
+### 8.1. Đặt success_url / return_url
+`create-polar-checkout` đọc URL từ biến môi trường, không sửa code:
+```bash
+supabase secrets set POLAR_SUCCESS_URL=https://<domain-bạn-sở-hữu>/payment/success
+supabase secrets set POLAR_RETURN_URL=https://<domain-bạn-sở-hữu>/payment/cancel
 ```
+Không dùng `fitly.app`: domain này không thuộc dự án. Bỏ trống thì Polar dùng trang mặc định của họ.
 
 ### 8.2. Redeploy function
 ```bash
