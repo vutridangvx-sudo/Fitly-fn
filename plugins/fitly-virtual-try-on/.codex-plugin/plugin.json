@@ -1,0 +1,28 @@
+{
+  "name": "fitly-virtual-try-on",
+  "version": "0.2.0",
+  "description": "Photorealistic virtual clothing try-on in ChatGPT with identity and garment fidelity safeguards.",
+  "author": {
+    "name": "Dang Vu008",
+    "email": "dangvu007@gmail.com",
+    "url": "https://github.com/dangvu008"
+  },
+  "homepage": "https://github.com/dangvu008/Fitly-fn",
+  "repository": "https://github.com/dangvu008/Fitly-fn",
+  "keywords": ["fitly", "fashion", "virtual-try-on", "image-editing"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Fitly Virtual Try-On",
+    "shortDescription": "Try clothes on a photo while preserving identity.",
+    "longDescription": "Upload a person photo and one or more garment references. Fitly Virtual Try-On creates a photorealistic outfit preview while protecting face, body geometry, pose, garment color, material, pattern, cut, and layer order.",
+    "developerName": "Dang Vu008",
+    "category": "Lifestyle",
+    "capabilities": ["Interactive"],
+    "defaultPrompt": [
+      "Try these clothes on my photo.",
+      "Combine these garments into one outfit.",
+      "Keep my identity and change only the clothing."
+    ],
+    "brandColor": "#6D5DFB"
+  }
+}

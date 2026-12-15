@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fitly-virtual-try-on",
+  "version": "0.2.0",
+  "description": "Photorealistic virtual clothing try-on with identity and garment fidelity safeguards."
+}

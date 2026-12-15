@@ -1,0 +1,20 @@
+{
+  "name": "fitly",
+  "interface": {
+    "displayName": "Fitly"
+  },
+  "plugins": [
+    {
+      "name": "fitly-virtual-try-on",
+      "source": {
+        "source": "local",
+        "path": "./plugins/fitly-virtual-try-on"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Lifestyle"
+    }
+  ]
+}
