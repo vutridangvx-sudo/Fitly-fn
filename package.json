@@ -6,6 +6,7 @@
     "scripts": {
         "dev": "echo 'Load extension từ thư mục này trong Chrome'",
         "build": "npm run build:vendor",
+        "build:offline": "rustc --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C strip=symbols sidebar/offline/sample_garment_color.rs -o sidebar/offline/sample_garment_color.wasm",
         "build:vendor": "npx --yes esbuild node_modules/@supabase/supabase-js/dist/index.mjs --bundle --minify --format=esm --outfile=lib/supabase.min.js",
         "control-server": "node control-server/server.mjs",
         "test": "vitest --run",

@@ -2,7 +2,19 @@
 
 ## Mục đích
 
-Edge Function chính để xử lý virtual try-on requests. Function này nhận model image và clothing images, validate gems balance, deduct gems, upload images, gọi Gemini Flash AI qua Replicate, và trả về kết quả.
+Edge Function nhận ảnh mẫu và trang phục, kiểm tra Gems, chuẩn bị ảnh, gọi nhà cung cấp AI và lưu kết quả.
+
+## Bật CheaperGen và OpenRouter dự phòng
+
+1. Đăng nhập [CheaperGen](https://cheapergen.com/docs/authentication), mở Dashboard → API keys → Create key. Đặt tên Fitly và lưu khóa ngay vì chỉ hiển thị một lần. Kiểm tra số dư trong Billing.
+2. Mở [OpenRouter Keys](https://openrouter.ai/settings/keys), tạo khóa có hạn mức và nạp credit nếu chưa có. Fitly ưu tiên khóa OpenRouter đã lưu trong DB trước biến môi trường.
+3. Trong [Supabase Edge Function Secrets](https://supabase.com/docs/guides/functions/secrets), chọn đúng dự án và lưu hai biến bên dưới. Không đưa khóa vào extension, Git hay log.
+4. Từ thư mục dự án, chạy `npx supabase functions deploy process-tryon --project-ref YOUR_PROJECT_REF` với tài khoản Supabase CLI đã đăng nhập. Thay YOUR_PROJECT_REF bằng mã dự án.
+5. Tải lại extension ở chrome://extensions, chọn Auto và thử một bộ ảnh mẫu mới để tránh cache. Kiểm tra log `CheaperGen succeeded` hoặc `OpenRouter succeeded` cùng lịch sử giao dịch. Một lần tạo ảnh thật có thể tốn phí.
+
+Auto ưu tiên [Seedream Flash Edit](https://cheapergen.com/models/bytedance/seedream-5.0-flash/image-edit) ở 2K khi model được chọn là `bytedance-seed/seedream-5-0-flash`, có cả hai khóa và bật dự phòng. Kiểm tra `ai_config.image_model_profile` của hàng `default` là `seedream` và không ghi đè `SEEDREAM_MODEL` bằng model khác. HD, chỉnh sửa ảnh và lựa chọn nhà cung cấp thủ công giữ luồng riêng.
+
+OpenRouter vẫn có thể xử lý kiểm tra ảnh, tách đồ hoặc tinh chỉnh ảnh. Khi vượt 10 ảnh, thiếu khóa CheaperGen, bị từ chối do số dư/hạn mức hoặc gặp lỗi kỹ thuật đủ điều kiện đã hoàn phí, Auto dùng OpenRouter. Nếu mất phản hồi khi gửi, hết thời gian chờ hoặc bị chặn nội dung, Fitly không tự gửi lại sang dịch vụ khác. Kiểm tra lịch sử CheaperGen trước khi thử lại. Xóa secret CheaperGen để trở lại OpenRouter.
 
 ## Endpoint
 
@@ -129,7 +141,7 @@ Khi gửi nhiều items, system tự động:
 8. **Resolve layer order** — z-index, conflicts, interactions
 9. Upload images to Storage
 10. Build layering-aware prompt
-11. Call Replicate API (google/gemini-2.5-flash-image)
+11. Gọi nhà cung cấp theo model và lựa chọn của người dùng.
 12. Upload result to Storage
 13. Save tryon_history record
 
@@ -165,4 +177,6 @@ curl -X POST https://[project-id].supabase.co/functions/v1/process-tryon \
 - `SUPABASE_URL` - Supabase project URL
 - `SUPABASE_ANON_KEY` - Supabase anon key
 - `SUPABASE_SERVICE_ROLE_KEY` - Service role key
-- `REPLICATE_API_KEY` - Replicate API key
+- `CHEAPERGEN_API_KEY` - khóa CheaperGen cho Auto.
+- `OPENROUTER_API_KEY` - khóa OpenRouter nếu chưa cấu hình qua DB.
+- `REPLICATE_API_KEY` - khóa Replicate tùy chọn.

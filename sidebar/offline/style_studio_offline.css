@@ -1,0 +1,78 @@
+/** File: style_studio_offline.css | Purpose: Compact sidebar studio | Layer: UI | Domain: Offline styling | Deps: none */
+.offline-launch, #offline-studio button, #offline-color {
+  background: #fff;
+  color: #593c30;
+  border: 1px solid #bda69a;
+  border-radius: 12px;
+  line-height: 1.35;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 40px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.offline-launch { display: block; width: 100%; margin: 10px 0; border-radius: 22px; }
+#offline-studio {
+  box-sizing: border-box;
+  width: min(410px, 96vw);
+  max-width: none;
+  max-height: 96dvh;
+  margin: auto;
+  background: #fffdfb;
+  color: #372721;
+  padding: 14px;
+  border: 0;
+  border-radius: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#offline-studio::backdrop { background: rgb(42 30 22 / 45%); }
+#offline-studio :is(header,footer,.offline-tools,.offline-shape,.offline-preview) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+#offline-studio header, #offline-studio footer { position: static; background: none; padding: 0; }
+#offline-heading { font-size: 18px; margin: 0; line-height: 1.3; }
+#offline-studio #offline-close { min-width: 40px; padding: 2px; font-size: 22px; border: 0; }
+#offline-studio .offline-preview {
+  margin: 10px 0;
+  padding: 8px;
+  border-radius: 16px;
+  background: #f3eee7;
+}
+#offline-figure { width: 52%; max-height: 42dvh; object-fit: contain; }
+#offline-layers { display: grid; gap: 5px; width: 46%; min-width: 0; }
+#offline-layers button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  padding: 6px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+#offline-layers button[aria-pressed=true] { border-color: #653e2c; box-shadow: inset 0 0 0 1px #653e2c; }
+#offline-layers i {
+  flex: 0 0 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid #0003;
+}
+#offline-layers label { font-size: 12px; display: flex; gap: 5px; align-items: center; min-height: 30px; }
+#offline-layers label[hidden] { display: none; }
+#offline-studio input { cursor: pointer; accent-color: #794933; }
+#offline-studio input[type=range] { width: 100%; height: 28px; padding: 0; margin: 0; }
+.offline-shape label { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; }
+#offline-studio #offline-color { width: 28%; padding: 2px 5px; }
+#offline-color::-webkit-color-swatch { border: 1px solid #0003; border-radius: 6px; }
+#offline-studio p { color: #624f45; font-size: 12px; line-height: 1.42; margin: 8px 0; }
+#offline-pick, #offline-save { flex: 1; }
+#offline-studio #offline-save { background: #6c402d; color: white; }
+#offline-studio :is(button,input):hover, .offline-launch:hover { filter: brightness(.94); }
+#offline-studio :is(button,input):focus-visible, .offline-launch:focus-visible { outline: 3px solid #146987; outline-offset: 2px; }
+#offline-studio button:active, .offline-launch:active { transform: translateY(1px); }
+#offline-studio button:disabled, .offline-launch:disabled { opacity: .55; cursor: default; }

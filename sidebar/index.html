@@ -8,6 +8,7 @@
     <title>Fitly - Virtual Try-On</title>
     <link rel="stylesheet" href="../fonts/fonts.css">
     <link rel="stylesheet" href="sidebar.css?v=7">
+    <link rel="stylesheet" href="offline/style_studio_offline.css">
     <style>
         /* === Privacy Trust Badge (model section) === */
         .model-privacy-badge {
@@ -293,7 +294,7 @@
 
             <div style="padding: 12px 14px 6px;">
                 <p style="font-size: 12px; color: var(--text-secondary); margin: 0 0 14px; line-height: 1.5;">
-                    Chọn nguồn AI xử lý thử đồ. Khi nguồn chính gặp lỗi, Auto sẽ tự chuyển sang nguồn dự phòng.
+                    Auto ưu tiên CheaperGen cho Seedream Flash. OpenRouter hỗ trợ kiểm tra ảnh và tạo ảnh dự phòng khi đủ điều kiện.
                 </p>
 
                 <!-- Provider Options -->
@@ -302,7 +303,7 @@
                         <span class="lang-flag" style="font-size:18px;">🔀</span>
                         <span class="lang-name">
                             <strong>Auto (Khuyến nghị)</strong>
-                            <small style="display:block;font-size:10px;color:var(--text-secondary);margin-top:2px;">OpenRouter → Replicate fallback</small>
+                            <small style="display:block;font-size:12px;color:var(--text-secondary);margin-top:2px;">Seedream Flash · CheaperGen → OpenRouter</small>
                         </span>
                     </button>
                     <button class="language-option provider-option" data-provider="openrouter" id="provider-opt-openrouter">
@@ -316,12 +317,12 @@
                         <span class="lang-flag" style="font-size:18px;">⚙️</span>
                         <span class="lang-name">
                             <strong>Replicate</strong>
-                            <small style="display:block;font-size:10px;color:var(--text-secondary);margin-top:2px;">Dự phòng khi OpenRouter gặp sự cố</small>
+                            <small style="display:block;font-size:12px;color:var(--text-secondary);margin-top:2px;">Dùng khóa Replicate cá nhân</small>
                         </span>
                     </button>
                 </div>
 
-                <!-- Replicate API Key Section (shown when Replicate or Auto is selected) -->
+                <!-- Replicate API Key Section -->
                 <div id="replicate-key-section" class="hidden" style="margin-top:14px;">
                     <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
                         <span style="font-size:12px;font-weight:600;color:var(--text-primary);">Replicate API Key</span>
@@ -467,6 +468,7 @@
             </div>
 
             <!-- Guest Mode (đã ẩn) -->
+            <button type="button" class="offline-launch" id="offline-guest" data-i18n="offline_open">Phối màu offline · Miễn phí</button>
             <button id="skip-login-btn" class="btn-text-only" data-i18n="guest_mode_button" style="display:none">
                 Dùng thử không cần đăng nhập →
             </button>
@@ -857,6 +859,7 @@
                 </div>
 
                 <!-- Action Button (outside selection-section so it stays visible) -->
+                <button type="button" class="offline-launch" id="offline-open" data-i18n="offline_open">Phối màu offline · Miễn phí</button>
                 <button id="try-on-btn" class="try-on-pill-btn" disabled>
                     <div class="try-count-badge">2</div>
                     Thử 2 món đồ ngay
@@ -1006,6 +1009,33 @@
             </div>
 
         </main>
+        <dialog id="offline-studio" aria-labelledby="offline-heading">
+            <header>
+                <h2 id="offline-heading" data-i18n="offline_title">Phối màu trang phục</h2>
+                <button type="button" id="offline-close" autofocus>×</button>
+            </header>
+            <div class="offline-preview">
+                <canvas id="offline-figure" width="480" height="864" role="img"></canvas>
+                <div id="offline-layers" role="group"></div>
+            </div>
+            <div class="offline-shape">
+                <label><span data-i18n="offline_body">Dáng người</span>
+                    <input id="offline-body" type="range" min="80" max="130" value="100"></label>
+                <label><span data-i18n="offline_height">Chiều cao</span>
+                    <input id="offline-height" type="range" min="85" max="108" value="100"></label>
+            </div>
+            <div class="offline-tools">
+                <input type="color" id="offline-color">
+                <button type="button" id="offline-pick" data-i18n="offline_file">Lấy màu từ ảnh</button>
+                <input type="file" id="offline-file" hidden accept="image/png,image/jpeg,image/webp">
+            </div>
+            <p id="offline-status" role="status"></p>
+            <p data-i18n="offline_note">Minh họa màu 2D, không tải ảnh lên và không tốn Gems.</p>
+            <footer>
+                <button type="button" id="offline-reset" data-i18n="offline_reset">Đặt lại</button>
+                <button type="button" id="offline-save" data-i18n="offline_save">Lưu PNG</button>
+            </footer>
+        </dialog>
 
 
         <!-- All Outfits Section REMOVED — merged into wardrobe-section -->
@@ -2690,6 +2720,7 @@
 
     <!-- ORCHESTRATOR: Khởi tạo tất cả modules -->
     <script src="sidebar.js"></script>
+    <script type="module" src="offline/manage_studio_offline.js"></script>
 </body>
 
 </html>

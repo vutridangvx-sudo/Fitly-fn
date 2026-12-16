@@ -26,3 +26,8 @@ playwright-report/
 
 # Store package (scripts/package_extension.sh)
 fitly-extension.zip
+
+# Local release builds and archives
+/dist/
+/Fitly-*/
+/Fitly-*.zip

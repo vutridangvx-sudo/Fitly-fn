@@ -14,12 +14,14 @@
 | `content_scripts/` | Scripts inject vào trang web: phát hiện ảnh thời trang, hover button, floating popup kết quả, region capture |
 | `sidebar/` | UI panel chính (HTML + JS modules): wardrobe, try-on workflow, outfit gallery, auth, settings |
 | `sidebar/modules/` | 33 module JS của sidebar — mỗi file quản lý một màn hình hoặc modal cụ thể |
+| `sidebar/offline/` | Phối màu miễn phí từ màn đăng nhập/sidebar. `manage_studio_offline.js` điều phối, `read_color_local.js` đọc ảnh cục bộ, `sample_garment_color.rs` → `.wasm` qua `npm run build:offline`, `draw_avatar_front.js` vẽ Canvas, `store_look_local.js` lưu tùy chỉnh, `style_studio_offline.css` định kiểu. Test `tests/e2e/check_studio_offline.e2e.js`. |
 | `popup/` | Popup nhỏ khi click icon extension (popup.html + popup.js) và result-popup.html |
 | `lib/` | Shared libraries dùng chung giữa sidebar và content scripts: i18n, Supabase client, icons, validator |
 | `lib/locales/` | 9 file ngôn ngữ (en, vi, ja, ko, zh, th, id, es, fr) — được load vào trang qua manifest |
 | `extension/config.js` | Khởi tạo Supabase client dùng chung cho toàn bộ background modules |
 | `supabase/` | Backend: 13 Edge Functions (Deno) + `functions/lib` shared, 24 DB migrations, RLS policies, Polar payment setup |
 | `supabase/functions/` | Edge Functions: process-tryon, upload-image, check-and-deduct-gems, polar-webhook, v.v. |
+| `supabase/functions/lib/generate_seedream_primary.ts` | Auto thử đồ Seedream Flash → CheaperGen → OpenRouter khi đủ điều kiện. Kiểm thử tại `tests/test_cheapergen_routing.test.js`. |
 | `supabase/migrations/` | Lịch sử schema DB — từ initial schema đến rate limits, refund reports |
 | `tests/` | ~75 unit test files (Vitest + Playwright e2e) bao gồm unit tests cho từng module |
 | `control-server/` | Local dev server phục vụ automation / test harness cho try-on pipeline |

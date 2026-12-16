@@ -197,11 +197,11 @@ export async function handleProcessTryOn(data) {
             accessToken,
             tryonId,
             tryOnMode: data.tryon_mode,
-            providerPreference: data.provider_preference || 'openrouter',
+            providerPreference: data.provider_preference || 'auto',
             bypassCache: !!data.bypass_cache,
             disableProviderFallback: data.disable_provider_fallback !== undefined
                 ? !!data.disable_provider_fallback
-                : true,
+                : !!data.provider_preference && data.provider_preference !== 'auto',
             // User's own Replicate API key (optional override for system key)
             replicateApiKey: typeof data.replicate_api_key === 'string' && data.replicate_api_key.startsWith('r8_')
                 ? data.replicate_api_key

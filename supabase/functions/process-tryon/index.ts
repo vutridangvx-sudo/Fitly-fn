@@ -76,7 +76,9 @@ import {
 } from '../lib/legacy_prompt_builder.ts'
 import { IdentityVerifier } from '../lib/prompt_engine/IdentityVerifier.ts'
 import { IdentityRefiner } from '../lib/prompt_engine/IdentityRefiner.ts'
+import { generateSeedreamPrimary } from '../lib/generate_seedream_primary.ts'
 import {
+  DEFAULT_SEEDREAM_MODEL,
   resolveModelProfile,
   routeModel,
   selectAuxiliaryImageModel,
@@ -476,8 +478,8 @@ serve(async (req: Request) => {
       clothing_images,
       quality = 'standard',
       bypass_cache = false,
-      provider_preference = 'openrouter',
-      disable_provider_fallback = true,
+      provider_preference = 'auto',
+      disable_provider_fallback = false,
       edit_mode = false,
       edit_prompt,
       edit_request_raw,
@@ -1075,7 +1077,7 @@ serve(async (req: Request) => {
     // Result will be either a base64 data URL (OpenRouter) or HTTP URL (Replicate)
     let aiResultImageUrl: string | undefined
     let prediction: ReplicatePrediction | undefined
-    let usedProvider: 'openrouter' | 'replicate' = 'replicate'
+    let usedProvider: 'cheapergen' | 'openrouter' | 'replicate' = 'replicate'
     let usedModel: string = REPLICATE_MODEL
     const providerDebug: Array<{ provider: string; error: string }> = []
 
@@ -1091,21 +1093,46 @@ serve(async (req: Request) => {
     })
     console.log(`[process-tryon] 🧭 Model route: ${modelRoute.reason} | preferred=${modelRoute.preferred}`)
 
-    // COST GUARD: không tự chuyển provider khi lỗi (Replicate chạy model đắt hơn Seedream Flash).
+    // Auto only switches between providers for the same Seedream Flash model.
     // - 'replicate' chỉ dùng khi user tự cung cấp Replicate key (user tự trả tiền).
     // - Server không có OpenRouter key nhưng có Replicate key → dùng Replicate (cấu hình, không phải fallback).
     const effectiveProvider = (providerPreference === 'replicate' && clientReplicateApiKey) || !openrouterApiKey
       ? 'replicate'
       : 'openrouter'
-    const providerOrder = [effectiveProvider]
-    if (!disableProviderFallback) {
-      console.log('[process-tryon] disable_provider_fallback=false ignored — provider fallback is disabled by cost guard')
-    }
+    const cheaperKey = Deno.env.get('CHEAPERGEN_API_KEY')?.trim()
+    const autoSeedream = providerPreference === 'auto' && !disableProviderFallback &&
+      !edit_mode && openrouterApiKey && modelRoute.preferred === DEFAULT_SEEDREAM_MODEL && cheaperKey
+    const providerOrder = autoSeedream ? ['cheapergen', 'openrouter'] : [effectiveProvider]
 
     console.log(`[process-tryon] Provider preference=${providerPreference}, order=${providerOrder.join(' -> ')}`)
 
     for (const provider of providerOrder) {
       if (aiResultImageUrl) break
+
+      if (provider === 'cheapergen' && cheaperKey) {
+        const isActive = async () => (await getTryOnStatusSnapshot(serviceClient, tryonId)).status === 'processing'
+        try {
+          const parts = await Promise.all(openRouterContentParts.map(async part => {
+            const url = part.image_url?.url
+            if (!url?.startsWith('data:')) return part
+            return { ...part, image_url: { url: await ensureGuardUsableImageUrl(url, serviceClient, userId) } }
+          }))
+          const result = await generateSeedreamPrimary(cheaperKey, parts, isActive, model_image)
+          if (result) {
+            aiResultImageUrl = result
+            usedProvider = 'cheapergen'
+            usedModel = modelRoute.preferred
+            console.log('[process-tryon] CheaperGen succeeded')
+          } else if (!await isActive()) {
+            break
+          }
+        } catch {
+          // Never replay an ambiguous charge, canceled request or safety rejection.
+          providerDebug.push({ provider, error: 'Generation stopped without confirmed fallback eligibility' })
+          break
+        }
+        continue
+      }
 
       if (provider === 'replicate') {
         if (!replicateApiKey) {

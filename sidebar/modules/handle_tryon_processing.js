@@ -883,14 +883,13 @@ async function processTryOn(event) {
             }, 400);
 
             // Read user's provider preference from storage (set via Settings panel).
-            // Default try-on path is OpenRouter-only; fallback is enabled only for explicit auto mode.
-            let preferredProvider = 'openrouter';
-            let allowFallback = false;
+            // Auto uses the server's Seedream provider order unless the user pinned a provider.
+            let preferredProvider = 'auto';
             let userReplicateKey = null;
             try {
                 if (typeof window.getProviderPreference === 'function') {
                     const provPref = await window.getProviderPreference();
-                    preferredProvider = provPref.provider || 'openrouter';
+                    preferredProvider = provPref.provider || 'auto';
                     userReplicateKey = provPref.replicateKey || null;
                 } else {
                     // Fallback: read directly from storage
@@ -900,9 +899,8 @@ async function processTryOn(event) {
                         preferredProvider = saved;
                     }
                 }
-                // Allow fallback for 'auto' mode only
-                allowFallback = (preferredProvider === 'auto');
             } catch (_) { /* best-effort — use default */ }
+            const allowFallback = preferredProvider === 'auto';
 
             response = await chrome.runtime.sendMessage({
                 type: 'PROCESS_TRYON',

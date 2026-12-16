@@ -37,8 +37,8 @@ describe('callEdgeWithRetry tryon mode passthrough', () => {
 
     expect(payload.tryon_mode).toBe('copy_outfit')
     expect(payload.bypass_cache).toBe(true)
-    expect(payload.provider_preference).toBe('openrouter')
-    expect(payload.disable_provider_fallback).toBe(true)
+    expect(payload.provider_preference).toBe('auto')
+    expect(payload.disable_provider_fallback).toBe(false)
     expect(payload.model_image).toContain('data:image/jpeg')
     expect(payload.clothing_images).toHaveLength(1)
   })

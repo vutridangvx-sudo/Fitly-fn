@@ -41,7 +41,7 @@ async function _readErrorPayload(response) {
  * @param {string} [params.tryOnMode] - 'copy_outfit' | 'style_items'
  * @param {boolean} [params.bypassCache] - Skip server-side result cache and force a fresh AI run
  * @param {string} [params.providerPreference] - 'replicate' | 'openrouter' | 'auto'
- * @param {boolean} [params.disableProviderFallback] - Force a single provider path (defaults to true for try-on)
+ * @param {boolean} [params.disableProviderFallback] - Force a single provider path
  * @param {string} [params.tryonId] - Client-generated UUID so the request can be cancelled mid-flight
  * @param {AbortSignal} [params.signal] - Optional external abort signal
  * @returns {object} Parsed JSON result from Edge Function
@@ -53,9 +53,9 @@ export async function callEdgeWithRetry({
     quality,
     accessToken,
     tryOnMode,
-    providerPreference = 'openrouter',
+    providerPreference = 'auto',
     bypassCache = false,
-    disableProviderFallback = true,
+    disableProviderFallback = providerPreference !== 'auto',
     tryonId = null,
     replicateApiKey = null,
     signal = null,
@@ -308,7 +308,7 @@ function _callTryOnEdge(token, {
             clothing_images: clothingImages,
             quality: quality || 'standard',
             bypass_cache: !!bypassCache,
-            provider_preference: providerPreference || 'openrouter',
+            provider_preference: providerPreference || 'auto',
             disable_provider_fallback: !!disableProviderFallback,
             tryon_mode: tryOnMode || undefined,
             tryon_id: tryonId || undefined,

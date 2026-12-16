@@ -18,7 +18,7 @@
 
 const STORAGE_KEY_PROVIDER = 'fitly_provider_preference';
 const STORAGE_KEY_REPLICATE = 'fitly_replicate_key';
-const DEFAULT_PROVIDER = 'openrouter'; // openrouter with fallback = auto in UX, but default is openrouter
+const DEFAULT_PROVIDER = 'auto';
 
 // Provider labels for badge display
 const PROVIDER_LABELS = {
@@ -138,7 +138,7 @@ function _updateReplicateKeySection(provider) {
     const section = document.getElementById('replicate-key-section');
     if (!section) return;
     // Show key input when Replicate or Auto is selected (both may need the key)
-    const shouldShow = provider === 'replicate' || provider === 'auto';
+    const shouldShow = provider === 'replicate';
     section.classList.toggle('hidden', !shouldShow);
 }
 

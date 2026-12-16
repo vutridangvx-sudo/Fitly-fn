@@ -123,7 +123,15 @@ describe('sidebar try-on provider routing', () => {
     global.document = originalDocument
   })
 
-  it('forces OpenRouter for try-on requests from the sidebar', async () => {
+  it('defaults to Auto with provider fallback', async () => {
+    await window.processTryOn()
+    expect(sendMessage.mock.calls[0][0].data).toMatchObject({
+      provider_preference: 'auto', disable_provider_fallback: false,
+    })
+  })
+
+  it('honors a saved OpenRouter-only preference', async () => {
+    window.chrome.storage.local = { get: vi.fn().mockResolvedValue({ fitly_provider_preference: 'openrouter' }) }
     await window.processTryOn()
 
     expect(sendMessage).toHaveBeenCalledTimes(1)

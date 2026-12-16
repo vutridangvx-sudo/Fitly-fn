@@ -768,6 +768,7 @@ async function handleDeleteAllData() {
         }
 
         // [Domain:Privacy] STEP 3 — Clear local storage (always do this)
+        window.dispatchEvent(new Event('fitly-clear-offline'));
         const localKeysToRemove = [
             'fitly_results',
             'fitly_privacy_consent',
