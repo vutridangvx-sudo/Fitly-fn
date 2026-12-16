@@ -19,8 +19,12 @@ Chrome extension cho virtual try-on thời trang. Extension hoạt động với
 - 2026-05-18: Cài đặt Code Insights CLI để phân tích AI coding sessions
 - 2026-06-01: Tạo script tests/tryon_ai_judge.mjs, workflow /test-tryon và skill virtual-tryon-regression-tester để tự động hóa regression testing và visual prompt evaluation.
 - 2026-12-16: fitly.app đang được rao bán, không thuộc dự án → gỡ bridge đăng nhập `auth_listener.js` (lỗ hổng đẩy phiên lạ), nút web app, link chia sẻ giả. Đăng nhập chỉ qua `chrome.identity` / Edge Function.
+- 2026-12-16: `origin` chuyển sang `vutridangvx-sudo/Fitly-fn` (repo cũ dangvu008 không còn). Merge `perf/tryon-cache-v2`: đọc DB song song, cache key v2 theo model/provider/prompt/garment và lọc `user_id` (vá lộ kết quả giữa người dùng). `feat/offline-dressing-room` chưa merge vì trùng `sidebar/offline/`.
 
 ## Next Steps
+
+- Deploy process-tryon sau merge cache v2: cache cũ mất hiệu lực một lần, theo dõi chi phí AI tăng tạm thời.
+- Quyết định gộp hay bỏ `feat/offline-dressing-room` (ghép ảnh quần áo thật) với studio màu `sidebar/offline/`; nếu giữ, đổi tên file, thêm i18n, header doc, bỏ inline style.
 
 - Kiểm tra trên extension đã tải lại với máy cấu hình thấp. Test Chrome tắt GPU đã qua trên sidebar cô lập.
 
@@ -38,6 +42,7 @@ Chrome extension cho virtual try-on thời trang. Extension hoạt động với
 - Avatar minh họa màu, không mô phỏng độ vừa hoặc họa tiết. Ảnh URL chưa cache cần chọn tệp cục bộ hoặc màu thủ công.
 
 - CheaperGen đã kiểm thử bằng mock. Khi mất phản hồi, tác vụ có thể vẫn chạy phía nhà cung cấp.
+- E2E `check_studio_offline` đôi khi fail do timing (cần `FITLY_BROWSER=chrome` nếu chưa `npx playwright install`). Máy dev chưa đặt git identity.
 
 - Email `support@` / `privacy@fitly.app` (sidebar, privacy.html, locales) chưa thay bằng email thật.
 - Header `HTTP-Referer: https://fitly.app` trong Edge Functions gọi OpenRouter (chỉ để ghi nhận nguồn) và `web/index.html` vẫn còn tham chiếu domain cũ.
