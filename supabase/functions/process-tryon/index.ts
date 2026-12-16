@@ -642,21 +642,30 @@ serve(async (req: Request) => {
 
     // 4. Load ai_config
     // service role: client không còn quyền đọc system_prompt (migration 022)
-    const { data: aiConfig } = await serviceClient
-      .from('ai_config')
-      .select('system_prompt, cost_standard, cost_hd')
-      .eq('id', 'default')
-      .single()
-
+    // Independent reads. Keep model selection separate for databases without migration 023.
+    const [
+      { data: aiConfig },
+      { data: profileConfig },
+      { data: profile, error: profileError },
+    ] = await Promise.all([
+      serviceClient
+        .from('ai_config')
+        .select('system_prompt, cost_standard, cost_hd')
+        .eq('id', 'default')
+        .single(),
+      serviceClient
+        .from('ai_config')
+        .select('image_model_profile')
+        .eq('id', 'default')
+        .maybeSingle(),
+      userClient
+        .from('profiles')
+        .select('gems_balance')
+        .eq('id', userId)
+        .single(),
+    ])
     const systemPrompt = aiConfig?.system_prompt || ''
 
-    // 4.1 Model profile (seedream | gemini_lite | gemini) — truy vấn riêng: nếu cột chưa tồn tại
-    // (chưa chạy migration 023) thì không làm hỏng truy vấn giá ở trên.
-    const { data: profileConfig } = await serviceClient
-      .from('ai_config')
-      .select('image_model_profile')
-      .eq('id', 'default')
-      .maybeSingle()
     // Override từ request chỉ dùng cho staging/test harness (ALLOW_CLIENT_MODEL_PROFILE=true)
     // @ts-ignore: Deno runtime API
     const allowClientModelProfile = (Deno.env.get('ALLOW_CLIENT_MODEL_PROFILE') || '').toLowerCase() === 'true'
@@ -675,12 +684,6 @@ serve(async (req: Request) => {
       : (quality === 'hd' ? (aiConfig?.cost_hd || 2) : (aiConfig?.cost_standard || 1))
 
     // 5. Check gems balance
-    const { data: profile, error: profileError } = await userClient
-      .from('profiles')
-      .select('gems_balance')
-      .eq('id', userId)
-      .single()
-
     if (profileError || !profile) {
       return new Response(JSON.stringify({ error: 'Không tìm thấy profile' }), {
         status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -707,11 +710,20 @@ serve(async (req: Request) => {
       cacheKey = await generateCacheKey(
         model_image,
         clothingDataList,
-        `${quality}:${resolvedTryOnMode}:head-region=preserve`,
+        JSON.stringify({
+          version: 2, quality, resolvedTryOnMode, modelProfile, providerPreference,
+          seedreamModelOverride: modelProfile === 'seedream' ? seedreamModelOverride : undefined,
+          systemPrompt,
+          garments: clothing_images.map((item: ExtendedClothingItem) => [
+            item.category, item.sub_category, item.name, item.color, item.material,
+            item.pattern, item.fit_intent, item.silhouette_notes, item.transfer_mode, item.headwear_mode,
+          ]),
+        }),
       )
       const { data: cachedResult } = await userClient
         .from('tryon_history')
         .select('id, result_image_url')
+        .eq('user_id', userId)
         .eq('cache_key', cacheKey)
         .eq('status', 'completed')
         .not('result_image_url', 'is', null)
