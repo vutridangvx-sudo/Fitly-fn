@@ -25,6 +25,8 @@ with sync_playwright() as pw:
     for i in range(1,6):
         upload('#items',[i])
         assert page.locator('option').count()==1
+        page.click("#fit")
+        assert "Đã căn" in page.inner_text("#msg")
         save('single'+str(i))
         page.click('#remove')
     upload('#items',[1,3,4])
@@ -42,6 +44,17 @@ with sync_playwright() as pw:
     page.mouse.move(420,430,steps=8)
     page.mouse.up()
     save('complex')
+    page.click('#brush')
+    box=page.locator('canvas').bounding_box()
+    x,y=box['x']+box['width']/2,box['y']+box['height']*.4
+    page.mouse.move(x-40,y)
+    page.mouse.down()
+    page.mouse.move(x+40,y,steps=5)
+    page.mouse.up()
+    save('restored')
+    assert (folder/'complex.png').read_bytes()!=(folder/'restored.png').read_bytes()
+    page.click('#undo')
+    page.click('#brush')
     upload('#items',[1,2,3,4])
     assert page.locator('option').count()==3
     page.set_input_files('#person',dict(name='bad.jpg',mimeType='image/jpeg',buffer=b'bad'))
