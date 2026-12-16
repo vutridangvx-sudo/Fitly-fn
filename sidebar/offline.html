@@ -1,0 +1,29 @@
+<!doctype html><html lang="vi"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src blob: data:">
+<title>Fitly · Phối đồ ngoại tuyến</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f2ed;color:#18382f;font:16px/1.45 system-ui}main{max-width:1080px;margin:auto;padding:24px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header{margin-bottom:22px}strong{font:italic bold 36px Georgia}small{background:#d8ebdc;border-radius:20px;padding:6px 14px}article{display:grid;grid-template-columns:1.4fr 1fr;gap:22px}section,aside{background:white;border-radius:20px;padding:22px}section{position:relative;background:#e7e4dd;display:grid;place-items:center;min-height:240px}canvas{display:block;width:100%;max-height:76vh;object-fit:contain;touch-action:none;cursor:move}#empty{position:absolute;text-align:center;pointer-events:none}h1{font:32px Georgia;margin:0}p{font-size:14px;color:#51655d}label,select{display:block;width:100%;margin:12px 0}input{display:block;width:100%;accent-color:#205b47;margin:6px 0}input[type=checkbox]{display:inline;width:auto}button,select,::file-selector-button{font:inherit;border:0;border-radius:10px;background:#edf1ee;color:inherit;padding:10px;cursor:pointer}button:disabled{opacity:.45}fieldset{border:0;margin:0;padding:0;min-width:0}#save{background:#184b39;color:white;width:100%;margin-top:18px}#msg{min-height:24px;color:#904117} @media(max-width:720px){main{padding:12px}article{grid-template-columns:1fr}section{padding:8px}canvas{max-height:48vh}}
+button[aria-pressed=true]{background:#184b39;color:white}section{align-self:start;position:sticky;top:6px;z-index:1} @media(max-width:720px){section{min-height:0}canvas{max-height:36vh}} </style>
+<main><header><strong>Fitly</strong><small>● Ngoại tuyến · 0 gem</small></header>
+<article><section><canvas width="600" height="720"></canvas><div id="empty">Chọn ảnh người mẫu để bắt đầu</div></section>
+<aside><h1>Phối đồ ngoại tuyến</h1><p>Ảnh chỉ ở trên máy. Kéo từng món trên ảnh để căn chỉnh. Bản ghép 2D không dự đoán kích cỡ hay độ rủ của vải.</p>
+<label>01 · Người mẫu<input id="person" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label>02 · Trang phục (tối đa 6 lớp)<input disabled id="items" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+<p id="msg" role="status"></p>
+<fieldset disabled><select aria-label="Lớp đang chỉnh"></select>
+<div class="row"><button id="fit">Căn áo theo dáng</button><button id="brush" aria-pressed="false">Giữ tay / tóc</button><button id="undo">Hoàn tác nét</button></div>
+<p id="hint">Căn tự động phù hợp với ảnh một người từ đầu đến hông, nền sáng trơn. Bật cọ để tô lại tay hoặc tóc từ ảnh gốc.</p>
+<label id="radiusLabel" hidden>Cỡ cọ<input type="range" id="radius" min="1" max="16" value="4"></label>
+<label>Độ rộng gấu áo<input id="hem" type="range" min="45" max="150"></label>
+<label>Lệch eo trái / phải<input id="lean" type="range" min="-35" max="35"></label>
+<label><input id="cut" type="checkbox"> Tách nền sáng từ mép ảnh</label>
+<label>Độ nhạy tách nền<input id="tolerance" type="range" min="0" max="60"></label>
+<label>Chiều rộng<input id="size" type="range" min="5" max="170"></label>
+<label>Chiều cao tương đối<input id="stretch" type="range" min="30" max="220"></label>
+<label>Góc xoay<input id="angle" type="range" min="-180" max="180"></label>
+<label>Độ đậm<input id="alpha" type="range" min="5" max="100"></label>
+<div class="row"><button id="front">Đưa lên trên</button><button id="remove">Xóa lớp</button></div>
+<button id="save">Lưu ảnh PNG ↓</button></fieldset>
+<p>Đóng trang sẽ xóa phiên phối đồ. Hãy lưu ảnh trước khi thoát.</p><button id="reset">Xóa toàn bộ</button></aside></article></main>
+<script src="offline.js"></script></html>
