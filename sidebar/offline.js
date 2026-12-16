@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const canvas = $('canvas'), ctx = canvas.getContext('2d'), menu = $('select');
-const controls = ['size','stretch','angle','alpha','cut','tolerance'];
+const controls = ['hem','lean','size','stretch','angle','alpha','cut','tolerance'];
 let model, layers = [], active, drag, busy = false;
 
 // Only remove near-neutral bright pixels connected to the border.
@@ -49,6 +49,89 @@ async function decode(file,limit) {
   } finally {bitmap.close();}
 }
 
+// Estimate torso position only for a single subject against a light studio backdrop.
+function fitTop(){
+  const sample=document.createElement('canvas');
+  sample.width=sample.height=100;
+  const c=sample.getContext('2d');
+  c.drawImage(model,0,0,100,100);
+  const pixels=c.getImageData(0,0,100,100).data;
+  function span(y){
+    const row=y*400, ends=[row,row+396];
+    if(ends.some(i=>Math.min(...pixels.slice(i,i+3))<160))return null;
+    const xs=[];
+    for(let x=1;x<99;x++){
+      if([0,1,2].some(k=>Math.abs(pixels[row+x*4+k]-
+        (pixels[row+k]*(99-x)+pixels[row+396+k]*x)/99)>23))xs.push(x);
+    }
+    if(xs.length<10)return null;
+    const left=xs[1],right=xs.at(-2);
+    return {width:right-left+1,center:(left+right+1)/2};
+  }
+  const head=span(16), chest=span(37), waist=span(58);
+  if(!head||!chest||!waist||chest.width<25||chest.width>82||
+      chest.width<head.width*1.15||Math.abs(chest.center-waist.center)>20){
+    $('#msg').textContent='Không xác định được thân người. Hãy kéo và chỉnh bằng thanh trượt.';
+    return;
+  }
+  let top=27;
+  for(let y=21;y<35;y++){
+    if(span(y)?.width>chest.width*.77){top=y-2;break;}
+  }
+  const garment=active.cut?(active.mask??=removeBackground(active.image,active.tolerance)):active.image;
+  const g=garment.getContext('2d').getImageData(0,0,garment.width,garment.height).data;
+  let x0=garment.width,x1=0,y0=garment.height,y1=0;
+  for(let i=3;i<g.length;i+=4)if(g[i]>120){
+    const x=(i>>2)%garment.width,y=Math.floor((i>>2)/garment.width);
+    x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+  }
+  if(x1<=x0||y1<=y0){$('#msg').textContent='Thử giảm độ nhạy tách nền.';return;}
+  const size=Math.min(170,Math.round(chest.width*1.09*garment.width/(x1-x0)));
+  const height=(62-top)*garment.height/(y1-y0);
+  Object.assign(active,{size,x:chest.center/100,y:(top+height*(.5-y0/garment.height))/100,
+    stretch:Math.max(30,Math.min(220,Math.round(100*height*model.height*garment.width/
+      (size*model.width*garment.height)))),angle:0,hem:93,
+    lean:Math.round(100*(waist.center-chest.center)/size)});
+  $('#msg').textContent='Đã căn sơ bộ. Chỉnh gấu áo và eo nếu cần.';
+  sync();
+}
+$('#fit').onclick=fitTop;
+
+let strokes=[], brushing=false;
+function brushMode(on){
+  brushing=on;
+  $('#brush').setAttribute('aria-pressed',String(on));
+  $('#radiusLabel').hidden=!on;
+  canvas.style.cursor=on?'crosshair':'move';
+  $('#brush').textContent=on?'Xong · Quay lại kéo':'Giữ tay / tóc';
+}
+$('#brush').onclick=()=>brushMode(!brushing);
+$('#undo').onclick=()=>{strokes.pop();paint();};
+function restoreDetails(){
+  $('#undo').disabled=!strokes.length;
+  if(!strokes.length)return;
+  ctx.save();
+  ctx.beginPath();
+  for(const stroke of strokes){
+    for(const [x,y] of stroke.points){
+      ctx.moveTo(x+stroke.r,y);
+      ctx.arc(x,y,stroke.r,0,2*Math.PI);
+    }
+  }
+  ctx.clip();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(model,0,0);
+  ctx.restore();
+}
+function addPoint(e){
+  const stroke=strokes.at(-1);
+  const x=(e.clientX-drag.originX)/drag.scale,y=(e.clientY-drag.originY)/drag.scale;
+  const [a,b]=stroke.points.at(-1)||[x,y];
+  const steps=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/stroke.r*2));
+  for(let i=1;i<=steps;i++)stroke.points.push([a+(x-a)*i/steps,b+(y-b)*i/steps]);
+  paint();
+}
+
 function paint(){
   const {width:w,height:h}=canvas;
   ctx.clearRect(0,0,w,h);
@@ -61,13 +144,25 @@ function paint(){
     ctx.translate(l.x*w,l.y*h);
     ctx.rotate(l.angle*Math.PI/180);
     ctx.globalAlpha=l.alpha/100;
-    ctx.drawImage(image,-width/2,-height/2,width,height);
+    if(l.hem===100 && !l.lean)ctx.drawImage(image,-width/2,-height/2,width,height);
+    else {
+      // Use contiguous scan lines so tapering does not leave horizontal gaps.
+      const rows=Math.max(1,Math.round(height));
+      for(let i=0;i<rows;i++){
+        const t=Math.max(0,(i/rows-.25)/.75);
+        const dx=width*t*l.lean/100, dw=width*(1+t*(l.hem/100-1));
+        ctx.drawImage(image,0,i*image.height/rows,image.width,image.height/rows,
+          dx-dw/2,i-Math.floor(rows/2),dw,1);
+      }
+    }
     ctx.restore();
   }
+  restoreDetails();
 }
 
 function sync(){
   drag=null;
+  if(!active){strokes=[];brushMode(false);}
   $('#empty').hidden=!!model;
   $('#items').disabled=busy||!model||layers.length>=6;
   $('#person').disabled=$('#reset').disabled=busy;
@@ -87,12 +182,12 @@ for(const input of document.querySelectorAll('[type=file]')) input.onchange=asyn
   try {
     if(input.id==='person'){
       model=await decode(files[0],2048);
-      canvas.width=model.width; canvas.height=model.height;
+      strokes=[];brushMode(false);canvas.width=model.width; canvas.height=model.height;
     } else {
       if(files.length+layers.length>6)throw Error('Tối đa 6 lớp. Hãy chọn ít ảnh hơn.');
       const pending=[];
       for(const file of files) pending.push({image:await decode(file,1200),name:file.name,
-        x:.46,y:.445,size:67,stretch:65,tolerance:2,angle:0,alpha:100,cut:true});
+        hem:100,lean:0,x:.46,y:.445,size:67,stretch:65,tolerance:2,angle:0,alpha:100,cut:true});
       layers.push(...pending);
       active=layers.at(-1);
     }
@@ -112,9 +207,16 @@ canvas.onpointerdown=e=>{
   const scale=Math.min(rect.width/canvas.width,rect.height/canvas.height);
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:active.x,top:active.y,scale};
   canvas.setPointerCapture(e.pointerId);
+  if(brushing){
+    drag.originX=rect.left+(rect.width-canvas.width*scale)/2;
+    drag.originY=rect.top+(rect.height-canvas.height*scale)/2;
+    strokes.push({r:canvas.width*$('#radius').valueAsNumber/200,points:[]});
+    addPoint(e);
+  }
 };
 canvas.onpointermove=e=>{
   if(drag?.id!==e.pointerId)return;
+  if(brushing)return addPoint(e);
   const clamp=x=>Math.max(0,Math.min(1,x));
   active.x=clamp(drag.left+(e.clientX-drag.x)/(canvas.width*drag.scale));
   active.y=clamp(drag.top+(e.clientY-drag.y)/(canvas.height*drag.scale));
