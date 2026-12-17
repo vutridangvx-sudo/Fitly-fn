@@ -14,6 +14,15 @@ try{
   Buffer.from(await (await fetch('https://raw.githubusercontent.com/matplotlib/matplotlib/v3.8.4/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg',{signal:AbortSignal.timeout(30000)})).arrayBuffer());
  report.sha256=createHash('sha256').update(photo).digest('hex');
  if(report.sha256!=='a8ca6d734765703b09728ab47fe59f473d93ae3967fc24c7c0288c3c7adb7130')throw Error('Unexpected fixture digest');
+ // Public upstream demo pair for validation only. Never package with Fitly.
+ const fixtures=await Promise.all(['person3.png','garment3.jpeg'].map(async name=>{
+  const res=await fetch('https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5/resolve/main/assets/examples/'+name,{signal:AbortSignal.timeout(45000)});
+  if(!res.ok)throw Error(name+' HTTP '+res.status);
+  const buffer=Buffer.from(await res.arrayBuffer());
+  if(buffer.length>25*1024*1024)throw Error('Oversize fixture');
+  console.log(name,createHash('sha256').update(buffer).digest('hex'));
+  return {name,buffer,mimeType:name.endsWith('png')?'image/png':'image/jpeg'};
+ }));
  context=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:false,args:['--disable-extensions-except='+extension,'--load-extension='+extension]});
  let worker=context.serviceWorkers()[0];
  if(!worker)worker=await context.waitForEvent('serviceworker',{timeout:30000});
@@ -38,6 +47,36 @@ try{
    return {backend:d.backend,width:d.width,height:d.height,min,max,elapsedMs:Math.round(performance.now()-start)};
   }finally{await engine.close();}
  },photo.toString('base64'));
+ const dialog=page.locator('dialog').filter({has:page.getByLabel('Garment photo',{exact:true})});
+ await dialog.evaluate(d=>d.showModal());
+ await dialog.getByLabel('Person photo',{exact:true}).setInputFiles(fixtures[0]);
+ await dialog.getByLabel('Garment photo',{exact:true}).setInputFiles(fixtures[1]);
+ await dialog.getByRole('button',{name:'Try on locally'}).click();
+ await page.waitForFunction(()=>!document.querySelector('dialog[open] button').disabled,null,{timeout:90000});
+ report.preview=await dialog.getByRole('status').innerText();
+ console.log('Preview status',report.preview);
+ if(!report.preview.includes('coverage:'))throw Error(report.preview);
+ report.comparison=await dialog.evaluate(async d=>{
+  const output=d.querySelector('canvas'),{width,height}=output;
+  const input=document.createElement('canvas');input.width=width;input.height=height;
+  const bmp=await createImageBitmap(d.querySelector('input').files[0]);
+  input.getContext('2d').drawImage(bmp,0,0,width,height);bmp.close();
+  const {openBodyVision}=await import(chrome.runtime.getURL('sidebar/offline/local_body_vision.mjs'));
+  const engine=await openBodyVision();
+  try{
+   const {mask,points}=engine.analyze(input);
+   const pixels=c=>c.getContext('2d').getImageData(0,0,width,height).data;
+   const a=pixels(input),b=pixels(output);
+   let changed=0,leaks=0;
+   for(let i=0;i<width*height;i++){
+    if([0,1,2,3].every(k=>a[4*i+k]===b[4*i+k]))continue;
+    changed++;
+    if(mask.labels[Math.floor((i%width)*mask.width/width)+mask.width*Math.floor(Math.floor(i/width)*mask.height/height)]!==4)leaks++;
+   }
+   if(changed<100||leaks)throw Error('Changed pixels '+changed+', outside clothing '+leaks);
+   return {width,height,landmarks:points.length,changed,leaks};
+  }finally{engine.close();}
+ });
  if(report.externalRequests.length)throw Error('Unexpected browser HTTP(S) request');
  report.passed=true;
 }catch(e){report.error=String(e);process.exitCode=1;}
