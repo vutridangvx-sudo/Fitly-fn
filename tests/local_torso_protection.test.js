@@ -1,0 +1,22 @@
+import {describe,it,expect} from 'vitest';
+import {warpTorso} from '../sidebar/offline/local_torso_warp.mjs';
+function fixture(){
+ const w=100,h=120, data=new Uint8ClampedArray(w*h*4).fill(255);
+ const g=new Uint8ClampedArray(60*60*4);
+ for(let y=5;y<55;y++)for(let x=5;x<55;x++)g.set([180,30,20,255],(y*60+x)*4);
+ const points=[];for(const [i,x,y] of [[11,.25,.25],[12,.75,.25],[23,.25,.75],[24,.75,.75]])points[i]={x,y,visibility:.99};
+ const labels=new Uint8Array(w*h).fill(4);
+ for(let y=45;y<55;y++)for(let x=40;x<60;x++)labels[y*w+x]=2;
+ return [{width:w,height:h,data},{width:60,height:60,data:g},points,{width:w,height:h,labels}];
+}
+describe('torso protection',()=>{
+ it('preserves skin and pixels outside torso',()=>{
+ const args=fixture(), out=warpTorso(...args);
+ for(let y=0;y<120;y++)for(let x=0;x<100;x++){
+ const i=(y*100+x)*4;
+ if(args[3].labels[y*100+x]!==4||x<25||x>75||y<30||y>90)expect(out.data.slice(i,i+4)).toEqual(args[0].data.slice(i,i+4));
+ }
+ expect(out.data[(60*100+50)*4+1]).toBeLessThan(50);
+ });
+ it('rejects uncertain landmarks',()=>{const args=fixture();args[2][11].visibility=.1;expect(()=>warpTorso(...args)).toThrow('confidence');});
+});
