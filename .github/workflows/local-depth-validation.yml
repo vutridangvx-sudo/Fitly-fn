@@ -1,0 +1,28 @@
+name: Local depth validation
+on:
+  push:
+    branches: [feat/local-neural-engine]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  depth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx vitest run tests/local_neural_engine.test.js tests/local_image_pipeline.test.js tests/local_torso_protection.test.js
+      - run: npm install --no-save --package-lock=false @huggingface/transformers@3.7.2
+      - run: node scripts/prepare-local-depth.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: xvfb-run -a node scripts/check-local-depth-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-depth-report
+          path: local-depth-report.json
+          if-no-files-found: warn
