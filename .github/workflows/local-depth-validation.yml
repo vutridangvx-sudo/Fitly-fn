@@ -25,5 +25,8 @@ jobs:
         if: always()
         with:
           name: local-depth-report
-          path: local-depth-report.json
+          path: |
+            local-depth-report.json
+            review-*.jpg
+          retention-days: 3
           if-no-files-found: warn

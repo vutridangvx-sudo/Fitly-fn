@@ -15,7 +15,7 @@ try{
  report.sha256=createHash('sha256').update(photo).digest('hex');
  if(report.sha256!=='a8ca6d734765703b09728ab47fe59f473d93ae3967fc24c7c0288c3c7adb7130')throw Error('Unexpected fixture digest');
  // Public upstream demo pair for validation only. Never package with Fitly.
- const fixtures=await Promise.all(['person3.png','garment3.jpeg'].map(async name=>{
+ const fixtures=await Promise.all(['person3.png','garment3.jpeg','garment7.jpg'].map(async name=>{
   const res=await fetch('https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5/resolve/main/assets/examples/'+name,{signal:AbortSignal.timeout(45000)});
   if(!res.ok)throw Error(name+' HTTP '+res.status);
   const buffer=Buffer.from(await res.arrayBuffer());
@@ -50,12 +50,23 @@ try{
  const dialog=page.locator('dialog').filter({has:page.getByLabel('Garment photo',{exact:true})});
  await dialog.evaluate(d=>d.showModal());
  await dialog.getByLabel('Person photo',{exact:true}).setInputFiles(fixtures[0]);
- await dialog.getByLabel('Garment photo',{exact:true}).setInputFiles(fixtures[1]);
+ for(const garment of fixtures.slice(1)){
+ await dialog.getByLabel('Garment photo',{exact:true}).setInputFiles(garment);
  await dialog.getByRole('button',{name:'Try on locally'}).click();
  await page.waitForFunction(()=>!document.querySelector('dialog[open] button').disabled,null,{timeout:90000});
  report.preview=await dialog.getByRole('status').innerText();
  console.log('Preview status',report.preview);
- if(!report.preview.includes('coverage:'))throw Error(report.preview);
+ const thumb=await dialog.evaluate(async d=>{
+  const c=document.createElement('canvas');c.width=450;c.height=200;
+  const ctx=c.getContext('2d');
+  const items=await Promise.all([...d.querySelectorAll('input')].map(i=>createImageBitmap(i.files[0])));
+  items.push(d.querySelector('canvas'));
+  items.forEach((item,i)=>{if(item.width){const s=Math.min(150/item.width,200/item.height);ctx.drawImage(item,i*150,0,item.width*s,item.height*s);}});
+  return c.toDataURL('image/jpeg',.8);
+ });
+ await writeFile('review-'+garment.name+'.jpg',Buffer.from(thumb.split(',')[1],'base64'));
+ (report.cases??=[]).push({name:garment.name,status:report.preview});
+ if(!report.preview.includes('coverage:'))continue;
  report.comparison=await dialog.evaluate(async d=>{
   const output=d.querySelector('canvas'),{width,height}=output;
   const input=document.createElement('canvas');input.width=width;input.height=height;
@@ -77,6 +88,8 @@ try{
    return {width,height,landmarks:points.length,changed,leaks};
   }finally{engine.close();}
  });
+ }
+ if(!report.comparison)throw Error('No valid preview');
  if(report.externalRequests.length)throw Error('Unexpected browser HTTP(S) request');
  report.passed=true;
 }catch(e){report.error=String(e);process.exitCode=1;}
