@@ -12,7 +12,7 @@ export async function openDepthEngine(){
  let pipe,backend;
  const errors=[];
  for(const device of ['webgpu','wasm']){
-  try{pipe=await pipeline('depth-estimation','depth-anything-v2-small',{device,dtype:'q8',local_files_only:true});backend=device;break;}
+  try{pipe=await pipeline('depth-estimation','depth-anything-v2-small',{device,dtype:device==='webgpu'?'fp16':'q8',local_files_only:true});backend=device;break;}
   catch(e){errors.push(device+': '+e.message);}
  }
  if(!pipe)throw Error('Local depth unavailable: '+errors.join('; '));
