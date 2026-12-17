@@ -32,3 +32,22 @@ for(const name of Object.keys(expected)){
 }
 await writeFile(resolve(root,'manifest.json'),JSON.stringify(manifest,null,2));
 console.log(manifest);
+
+// Research fixtures only. Check model and dataset rights before release.
+const parserRepo='Xenova/segformer_b2_clothes';
+const meta=await fetch('https://huggingface.co/api/models/'+parserRepo,{signal:AbortSignal.timeout(30000)});
+if(!meta.ok)throw Error('Parser metadata unavailable');
+const revision=(await meta.json()).sha;
+if(!/^[0-9a-f]{40}$/.test(revision))throw Error('Invalid parser revision');
+const dir=resolve(root,'models/upper-clothes');
+await mkdir(resolve(dir,'onnx'),{recursive:true});
+const files={};
+for(const name of ['config.json','preprocessor_config.json','onnx/model_quantized.onnx']){
+ const res=await fetch('https://huggingface.co/'+parserRepo+'/resolve/'+revision+'/'+name,{signal:AbortSignal.timeout(180000)});
+ if(!res.ok)throw Error('Parser '+name+' HTTP '+res.status);
+ const bytes=Buffer.from(await res.arrayBuffer());
+ files[name]=createHash('sha256').update(bytes).digest('hex');
+ await writeFile(resolve(dir,name),bytes);
+}
+console.log('PARSER',JSON.stringify({revision,files}));
+await writeFile(resolve(dir,'manifest.json'),JSON.stringify({parserRepo,revision,files}));

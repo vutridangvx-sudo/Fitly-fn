@@ -1,3 +1,4 @@
+import {upperLayer} from './local_upper_layer.mjs';
 import {prepareGarment} from './local_garment_cutout.mjs';
 import {warpTorso} from './local_torso_warp.mjs';
 import {openBodyVision} from './local_body_vision.mjs';
@@ -37,15 +38,17 @@ run.addEventListener('click',async()=>{
   vision=await openBodyVision();status.textContent='Analyzing locally…';
   const {points,mask}=vision.analyze(source);
   vision.close();vision=null;
+  status.textContent='Separating upper clothing locally…';
+  const upper=await upperLayer(source,points,mask);
   status.textContent="Checking depth boundaries locally…";
   const engine=await openDepthEngine();let depth;
   try{depth=await engine.analyze(source);}finally{await engine.close();}
   canvas.width=source.width;canvas.height=source.height;
   const gc=document.createElement('canvas'),gs=Math.min(1,768/Math.max(garmentBitmap.width,garmentBitmap.height));gc.width=Math.max(1,Math.round(garmentBitmap.width*gs));gc.height=Math.max(1,Math.round(garmentBitmap.height*gs));
   const gctx=gc.getContext('2d');gctx.drawImage(garmentBitmap,0,0,gc.width,gc.height);
-  const result=warpTorso(source.getContext('2d').getImageData(0,0,source.width,source.height),prepareGarment(gctx.getImageData(0,0,gc.width,gc.height)),points,mask,depth);
+  const result=warpTorso(source.getContext('2d').getImageData(0,0,source.width,source.height),prepareGarment(gctx.getImageData(0,0,gc.width,gc.height)),points,upper,depth);
   canvas.getContext('2d').putImageData(new ImageData(result.data,result.width,result.height),0,0);
-  status.textContent='Torso only · 2D · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
+  status.textContent='Upper mask '+upper.count+' px · 2D · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
  }catch(e){canvas.width=0;status.textContent='Local preview unavailable: '+(e?.message||String(e));}
  finally{vision?.close();bitmap?.close();garmentBitmap?.close();run.disabled=false;depthButton.disabled=false;close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}
 });
