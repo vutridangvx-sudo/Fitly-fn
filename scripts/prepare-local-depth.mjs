@@ -35,10 +35,14 @@ console.log(manifest);
 
 // Research fixtures only. Check model and dataset rights before release.
 const parserRepo='Xenova/segformer_b2_clothes';
-const meta=await fetch('https://huggingface.co/api/models/'+parserRepo,{signal:AbortSignal.timeout(30000)});
-if(!meta.ok)throw Error('Parser metadata unavailable');
-const revision=(await meta.json()).sha;
-if(!/^[0-9a-f]{40}$/.test(revision))throw Error('Invalid parser revision');
+const {revision,files:digests}={
+  "revision": "cb6ac44e641faa309f29561c1afe08d87ef52631",
+  "files": {
+    "config.json": "afe72a34cd87509e2118f4c2ba99afc1c9ba807f852d77676b5437c11bfccdec",
+    "preprocessor_config.json": "e5a25d8fc054bf780be930e161b47d188bec1b0bf0a44fd5fdfb3f3312c0be0b",
+    "onnx/model_quantized.onnx": "2b18fbdd196a7ee12702c2fceaa6f812fe70d1154573a43bd62667b9157ee48d"
+  }
+};
 const dir=resolve(root,'models/upper-clothes');
 await mkdir(resolve(dir,'onnx'),{recursive:true});
 const files={};
@@ -47,6 +51,7 @@ for(const name of ['config.json','preprocessor_config.json','onnx/model_quantize
  if(!res.ok)throw Error('Parser '+name+' HTTP '+res.status);
  const bytes=Buffer.from(await res.arrayBuffer());
  files[name]=createHash('sha256').update(bytes).digest('hex');
+ if(files[name]!==digests[name])throw Error('Parser digest mismatch: '+name);
  await writeFile(resolve(dir,name),bytes);
 }
 console.log('PARSER',JSON.stringify({revision,files}));

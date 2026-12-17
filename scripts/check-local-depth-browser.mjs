@@ -68,7 +68,19 @@ try{
  await writeFile('review-'+garment.name+'.jpg',Buffer.from(thumb.split(',')[1],'base64'));
  (report.cases??=[]).push({name:garment.name,status:report.preview});
  if(!report.preview.includes('coverage:'))continue;
- report.cases.at(-1).comparison=await dialog.evaluate(async d=>{
+ await dialog.getByRole('button',{name:'Show original shirt'}).click();
+ const layer=await dialog.evaluate(d=>{
+  const c=d.querySelector('canvas');
+  const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+  let pixels=0;
+  for(let i=3;i<data.length;i+=4)if(data[i])pixels++;
+  if(pixels<150||pixels>=c.width*c.height)throw Error('Invalid extracted shirt');
+  return {pixels,url:c.toDataURL()};
+ });
+ await writeFile('review-'+garment.name+'-layer.png',Buffer.from(layer.url.split(',')[1],'base64'));
+ report.cases.at(-1).shirtPixels=layer.pixels;
+ await dialog.getByRole('button',{name:'Back to preview'}).click();
+ report.cases.at(-1).comparison=await dialog.evaluate(async (d,layerURL)=>{
   const output=d.querySelector('canvas'),{width,height}=output;
   const input=document.createElement('canvas');input.width=width;input.height=height;
   const bmp=await createImageBitmap(d.querySelector('input').files[0]);
@@ -79,16 +91,21 @@ try{
    const {mask,points}=engine.analyze(input);
    const pixels=c=>c.getContext('2d').getImageData(0,0,width,height).data;
    const a=pixels(input),b=pixels(output);
+   const shirt=new Image();shirt.src=layerURL;await shirt.decode();
+   input.getContext('2d').clearRect(0,0,width,height);
+   input.getContext('2d').drawImage(shirt,0,0);
+   const rgba=pixels(input);
    let changed=0,leaks=0;
    for(let i=0;i<width*height;i++){
     if([0,1,2,3].every(k=>a[4*i+k]===b[4*i+k]))continue;
+    if(!rgba[4*i+3])throw Error('Change outside extracted shirt');
     changed++;
     if(mask.labels[Math.floor((i%width)*mask.width/width)+mask.width*Math.floor(Math.floor(i/width)*mask.height/height)]!==4)leaks++;
    }
    if(changed<100||leaks)throw Error('Changed pixels '+changed+', outside clothing '+leaks);
    return {width,height,landmarks:points.length,changed,leaks};
   }finally{engine.close();}
- });
+ },layer.url);
  }
  if(report.cases.some(c=>!c.comparison))throw Error('Missing required preview');
  if(report.externalRequests.length)throw Error('Unexpected browser HTTP(S) request');

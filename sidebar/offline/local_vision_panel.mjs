@@ -14,7 +14,19 @@ const close=document.createElement('button');close.type='button';close.textConte
 const status=document.createElement('p');status.setAttribute('role','status');
 const canvas=document.createElement('canvas');canvas.style.cssText='width:100%;height:auto;max-height:55vh;object-fit:contain;';
 const depthButton=document.createElement('button');depthButton.type='button';depthButton.textContent='Analyze depth';
-dialog.append(title,note,file,garment,run,depthButton,close,status,canvas);document.body.append(dialog);
+const inspect=document.createElement('button');inspect.type='button';
+let layers=null;
+function resetLayers(){layers=null;inspect.hidden=true;inspect.textContent='Show original shirt';}
+resetLayers();
+inspect.onclick=()=>{
+ if(!layers)return;
+ layers.original=!layers.original;
+ canvas.getContext('2d').putImageData(layers.original?layers.shirt:layers.preview,0,0);
+ inspect.textContent=layers.original?'Back to preview':'Show original shirt';
+};
+for(const input of [file,garment])input.addEventListener('change',()=>{resetLayers();canvas.width=0;status.textContent='';});
+dialog.addEventListener('close',resetLayers);
+dialog.append(title,note,file,garment,run,depthButton,inspect,close,status,canvas);document.body.append(dialog);
 for(const id of ['offline-guest','offline-open']){
  const anchor=document.getElementById(id);if(!anchor)continue;
  const button=document.createElement('button');button.type='button';button.className=anchor.className;button.textContent='Local try-on (beta)';
@@ -24,6 +36,7 @@ close.addEventListener('click',()=>dialog.close());
 dialog.addEventListener('close',()=>{if(!run.disabled){file.value='';garment.value='';canvas.width=0;status.textContent='';}});
 run.addEventListener('click',async()=>{
  if(run.disabled||depthButton.disabled)return;
+ resetLayers();
  const input=file.files?.[0];if(!input||!['image/png','image/jpeg','image/webp'].includes(input.type)||input.size>25*1024*1024){status.textContent='Choose an image up to 25 MB.';return;}
  const top=garment.files?.[0];if(!top||!['image/png','image/jpeg','image/webp'].includes(top.type)||top.size>25*1024*1024){status.textContent='Choose a garment photo up to 25 MB.';return;}
  run.disabled=true;depthButton.disabled=true;close.disabled=true;canvas.width=0;status.textContent='Loading bundled models…';
@@ -47,14 +60,18 @@ run.addEventListener('click',async()=>{
   const gc=document.createElement('canvas'),gs=Math.min(1,768/Math.max(garmentBitmap.width,garmentBitmap.height));gc.width=Math.max(1,Math.round(garmentBitmap.width*gs));gc.height=Math.max(1,Math.round(garmentBitmap.height*gs));
   const gctx=gc.getContext('2d');gctx.drawImage(garmentBitmap,0,0,gc.width,gc.height);
   const result=warpTorso(source.getContext('2d').getImageData(0,0,source.width,source.height),prepareGarment(gctx.getImageData(0,0,gc.width,gc.height)),points,upper,depth);
-  canvas.getContext('2d').putImageData(new ImageData(result.data,result.width,result.height),0,0);
-  status.textContent='Upper mask '+upper.count+' px · 2D · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
+  if(!dialog.open)return;
+  layers={preview:new ImageData(result.data,result.width,result.height),shirt:new ImageData(result.oldLayer,result.width,result.height),original:false};
+  inspect.hidden=false;
+  canvas.getContext('2d').putImageData(layers.preview,0,0);
+  status.textContent='Upper mask '+upper.count+' px · 2D · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Uncovered areas keep the original clothing.';
  }catch(e){canvas.width=0;status.textContent='Local preview unavailable: '+(e?.message||String(e));}
  finally{vision?.close();bitmap?.close();garmentBitmap?.close();run.disabled=false;depthButton.disabled=false;close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}
 });
 
 depthButton.addEventListener('click',async()=>{
  if(run.disabled||depthButton.disabled)return;
+ resetLayers();
  const input=file.files?.[0];
  if(!input||!['image/png','image/jpeg','image/webp'].includes(input.type)||input.size>25*1024*1024){status.textContent='Choose a person image up to 25 MB.';return;}
  run.disabled=depthButton.disabled=close.disabled=true;canvas.width=0;

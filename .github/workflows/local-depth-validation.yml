@@ -28,5 +28,6 @@ jobs:
           path: |
             local-depth-report.json
             review-*.jpg
+            review-*.png
           retention-days: 3
           if-no-files-found: warn

@@ -109,17 +109,46 @@ export function warpTorso(person,garment,points,mask,depth=null){
    }
   }
  }
- const out=new Uint8ClampedArray(src);let changed=0,clothes=0;
+ // A semantic shirt layer can end above or below the pose-based waist.
+ // Measure its actual visible hem and side seams. Do not infer skin behind it.
+ const sideL=new Float32Array(h),sideR=new Float32Array(h);
+ if(mask.upperOnly){
+  for(let y=Math.max(0,Math.floor(top-.3*height));y<Math.min(h,top+height*1.12);y++){
+   const v=Math.max(0,(y-top)/height),cx=((a.x+b.x)*(1-v)+(c.x+d.x)*v)/2;
+   let l=w,r=-1;
+   for(let x=Math.max(0,Math.floor(cx-.95*sw));x<Math.min(w,cx+.95*sw);x++){
+    if(labelAt(x,y)!==4)continue;
+    l=Math.min(x,l);r=x;
+    if(closedNeck&&y>top+.45*height)seam[x]=y+1;
+   }
+   // Only trust two-sided observations, otherwise a hand can pull the logo sideways.
+   if(cx-l>sw*.29&&r-cx>sw*.29&&r-l<sw*1.85){
+    sideL[y]=l;sideR[y]=r;
+   }
+  }
+ }
+ const out=new Uint8ClampedArray(src);
+ const oldLayer=mask.upperOnly?new Uint8ClampedArray(src.length):null;
+ let replaced=0;let changed=0,clothes=0;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const label=mask.labels[Math.min(mask.height-1,Math.floor(y*mask.height/h))*mask.width+Math.min(mask.width-1,Math.floor(x*mask.width/w))];
   if(label!==4)continue;
+  if(oldLayer)oldLayer.set(src.subarray(4*(y*w+x),4*(y*w+x+1)),4*(y*w+x));
   const t=Math.max(0,Math.min(1,(x-a.x)/sw));
   const ridge=depth?ridgeL+(ridgeR-ridgeL)*t:top;
-  const v=Math.max(0,(y-top)/height), garmentV=(y-ridge)/(panelHeight+top-ridge);
+  const v=Math.max(0,(y-top)/height);
+  const fitEnd=closedNeck&&oldLayer?Math.max(seam[x]+2,top+panelHeight):top+panelHeight;
+  const garmentV=(y-ridge)/(fitEnd-ridge);
   if(panelHeight+top-ridge<=0||(garmentV<0&&(!closedNeck||!Number.isFinite(contour[x])))||garmentV>1||y>=seam[x])continue;
   // Compensate for the narrowing of the hip landmarks below the ribs.
   const margin=depth?sw*(.13+.09*v):0;
-  const left=a.x+(c.x-a.x)*v-margin,right=b.x+(d.x-b.x)*v+margin,u=(x-left)/(right-left);
+  let left=a.x+(c.x-a.x)*v-margin,right=b.x+(d.x-b.x)*v+margin;
+  if(sideR[y]&&v>.28){
+   const influence=Math.min(1,(v-.28)*5);
+   left+=influence*Math.max(-.18*sw,Math.min(0,sideL[y]-2-left));
+   right+=influence*Math.min(.18*sw,Math.max(0,sideR[y]+2-right));
+  }
+  const u=(x-left)/(right-left);
   if((u<0||u>1)&&(!depth||garmentV>.45||u<-.38||u>1.38))continue;
   if(u>=0&&u<=1)clothes++;
   if(discontinuity?.(x,y))continue;
@@ -142,8 +171,9 @@ export function warpTorso(person,garment,points,mask,depth=null){
   if(alpha<.05)continue;
   const edge=Math.min(1,(gx-outerLeft)*.5,(outerRight-gx)*.5,closedNeck?1:mapped*30,(1-mapped)*30,(seam[x]-y)/2),blend=alpha*edge,i=(y*w+x)*4;
   for(let z=0;z<3;z++)out[i+z]=src[i+z]*(1-blend)+rgb[z]*edge;
+  if(blend>.5)replaced++;
   if(blend>.5&&u>=0&&u<=1)changed++;
  }
  if(changed<100||changed/Math.max(1,clothes)<.55)throw Error('Insufficient garment coverage; preview rejected');
- return {data:out,width:w,height:h,coverage:changed/clothes};
+ return {data:out,width:w,height:h,oldLayer,coverage:oldLayer?replaced/mask.count:changed/clothes};
 }
