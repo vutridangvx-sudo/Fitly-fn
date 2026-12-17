@@ -7,14 +7,13 @@ const model=resolve(root,'models/depth-anything-v2-small');
 await mkdir(resolve(model,'onnx'),{recursive:true});
 await mkdir(resolve(root,'wasm'),{recursive:true});
 const dist=resolve('node_modules/@huggingface/transformers/dist');
-await copyFile(resolve(dist,'transformers.web.js'),resolve(root,'transformers.web.js'));
+// The web-only entry leaves bare ONNX imports unresolved in MV3.
+// Use the browser bundle with ONNX included, keeping the existing runtime URL.
+await copyFile(resolve(dist,'transformers.js'),resolve(root,'transformers.web.js'));
 const ort=resolve('node_modules/onnxruntime-web/dist');
 for(const name of await readdir(ort))if(/^ort-wasm.*\.(wasm|mjs)$/.test(name))await copyFile(resolve(ort,name),resolve(root,'wasm',name));
 const repo='onnx-community/depth-anything-v2-small';
-const info=await fetch('https://huggingface.co/api/models/'+repo,{signal:AbortSignal.timeout(30000)});
-if(!info.ok)throw Error('Model metadata unavailable');
-const {sha}=await info.json();
-if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Invalid revision');
+const sha='4472b7362082ad9968fee890ca0f1e5aca36b93d';
 const manifest={repo,revision:sha,files:{}};
 for(const name of ['config.json','preprocessor_config.json','onnx/model_quantized.onnx','onnx/model_fp16.onnx']){
  const res=await fetch('https://huggingface.co/'+repo+'/resolve/'+sha+'/'+name,{signal:AbortSignal.timeout(180000)});
