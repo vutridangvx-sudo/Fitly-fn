@@ -46,5 +46,14 @@ describe('torso protection',()=>{
   expect(data[4*(2800+50)+1]).toBe(255);
   expect(data[4*(2500+35)+1]).toBe(255);
  });
+ it('extracts the original shirt independently of the selected garment',()=>{
+  const args=fixture(),mask=args[3];
+  mask.upperOnly=true;
+  mask.count=mask.labels.filter(v=>v===4).length;
+  const result=warpTorso(...args);
+  expect(result.oldLayer[4*(50*100+45)+3]).toBe(0);
+  expect(result.oldLayer.slice(4*6050,4*6051)).toEqual(args[0].data.slice(4*6050,4*6051));
+  expect(result.data[4*6050+1]).not.toBe(result.oldLayer[4*6050+1]);
+ });
  it('rejects uncertain landmarks',()=>{const args=fixture();args[2][11].visibility=.1;expect(()=>warpTorso(...args)).toThrow('confidence');});
 });

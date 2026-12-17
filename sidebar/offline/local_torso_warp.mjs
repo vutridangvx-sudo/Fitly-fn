@@ -137,14 +137,22 @@ export function warpTorso(person,garment,points,mask,depth=null){
   const t=Math.max(0,Math.min(1,(x-a.x)/sw));
   const ridge=depth?ridgeL+(ridgeR-ridgeL)*t:top;
   const v=Math.max(0,(y-top)/height);
-  const fitEnd=closedNeck&&oldLayer?Math.max(seam[x]+2,top+panelHeight):top+panelHeight;
-  const garmentV=(y-ridge)/(fitEnd-ridge);
+  // Keep the chest print on one horizontal reference plane. Only the
+  // shoulder and bottom bands follow the local contours.
+  const reference=oldLayer?(ridgeL+ridgeR)/2:ridge;
+  const fixedEnd=top+panelHeight;
+  const span=fixedEnd-reference;
+  const chest=reference+.2*span,waist=reference+.54*span;
+  let garmentV=(y-reference)/span;
+  if(oldLayer&&y<chest&&chest>ridge)garmentV=.2*(y-ridge)/(chest-ridge);
+  if(oldLayer&&closedNeck&&y>waist&&seam[x]>waist+gap)
+   garmentV=.54+.46*(y-waist)/(seam[x]+1-waist);
   if(panelHeight+top-ridge<=0||(garmentV<0&&(!closedNeck||!Number.isFinite(contour[x])))||garmentV>1||y>=seam[x])continue;
   // Compensate for the narrowing of the hip landmarks below the ribs.
   const margin=depth?sw*(.13+.09*v):0;
   let left=a.x+(c.x-a.x)*v-margin,right=b.x+(d.x-b.x)*v+margin;
-  if(sideR[y]&&v>.28){
-   const influence=Math.min(1,(v-.28)*5);
+  if(sideR[y]&&v>.4){
+   const influence=Math.min(1,(v-.4)*5);
    left+=influence*Math.max(-.18*sw,Math.min(0,sideL[y]-2-left));
    right+=influence*Math.min(.18*sw,Math.max(0,sideR[y]+2-right));
   }
@@ -160,9 +168,9 @@ export function warpTorso(person,garment,points,mask,depth=null){
    let start=y0;
    while(start<y1&&g[(start*gw+ix)*4+3]<180)start++;
    const offset=(start+1-y0)/(y1-y0);
-   const anchor=ridge+.19*(panelHeight+top-ridge);
+   const anchor=oldLayer?chest:ridge+.19*(panelHeight+top-ridge);
    if(offset<.18&&anchor>contour[x]&&y>=contour[x])
-    mapped=offset+(.19-offset)*(y-contour[x])/(anchor-contour[x]);
+    mapped=offset+((oldLayer ? .2 : .19)-offset)*(y-contour[x])/(anchor-contour[x]);
   }
   if(mapped<0)continue;
   const gy=y0+mapped*(y1-y0),iy=Math.floor(gy),fy=gy-iy;
