@@ -87,6 +87,28 @@ export function warpTorso(person,garment,points,mask,depth=null){
   return lift;
  };
  const ridgeL=a.y-liftAt(a),ridgeR=b.y-liftAt(b);
+ // For closed-neck tops, fit the top edge to the visible shirt contour.
+ // Keep low necklines open and stop correction above the chest print.
+ let first=y0;
+ while(first<=y1&&g[(first*gw+mid)*4+3]<128)first++;
+ const closedNeck=depth&&first-y0<.10*(y1-y0);
+ const contour=new Float32Array(w).fill(NaN),seam=new Float32Array(w).fill(top+hem);
+ if(closedNeck){
+  for(let x=Math.max(0,Math.floor(a.x-.35*sw));x<=Math.min(w-1,b.x+.35*sw);x++){
+   for(let y=Math.max(0,Math.floor(top-.26*height));y<=Math.min(h-3,top+.04*height);y++){
+    if(labelAt(x,y)===4&&labelAt(x,y+1)===4&&labelAt(x,y+2)===4){contour[x]=y;break;}
+   }
+   // Refine the common waist estimate only at a strong local color edge.
+   if(best<=42)continue;
+   let peak=42;
+   for(let y=Math.round(top+hem-gap);y<=Math.min(h-2,top+hem+3*gap);y++){
+    if(labelAt(x,y-1)!==4||labelAt(x,y+1)!==4)continue;
+    let diff=0;
+    for(let k=0;k<3;k++)diff+=Math.abs(src[((y-1)*w+x)*4+k]-src[((y+1)*w+x)*4+k])/3;
+    if(diff>peak){peak=diff;seam[x]=y;}
+   }
+  }
+ }
  const out=new Uint8ClampedArray(src);let changed=0,clothes=0;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const label=mask.labels[Math.min(mask.height-1,Math.floor(y*mask.height/h))*mask.width+Math.min(mask.width-1,Math.floor(x*mask.width/w))];
@@ -94,19 +116,31 @@ export function warpTorso(person,garment,points,mask,depth=null){
   const t=Math.max(0,Math.min(1,(x-a.x)/sw));
   const ridge=depth?ridgeL+(ridgeR-ridgeL)*t:top;
   const v=Math.max(0,(y-top)/height), garmentV=(y-ridge)/(panelHeight+top-ridge);
-  if(panelHeight+top-ridge<=0||garmentV<0||garmentV>1||y-top>=hem)continue;
+  if(panelHeight+top-ridge<=0||(garmentV<0&&(!closedNeck||!Number.isFinite(contour[x])))||garmentV>1||y>=seam[x])continue;
   // Compensate for the narrowing of the hip landmarks below the ribs.
   const margin=depth?sw*(.13+.09*v):0;
   const left=a.x+(c.x-a.x)*v-margin,right=b.x+(d.x-b.x)*v+margin,u=(x-left)/(right-left);
   if((u<0||u>1)&&(!depth||garmentV>.45||u<-.38||u>1.38))continue;
   if(u>=0&&u<=1)clothes++;
   if(discontinuity?.(x,y))continue;
-  const gx=x0+u*(x1-x0),gy=y0+garmentV*(y1-y0),ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy;
+  const gx=x0+u*(x1-x0);
   if(gx<outerLeft||gx>outerRight)continue;
+  const ix=Math.floor(gx),fx=gx-ix;
+  let mapped=garmentV;
+  if(closedNeck&&Number.isFinite(contour[x])&&garmentV<.19){
+   let start=y0;
+   while(start<y1&&g[(start*gw+ix)*4+3]<180)start++;
+   const offset=(start+1-y0)/(y1-y0);
+   const anchor=ridge+.19*(panelHeight+top-ridge);
+   if(offset<.18&&anchor>contour[x]&&y>=contour[x])
+    mapped=offset+(.19-offset)*(y-contour[x])/(anchor-contour[x]);
+  }
+  if(mapped<0)continue;
+  const gy=y0+mapped*(y1-y0),iy=Math.floor(gy),fy=gy-iy;
   let alpha=0,rgb=[0,0,0];
   for(let j=0;j<2;j++)for(let k=0;k<2;k++){const idx=(Math.min(gh-1,iy+j)*gw+Math.min(gw-1,ix+k))*4,weight=(k?fx:1-fx)*(j?fy:1-fy)*g[idx+3]/255;alpha+=weight;for(let z=0;z<3;z++)rgb[z]+=weight*g[idx+z];}
   if(alpha<.05)continue;
-  const edge=Math.min(1,(gx-outerLeft)*.5,(outerRight-gx)*.5,garmentV*30,(1-garmentV)*30,(hem-y+top)/2),blend=alpha*edge,i=(y*w+x)*4;
+  const edge=Math.min(1,(gx-outerLeft)*.5,(outerRight-gx)*.5,closedNeck?1:mapped*30,(1-mapped)*30,(seam[x]-y)/2),blend=alpha*edge,i=(y*w+x)*4;
   for(let z=0;z<3;z++)out[i+z]=src[i+z]*(1-blend)+rgb[z]*edge;
   if(blend>.5&&u>=0&&u<=1)changed++;
  }
