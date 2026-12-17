@@ -5,7 +5,7 @@ import {openDepthEngine} from './local_depth_engine.mjs';
 const dialog=document.createElement('dialog');
 dialog.style.cssText='max-width:90%;width:360px;padding:16px;';
 const title=document.createElement('h2');title.textContent='Local try-on · Experimental';
-const note=document.createElement('p');note.textContent='Choose a front-facing person and a sleeveless top on a plain background or transparent PNG. Local 2D preview only; unsupported photos are rejected.';
+const note=document.createElement('p');note.textContent='Choose a front-facing person and a centered top on a plain background or transparent PNG. Torso only. Sleeves and layering are not rendered; unsupported photos are rejected.';
 const file=document.createElement('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';
 const garment=document.createElement('input');garment.type='file';garment.accept='image/png,image/jpeg,image/webp';garment.setAttribute('aria-label','Garment photo');file.setAttribute('aria-label','Person photo');
 const run=document.createElement('button');run.type='button';run.textContent='Try on locally';
@@ -45,7 +45,7 @@ run.addEventListener('click',async()=>{
   const gctx=gc.getContext('2d');gctx.drawImage(garmentBitmap,0,0,gc.width,gc.height);
   const result=warpTorso(source.getContext('2d').getImageData(0,0,source.width,source.height),prepareGarment(gctx.getImageData(0,0,gc.width,gc.height)),points,mask,depth);
   canvas.getContext('2d').putImageData(new ImageData(result.data,result.width,result.height),0,0);
-  status.textContent='Experimental 2D preview · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
+  status.textContent='Torso only · 2D · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
  }catch(e){canvas.width=0;status.textContent='Local preview unavailable: '+(e?.message||String(e));}
  finally{vision?.close();bitmap?.close();garmentBitmap?.close();run.disabled=false;depthButton.disabled=false;close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}
 });

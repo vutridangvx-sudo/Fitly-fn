@@ -20,7 +20,8 @@ try{
   if(!res.ok)throw Error(name+' HTTP '+res.status);
   const buffer=Buffer.from(await res.arrayBuffer());
   if(buffer.length>25*1024*1024)throw Error('Oversize fixture');
-  console.log(name,createHash('sha256').update(buffer).digest('hex'));
+  const expected={"person3.png":"befcbc71f0bdd331d1148974f2db5377fa5b8d90969d6153a5d27cb1a135f418","garment3.jpeg":"182917cd3a6380ffb7994bdac0e7cce8d197af4b2ae344d98657e85dcffff96d","garment7.jpg":"968d7dd2fff92d11bd5595ccaeabc56eabb3bc1de51994605f30925e0e02c62f"};
+  if(createHash('sha256').update(buffer).digest('hex')!==expected[name])throw Error('Fixture changed: '+name);
   return {name,buffer,mimeType:name.endsWith('png')?'image/png':'image/jpeg'};
  }));
  context=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:false,args:['--disable-extensions-except='+extension,'--load-extension='+extension]});

@@ -15,13 +15,20 @@ for(const name of await readdir(ort))if(/^ort-wasm.*\.(wasm|mjs)$/.test(name))aw
 const repo='onnx-community/depth-anything-v2-small';
 const sha='4472b7362082ad9968fee890ca0f1e5aca36b93d';
 const manifest={repo,revision:sha,files:{}};
-for(const name of ['config.json','preprocessor_config.json','onnx/model_quantized.onnx','onnx/model_fp16.onnx']){
+const expected={
+  "config.json": "3aee5b9bc4f711ee885c2526d871f0c8c6c8c4b26b8e04253d0167f6a83264f5",
+  "preprocessor_config.json": "03576db3c13dd0471fdf5f5e1428befcb95de063fe699879150b293dc9e0a2c6",
+  "onnx/model_quantized.onnx": "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d",
+  "onnx/model_fp16.onnx": "2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04"
+};
+for(const name of Object.keys(expected)){
  const res=await fetch('https://huggingface.co/'+repo+'/resolve/'+sha+'/'+name,{signal:AbortSignal.timeout(180000)});
  if(!res.ok)throw Error(name+': '+res.status);
  const bytes=Buffer.from(await res.arrayBuffer());
- if(!bytes.length)throw Error('Empty file '+name);
+ const sha256=createHash('sha256').update(bytes).digest('hex');
+ if(sha256!==expected[name])throw Error('Unexpected model digest: '+name);
  await writeFile(resolve(model,name),bytes);
- manifest.files[name]={bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+ manifest.files[name]={bytes:bytes.length,sha256};
 }
 await writeFile(resolve(root,'manifest.json'),JSON.stringify(manifest,null,2));
 console.log(manifest);

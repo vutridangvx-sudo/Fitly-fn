@@ -32,22 +32,41 @@ export function warpTorso(person,garment,points,mask,depth=null){
  const [a,b]=p.slice(0,2).sort((a,b)=>a.x-b.x),[c,d]=p.slice(2).sort((a,b)=>a.x-b.x);
  const top=(a.y+b.y)/2, bottom=(c.y+d.y)/2, height=bottom-top, sw=b.x-a.x, hw=d.x-c.x;
  if(height<30||sw<25||hw<20||Math.abs(a.y-b.y)>sw*.18||Math.abs(c.y-d.y)>hw*.2||hw/sw<.55||hw/sw>1.5)throw Error('Unsupported pose: face the camera with level shoulders');
- const ratio=(x1-x0)/(y1-y0),target=(sw+hw)/2/height;
+ // Estimate panel width below the sleeves from contiguous opaque runs
+ // crossing the center line. Ignore detached sleeves and background shadows.
+ const mid=Math.round((x0+x1)/2),rows=[];
+ for(let y=Math.round(y0+.52*(y1-y0));y<=y0+.88*(y1-y0);y++){
+  const solid=x=>g[(y*gw+x)*4+3]>128;
+  if(!solid(mid))continue;
+  let l=mid,r=mid;
+  while(l>x0&&solid(l-1))l--;
+  while(r<x1&&solid(r+1))r++;
+  rows.push([l,r]);
+ }
+ if(rows.length<(y1-y0)*.22)throw Error('Unclear front panel');
+ const median=i=>rows.map(row=>row[i]).sort((a,b)=>a-b)[Math.floor(rows.length/2)];
+ const l=median(0),r=median(1),panelWidth=r-l;
+ if(panelWidth<.38*(x1-x0)||panelWidth<8)throw Error('Unreliable garment width');
+ x0=l;x1=r;
+ const panelHeight=Math.min(height,(y1-y0)*sw/panelWidth);
+ if(panelHeight<height*.45)throw Error('Unsupported short garment');
+ const ratio=panelWidth/(y1-y0),target=(sw+hw)/2/panelHeight;
  if(target/ratio<.55||target/ratio>1.8)throw Error('Garment proportions do not match torso');
  const out=new Uint8ClampedArray(src);let changed=0,clothes=0;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const label=mask.labels[Math.min(mask.height-1,Math.floor(y*mask.height/h))*mask.width+Math.min(mask.width-1,Math.floor(x*mask.width/w))];
   if(label!==4)continue;
-  const v=(y-top)/height;if(v<0||v>1)continue;
+  const v=(y-top)/height, garmentV=(y-top)/panelHeight;
+  if(v<0||garmentV>1)continue;
   const left=a.x+(c.x-a.x)*v,right=b.x+(d.x-b.x)*v,u=(x-left)/(right-left);
   if(u<0||u>1)continue;
   clothes++;
   if(discontinuity?.(x,y))continue;
-  const gx=x0+u*(x1-x0),gy=y0+v*(y1-y0),ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy;
+  const gx=x0+u*(x1-x0),gy=y0+garmentV*(y1-y0),ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy;
   let alpha=0,rgb=[0,0,0];
   for(let j=0;j<2;j++)for(let k=0;k<2;k++){const idx=(Math.min(gh-1,iy+j)*gw+Math.min(gw-1,ix+k))*4,weight=(k?fx:1-fx)*(j?fy:1-fy)*g[idx+3]/255;alpha+=weight;for(let z=0;z<3;z++)rgb[z]+=weight*g[idx+z];}
   if(alpha<.05)continue;
-  const edge=Math.min(1,u*30,(1-u)*30,v*30,(1-v)*30),blend=alpha*edge,i=(y*w+x)*4;
+  const edge=Math.min(1,u*30,(1-u)*30,garmentV*30,(1-garmentV)*30),blend=alpha*edge,i=(y*w+x)*4;
   for(let z=0;z<3;z++)out[i+z]=src[i+z]*(1-blend)+rgb[z]*edge;
   if(blend>.5)changed++;
  }
