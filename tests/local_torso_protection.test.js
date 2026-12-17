@@ -35,5 +35,16 @@ describe('torso protection',()=>{
   expect(result.data.slice(70*400)).toEqual(args[0].data.slice(70*400));
   expect(result.data[(60*100+50)*4+1]).toBeLessThan(50);
  });
+ it('aligns clothing above shoulder joints without painting skin',()=>{
+  const args=fixture();
+  const depth={width:100,height:120,values:Float32Array.from({length:12000},(_,i)=>i/12000)};
+  const mask=args[3].labels;
+  for(let y=0;y<26;y++)mask.fill(0,y*100,(y+1)*100);
+  mask[2800+50]=2;
+  const {data}=warpTorso(...args,depth);
+  expect(data[4*(2800+35)+1]).toBeLessThan(100);
+  expect(data[4*(2800+50)+1]).toBe(255);
+  expect(data[4*(2500+35)+1]).toBe(255);
+ });
  it('rejects uncertain landmarks',()=>{const args=fixture();args[2][11].visibility=.1;expect(()=>warpTorso(...args)).toThrow('confidence');});
 });

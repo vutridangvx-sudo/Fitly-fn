@@ -69,15 +69,34 @@ export function warpTorso(person,garment,points,mask,depth=null){
   if(delta.length<hw*.32)continue;
   delta.sort((a,b)=>a-b);
   const score=delta[Math.floor(delta.length*.35)];
-  if(score>best){best=score;hem=Math.min(height*.82,y-gap-top);}
+  if(score>best){best=score;hem=Math.min(height*.82,y-top-Math.ceil(gap/2));}
  }
+ // Shoulder joints are below the fabric ridge. Estimate its offset from
+ // clothing above each joint, ignoring isolated labels and the neck.
+ const liftAt=q=>{
+  if(!depth)return 0;
+  let lift=0;
+  for(let dy=1;dy<=Math.min(sw*.22,height*.16,q.y);dy++){
+   let count=0;
+   const radius=Math.round(sw*.12);
+   for(let x=Math.round(q.x)-radius;x<=Math.round(q.x)+radius;x++)
+    if(x>=0&&x<w&&labelAt(x,Math.floor(q.y-dy))===4)count++;
+   if(count<radius*.6)break;
+   lift=dy;
+  }
+  return lift;
+ };
+ const ridgeL=a.y-liftAt(a),ridgeR=b.y-liftAt(b);
  const out=new Uint8ClampedArray(src);let changed=0,clothes=0;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const label=mask.labels[Math.min(mask.height-1,Math.floor(y*mask.height/h))*mask.width+Math.min(mask.width-1,Math.floor(x*mask.width/w))];
   if(label!==4)continue;
-  const v=(y-top)/height, garmentV=(y-top)/panelHeight;
-  if(v<0||garmentV>1||y-top>=hem)continue;
-  const margin=depth?sw*.09:0;
+  const t=Math.max(0,Math.min(1,(x-a.x)/sw));
+  const ridge=depth?ridgeL+(ridgeR-ridgeL)*t:top;
+  const v=Math.max(0,(y-top)/height), garmentV=(y-ridge)/(panelHeight+top-ridge);
+  if(panelHeight+top-ridge<=0||garmentV<0||garmentV>1||y-top>=hem)continue;
+  // Compensate for the narrowing of the hip landmarks below the ribs.
+  const margin=depth?sw*(.13+.09*v):0;
   const left=a.x+(c.x-a.x)*v-margin,right=b.x+(d.x-b.x)*v+margin,u=(x-left)/(right-left);
   if((u<0||u>1)&&(!depth||garmentV>.45||u<-.38||u>1.38))continue;
   if(u>=0&&u<=1)clothes++;
