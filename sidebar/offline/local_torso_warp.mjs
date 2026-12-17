@@ -1,9 +1,28 @@
 // Conservative 2D upper-body preview, not a generative try-on model.
 // Requires a front-facing sleeveless garment with transparent background.
-export function warpTorso(person,garment,points,mask){
+export function warpTorso(person,garment,points,mask,depth=null){
  const {width:w,height:h,data:src}=person;
  const {width:gw,height:gh,data:g}=garment;
  if(![w,h,gw,gh,mask.width,mask.height].every(v=>Number.isInteger(v)&&v>0)||src.length!==w*h*4||g.length!==gw*gh*4||mask.labels.length!==mask.width*mask.height)throw Error('Invalid image dimensions');
+ // A depth jump can indicate an occluder even inside a clothing label.
+ // Use only relative differences. Never convert inverse depth into body size.
+ let discontinuity;
+ if(depth){
+  if(depth.width!==w||depth.height!==h||depth.values?.length!==w*h||
+     !depth.values.every(Number.isFinite))throw Error('Depth map does not match photo');
+  const z=depth.values,sample=[];
+  for(let i=0;i<z.length;i+=Math.max(1,Math.floor(z.length/8192)))sample.push(z[i]);
+  sample.sort((a,b)=>a-b);
+  const span=sample[Math.floor(sample.length*.98)]-sample[Math.floor(sample.length*.02)];
+  if(span<1e-6)throw Error('Insufficient relative depth variation');
+  const r=Math.max(1,Math.round(Math.min(w,h)/160));
+  discontinuity=(x,y)=>{
+   if(x<r||y<r||x>=w-r||y>=h-r)return true;
+   const i=y*w+x;
+   return Math.max(Math.abs(z[i]-z[i-r]),Math.abs(z[i]-z[i+r]),
+    Math.abs(z[i]-z[i-r*w]),Math.abs(z[i]-z[i+r*w]))>span*.12;
+  };
+ }
  let x0=gw,y0=gh,x1=-1,y1=-1,clear=0;
  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const a=g[(y*gw+x)*4+3];if(a<16)clear++;if(a>128){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}}
  if(clear<gw*gh*.03||x1-x0<8||y1-y0<8)throw Error('Use a transparent PNG of a sleeveless top');
@@ -23,6 +42,7 @@ export function warpTorso(person,garment,points,mask){
   const left=a.x+(c.x-a.x)*v,right=b.x+(d.x-b.x)*v,u=(x-left)/(right-left);
   if(u<0||u>1)continue;
   clothes++;
+  if(discontinuity?.(x,y))continue;
   const gx=x0+u*(x1-x0),gy=y0+v*(y1-y0),ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy;
   let alpha=0,rgb=[0,0,0];
   for(let j=0;j<2;j++)for(let k=0;k<2;k++){const idx=(Math.min(gh-1,iy+j)*gw+Math.min(gw-1,ix+k))*4,weight=(k?fx:1-fx)*(j?fy:1-fy)*g[idx+3]/255;alpha+=weight;for(let z=0;z<3;z++)rgb[z]+=weight*g[idx+z];}

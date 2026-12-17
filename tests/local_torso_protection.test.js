@@ -18,5 +18,15 @@ describe('torso protection',()=>{
  }
  expect(out.data[(60*100+50)*4+1]).toBeLessThan(50);
  });
+ it('leaves both sides of depth jumps unchanged and rejects invalid maps',()=>{
+  const args=fixture(),depth={width:100,height:120,values:Float32Array.from({length:12000},(_,i)=>i%100<50?1:2)};
+  const out=warpTorso(...args,depth);
+  for(const x of [49,50])expect(out.data[(60*100+x)*4+1]).toBe(255);
+  expect(out.data[(60*100+52)*4+1]).toBeLessThan(50);
+  depth.values[0]=NaN;
+  expect(()=>warpTorso(...args,depth)).toThrow('Depth map');
+  depth.values.fill(1);
+  expect(()=>warpTorso(...args,depth)).toThrow('variation');
+ });
  it('rejects uncertain landmarks',()=>{const args=fixture();args[2][11].visibility=.1;expect(()=>warpTorso(...args)).toThrow('confidence');});
 });

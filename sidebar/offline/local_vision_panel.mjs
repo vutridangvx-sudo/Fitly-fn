@@ -36,12 +36,16 @@ run.addEventListener('click',async()=>{
   source.getContext('2d').drawImage(bitmap,0,0,source.width,source.height);
   vision=await openBodyVision();status.textContent='Analyzing locally…';
   const {points,mask}=vision.analyze(source);
+  vision.close();vision=null;
+  status.textContent="Checking depth boundaries locally…";
+  const engine=await openDepthEngine();let depth;
+  try{depth=await engine.analyze(source);}finally{await engine.close();}
   canvas.width=source.width;canvas.height=source.height;
   const gc=document.createElement('canvas'),gs=Math.min(1,768/Math.max(garmentBitmap.width,garmentBitmap.height));gc.width=Math.max(1,Math.round(garmentBitmap.width*gs));gc.height=Math.max(1,Math.round(garmentBitmap.height*gs));
   const gctx=gc.getContext('2d');gctx.drawImage(garmentBitmap,0,0,gc.width,gc.height);
-  const result=warpTorso(source.getContext('2d').getImageData(0,0,source.width,source.height),prepareGarment(gctx.getImageData(0,0,gc.width,gc.height)),points,mask);
+  const result=warpTorso(source.getContext('2d').getImageData(0,0,source.width,source.height),prepareGarment(gctx.getImageData(0,0,gc.width,gc.height)),points,mask,depth);
   canvas.getContext('2d').putImageData(new ImageData(result.data,result.width,result.height),0,0);
-  status.textContent='Experimental 2D preview. Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
+  status.textContent='Experimental 2D preview · depth boundaries ('+depth.backend+'). Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
  }catch(e){canvas.width=0;status.textContent='Local preview unavailable: '+(e?.message||String(e));}
  finally{vision?.close();bitmap?.close();garmentBitmap?.close();run.disabled=false;depthButton.disabled=false;close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}
 });
