@@ -1,6 +1,7 @@
 import {prepareGarment} from './local_garment_cutout.mjs';
 import {warpTorso} from './local_torso_warp.mjs';
 import {openBodyVision} from './local_body_vision.mjs';
+import {openDepthEngine} from './local_depth_engine.mjs';
 const dialog=document.createElement('dialog');
 dialog.style.cssText='max-width:90%;width:360px;padding:16px;';
 const title=document.createElement('h2');title.textContent='Local try-on · Experimental';
@@ -11,7 +12,8 @@ const run=document.createElement('button');run.type='button';run.textContent='Tr
 const close=document.createElement('button');close.type='button';close.textContent='Close';
 const status=document.createElement('p');status.setAttribute('role','status');
 const canvas=document.createElement('canvas');canvas.style.cssText='width:100%;height:auto;max-height:55vh;object-fit:contain;';
-dialog.append(title,note,file,garment,run,close,status,canvas);document.body.append(dialog);
+const depthButton=document.createElement('button');depthButton.type='button';depthButton.textContent='Analyze depth';
+dialog.append(title,note,file,garment,run,depthButton,close,status,canvas);document.body.append(dialog);
 for(const id of ['offline-guest','offline-open']){
  const anchor=document.getElementById(id);if(!anchor)continue;
  const button=document.createElement('button');button.type='button';button.className=anchor.className;button.textContent='Local try-on (beta)';
@@ -20,10 +22,10 @@ for(const id of ['offline-guest','offline-open']){
 close.addEventListener('click',()=>dialog.close());
 dialog.addEventListener('close',()=>{if(!run.disabled){file.value='';garment.value='';canvas.width=0;status.textContent='';}});
 run.addEventListener('click',async()=>{
- if(run.disabled)return;
+ if(run.disabled||depthButton.disabled)return;
  const input=file.files?.[0];if(!input||!['image/png','image/jpeg','image/webp'].includes(input.type)||input.size>25*1024*1024){status.textContent='Choose an image up to 25 MB.';return;}
  const top=garment.files?.[0];if(!top||!['image/png','image/jpeg','image/webp'].includes(top.type)||top.size>25*1024*1024){status.textContent='Choose a garment photo up to 25 MB.';return;}
- run.disabled=true;close.disabled=true;canvas.width=0;status.textContent='Loading bundled models…';
+ run.disabled=true;depthButton.disabled=true;close.disabled=true;canvas.width=0;status.textContent='Loading bundled models…';
  let bitmap,vision,garmentBitmap;
  try{
   bitmap=await createImageBitmap(input);
@@ -41,5 +43,32 @@ run.addEventListener('click',async()=>{
   canvas.getContext('2d').putImageData(new ImageData(result.data,result.width,result.height),0,0);
   status.textContent='Experimental 2D preview. Clothing mask coverage: '+Math.round(result.coverage*100)+'%. Not a quality score.';
  }catch(e){canvas.width=0;status.textContent='Local preview unavailable: '+(e?.message||String(e));}
- finally{vision?.close();bitmap?.close();garmentBitmap?.close();run.disabled=false;close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}
+ finally{vision?.close();bitmap?.close();garmentBitmap?.close();run.disabled=false;depthButton.disabled=false;close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}
+});
+
+depthButton.addEventListener('click',async()=>{
+ if(run.disabled||depthButton.disabled)return;
+ const input=file.files?.[0];
+ if(!input||!['image/png','image/jpeg','image/webp'].includes(input.type)||input.size>25*1024*1024){status.textContent='Choose a person image up to 25 MB.';return;}
+ run.disabled=depthButton.disabled=close.disabled=true;canvas.width=0;
+ let engine,bitmap;
+ try{
+  status.textContent='Loading local depth model…';
+  bitmap=await createImageBitmap(input);
+  if(bitmap.width*bitmap.height>40000000)throw Error('Image too large');
+  const s=Math.min(1,768/Math.max(bitmap.width,bitmap.height));
+  const source=document.createElement('canvas');source.width=Math.max(1,Math.round(bitmap.width*s));source.height=Math.max(1,Math.round(bitmap.height*s));
+  source.getContext('2d').drawImage(bitmap,0,0,source.width,source.height);
+  engine=await openDepthEngine();
+  const start=performance.now(),d=await engine.analyze(source);
+  let lo=Infinity,hi=-Infinity;for(const v of d.values){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+  if(hi-lo<1e-6)throw Error('Depth prediction has no usable variation');
+  const map=document.createElement('canvas');map.width=d.width;map.height=d.height;
+  const ctx=map.getContext('2d'),img=ctx.createImageData(d.width,d.height);
+  for(let i=0;i<d.values.length;i++){const v=Math.round(255*(d.values[i]-lo)/(hi-lo));img.data.set([v,v,v,255],4*i);}
+  ctx.putImageData(img,0,0);canvas.width=source.width;canvas.height=source.height;
+  canvas.getContext('2d').drawImage(map,0,0,canvas.width,canvas.height);
+  status.textContent='Relative depth · '+d.backend+' · '+Math.round(performance.now()-start)+' ms. Visible surface only, not body measurements.';
+ }catch(e){canvas.width=0;status.textContent='Local depth unavailable: '+(e?.message||String(e));}
+ finally{try{await engine?.close();}finally{bitmap?.close();run.disabled=depthButton.disabled=close.disabled=false;if(!dialog.open){file.value='';garment.value='';canvas.width=0;status.textContent='';}}}
 });
