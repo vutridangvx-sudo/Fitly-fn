@@ -47,28 +47,49 @@ export function warpTorso(person,garment,points,mask,depth=null){
  const median=i=>rows.map(row=>row[i]).sort((a,b)=>a-b)[Math.floor(rows.length/2)];
  const l=median(0),r=median(1),panelWidth=r-l;
  if(panelWidth<.38*(x1-x0)||panelWidth<8)throw Error('Unreliable garment width');
+ const outerLeft=x0,outerRight=x1;
  x0=l;x1=r;
  const panelHeight=Math.min(height,(y1-y0)*sw/panelWidth);
  if(panelHeight<height*.45)throw Error('Unsupported short garment');
  const ratio=panelWidth/(y1-y0),target=(sw+hw)/2/panelHeight;
  if(target/ratio<.55||target/ratio>1.8)throw Error('Garment proportions do not match torso');
+ // Clothing class includes trousers. Look for a broad color transition
+ // across the waist and conservatively stop before the hip landmarks.
+ const labelAt=(x,y)=>mask.labels[Math.floor(y*mask.height/h)*mask.width+Math.floor(x*mask.width/w)];
+ let hem=height*.82,best=42;
+ const gap=Math.max(1,Math.round(height*.035));
+ for(let y=Math.ceil(top+.52*height);y<top+.84*height;y++){
+  const delta=[],center=(a.x+b.x+(c.x+d.x-a.x-b.x)*(y-top)/height)/2;
+  for(let x=Math.ceil(center-.27*hw);x<=center+.27*hw;x++){
+   if(x<0||x>=w||labelAt(x,y-gap)!==4||labelAt(x,y+gap)!==4)continue;
+   let distance=0;
+   for(let k=0;k<3;k++)distance+=Math.abs(src[((y-gap)*w+x)*4+k]-src[((y+gap)*w+x)*4+k]);
+   delta.push(distance/3);
+  }
+  if(delta.length<hw*.32)continue;
+  delta.sort((a,b)=>a-b);
+  const score=delta[Math.floor(delta.length*.35)];
+  if(score>best){best=score;hem=Math.min(height*.82,y-gap-top);}
+ }
  const out=new Uint8ClampedArray(src);let changed=0,clothes=0;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const label=mask.labels[Math.min(mask.height-1,Math.floor(y*mask.height/h))*mask.width+Math.min(mask.width-1,Math.floor(x*mask.width/w))];
   if(label!==4)continue;
   const v=(y-top)/height, garmentV=(y-top)/panelHeight;
-  if(v<0||garmentV>1)continue;
-  const left=a.x+(c.x-a.x)*v,right=b.x+(d.x-b.x)*v,u=(x-left)/(right-left);
-  if(u<0||u>1)continue;
-  clothes++;
+  if(v<0||garmentV>1||y-top>=hem)continue;
+  const margin=depth?sw*.09:0;
+  const left=a.x+(c.x-a.x)*v-margin,right=b.x+(d.x-b.x)*v+margin,u=(x-left)/(right-left);
+  if((u<0||u>1)&&(!depth||garmentV>.45||u<-.38||u>1.38))continue;
+  if(u>=0&&u<=1)clothes++;
   if(discontinuity?.(x,y))continue;
   const gx=x0+u*(x1-x0),gy=y0+garmentV*(y1-y0),ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy;
+  if(gx<outerLeft||gx>outerRight)continue;
   let alpha=0,rgb=[0,0,0];
   for(let j=0;j<2;j++)for(let k=0;k<2;k++){const idx=(Math.min(gh-1,iy+j)*gw+Math.min(gw-1,ix+k))*4,weight=(k?fx:1-fx)*(j?fy:1-fy)*g[idx+3]/255;alpha+=weight;for(let z=0;z<3;z++)rgb[z]+=weight*g[idx+z];}
   if(alpha<.05)continue;
-  const edge=Math.min(1,u*30,(1-u)*30,garmentV*30,(1-garmentV)*30),blend=alpha*edge,i=(y*w+x)*4;
+  const edge=Math.min(1,(gx-outerLeft)*.5,(outerRight-gx)*.5,garmentV*30,(1-garmentV)*30,(hem-y+top)/2),blend=alpha*edge,i=(y*w+x)*4;
   for(let z=0;z<3;z++)out[i+z]=src[i+z]*(1-blend)+rgb[z]*edge;
-  if(blend>.5)changed++;
+  if(blend>.5&&u>=0&&u<=1)changed++;
  }
  if(changed<100||changed/Math.max(1,clothes)<.55)throw Error('Insufficient garment coverage; preview rejected');
  return {data:out,width:w,height:h,coverage:changed/clothes};

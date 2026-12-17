@@ -58,17 +58,17 @@ try{
  report.preview=await dialog.getByRole('status').innerText();
  console.log('Preview status',report.preview);
  const thumb=await dialog.evaluate(async d=>{
-  const c=document.createElement('canvas');c.width=450;c.height=200;
+  const c=document.createElement('canvas');c.width=1350;c.height=600;
   const ctx=c.getContext('2d');
   const items=await Promise.all([...d.querySelectorAll('input')].map(i=>createImageBitmap(i.files[0])));
   items.push(d.querySelector('canvas'));
-  items.forEach((item,i)=>{if(item.width){const s=Math.min(150/item.width,200/item.height);ctx.drawImage(item,i*150,0,item.width*s,item.height*s);}});
+  items.forEach((item,i)=>{if(item.width){const s=Math.min(450/item.width,600/item.height);ctx.drawImage(item,i*450,0,item.width*s,item.height*s);}});
   return c.toDataURL('image/jpeg',.8);
  });
  await writeFile('review-'+garment.name+'.jpg',Buffer.from(thumb.split(',')[1],'base64'));
  (report.cases??=[]).push({name:garment.name,status:report.preview});
  if(!report.preview.includes('coverage:'))continue;
- report.comparison=await dialog.evaluate(async d=>{
+ report.cases.at(-1).comparison=await dialog.evaluate(async d=>{
   const output=d.querySelector('canvas'),{width,height}=output;
   const input=document.createElement('canvas');input.width=width;input.height=height;
   const bmp=await createImageBitmap(d.querySelector('input').files[0]);
@@ -90,7 +90,7 @@ try{
   }finally{engine.close();}
  });
  }
- if(!report.comparison)throw Error('No valid preview');
+ if(report.cases.some(c=>!c.comparison))throw Error('Missing required preview');
  if(report.externalRequests.length)throw Error('Unexpected browser HTTP(S) request');
  report.passed=true;
 }catch(e){report.error=String(e);process.exitCode=1;}

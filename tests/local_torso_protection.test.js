@@ -28,5 +28,12 @@ describe('torso protection',()=>{
   depth.values.fill(1);
   expect(()=>warpTorso(...args,depth)).toThrow('variation');
  });
+ it('protects contrasting trousers even when both garments have label 4',()=>{
+  const args=fixture();
+  for(let y=70;y<120;y++)for(let x=0;x<100;x++)args[0].data.set([0,30,90,255],4*(y*100+x));
+  const result=warpTorso(...args);
+  expect(result.data.slice(70*400)).toEqual(args[0].data.slice(70*400));
+  expect(result.data[(60*100+50)*4+1]).toBeLessThan(50);
+ });
  it('rejects uncertain landmarks',()=>{const args=fixture();args[2][11].visibility=.1;expect(()=>warpTorso(...args)).toThrow('confidence');});
 });
