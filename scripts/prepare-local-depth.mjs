@@ -16,7 +16,7 @@ if(!info.ok)throw Error('Model metadata unavailable');
 const {sha}=await info.json();
 if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Invalid revision');
 const manifest={repo,revision:sha,files:{}};
-for(const name of ['config.json','preprocessor_config.json','onnx/model_quantized.onnx']){
+for(const name of ['config.json','preprocessor_config.json','onnx/model_quantized.onnx','onnx/model_fp16.onnx']){
  const res=await fetch('https://huggingface.co/'+repo+'/resolve/'+sha+'/'+name,{signal:AbortSignal.timeout(180000)});
  if(!res.ok)throw Error(name+': '+res.status);
  const bytes=Buffer.from(await res.arrayBuffer());
